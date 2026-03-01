@@ -1,0 +1,24 @@
+{
+  "name": "@pact/collab",
+  "version": "0.0.1",
+  "private": true,
+  "main": "./dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pact/db": "workspace:*",
+    "@pact/logger": "workspace:*",
+    "@pact/types": "workspace:*",
+    "@hocuspocus/server": "^2.15.0",
+    "@hocuspocus/extension-database": "^2.15.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^20.0.0",
+    "tsx": "^4.0.0"
+  }
+}

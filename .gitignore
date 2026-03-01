@@ -1,24 +1,31 @@
-.idea
-.DS_Store
-.env*
-!.env.example
-!.env.defaults
-.netlify
-.redwood/*
-!.redwood/README.md
-dev.db*
-dist
-dist-babel
+# Dependencies
 node_modules
-yarn-error.log
-web/public/mockServiceWorker.js
-web/types/graphql.d.ts
-api/types/graphql.d.ts
-api/src/lib/generateGraphiQLHeader.*
-.pnp.*
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/sdks
-!.yarn/versions
+.pnpm-store
+
+# Build outputs
+dist
+.next
+.turbo
+out
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Testing
+coverage
+playwright-report
+test-results
+
+# OS
+.DS_Store
+.idea
+*.log
+
+# Drizzle
+drizzle/meta
+
+# Sentry
+.sentryclirc

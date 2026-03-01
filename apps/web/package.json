@@ -1,0 +1,41 @@
+{
+  "name": "@pact/web",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --turbo",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run --workspace vitest.workspace.ts --project unit",
+    "test:integration": "vitest run --workspace vitest.workspace.ts --project integration",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@pact/db": "workspace:*",
+    "@pact/logger": "workspace:*",
+    "@pact/types": "workspace:*",
+    "better-auth": "^1.2.0",
+    "drizzle-orm": "^0.41.0",
+    "next": "^15.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "zod": "^4.0.0",
+    "@sentry/nextjs": "^8.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^20.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.0.0",
+    "@vitest/coverage-v8": "^2.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-next": "^15.1.0",
+    "tailwindcss": "^4.0.0",
+    "@tailwindcss/postcss": "^4.0.0"
+  }
+}

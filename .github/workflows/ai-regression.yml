@@ -1,0 +1,42 @@
+name: AI Regression Tests
+
+on:
+  schedule:
+    # Run daily at 02:00 UTC — not on PRs to avoid Claude API cost per push
+    - cron: "0 2 * * *"
+  workflow_dispatch: # allow manual trigger
+
+jobs:
+  ai-regression:
+    name: AI Regression Suite
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: pact_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pact_test
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # AI regression tests are tagged with @ai-regression and run separately
+      - run: pnpm vitest run --reporter=verbose --project ai-regression
+        working-directory: apps/web

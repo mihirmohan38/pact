@@ -1,122 +1,101 @@
-# README
+# Pact
 
-Welcome to [RedwoodJS](https://redwoodjs.com)!
+Single-source contract negotiation platform with institutional AI memory. Built for in-house legal teams and SMBs who want to stop losing negotiation context.
 
-> **Prerequisites**
->
-> - Redwood requires [Node.js](https://nodejs.org/en/) (=20.x) and [Yarn](https://yarnpkg.com/)
-> - Are you on Windows? For best results, follow our [Windows development setup](https://redwoodjs.com/docs/how-to/windows-development-setup) guide
+## What it does
 
-Start by installing dependencies:
+- **Collaborative editing** — real-time co-editing on contracts with tracked changes (redlines)
+- **Comment visibility tiers** — internal-only, counterparty-visible, or external, enforced at the API layer
+- **Negotiation memory** — AI that learns your org's past positions, decisions, and accepted language over time
+- **Snapshots & audit trail** — point-in-time contract snapshots with full audit log
+- **Secure sharing** — expiring, revocable external share links for counterparties
 
-```
-yarn install
-```
-
-Then start the development server:
+## Monorepo structure
 
 ```
-yarn redwood dev
+apps/
+  web/        Next.js 15 — frontend + API routes
+  collab/     Hocuspocus — WebSocket CRDT collaboration server
+  worker/     pg-boss consumer — async AI pipeline jobs
+packages/
+  db/         Drizzle ORM schema + migrations (shared)
+  types/      Shared TypeScript types and Zod schemas
+  logger/     Pino logger with structured LOG_EVENTS constants
 ```
 
-Your browser should automatically open to [http://localhost:8910](http://localhost:8910) where you'll see the Welcome Page, which links out to many great resources.
+## Tech stack
 
-> **The Redwood CLI**
->
-> Congratulations on running your first Redwood CLI command! From dev to deploy, the CLI is with you the whole way. And there's quite a few commands at your disposal:
->
-> ```
-> yarn redwood --help
-> ```
->
-> For all the details, see the [CLI reference](https://redwoodjs.com/docs/cli-commands).
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 15 (App Router) |
+| Editor | Tiptap (free core) + custom extensions |
+| Collaboration | Hocuspocus + Yjs (CRDT) |
+| Database | PostgreSQL 16 + pgvector |
+| ORM | Drizzle ORM |
+| Auth | Better-Auth + organizations plugin |
+| Job queue | pg-boss (Postgres-backed, no Redis) |
+| AI | Anthropic Claude API |
+| File storage | Cloudflare R2 |
+| Observability | Pino + Axiom (logs), Sentry (errors) |
+| Testing | Vitest (unit/integration), Playwright (E2E) |
+| UI | shadcn/ui + Tailwind CSS v4 |
 
-## Prisma and the database
+## Prerequisites
 
-Redwood wouldn't be a full-stack framework without a database. It all starts with the schema. Open the [`schema.prisma`](api/db/schema.prisma) file in `api/db` and replace the `UserExample` model with the following `Post` model:
+- Node.js >= 20
+- pnpm >= 10
+- PostgreSQL 16 with pgvector extension
 
-```prisma
-model Post {
-  id        Int      @id @default(autoincrement())
-  title     String
-  body      String
-  createdAt DateTime @default(now())
-}
+## Getting started
+
+```bash
+# Install dependencies
+pnpm install
+
+# Copy env file and fill in required values
+cp .env.example .env
+
+# Build shared packages
+pnpm turbo build --filter=@pact/types --filter=@pact/logger --filter=@pact/db
+
+# Run database migrations
+pnpm db:migrate
+
+# Start all services in development
+pnpm dev
 ```
 
-Redwood uses [Prisma](https://www.prisma.io/), a next-gen Node.js and TypeScript ORM, to talk to the database. Prisma's schema offers a declarative way of defining your app's data models. And Prisma [Migrate](https://www.prisma.io/migrate) uses that schema to make database migrations hassle-free:
+### Required env vars for local dev
 
-```
-yarn rw prisma migrate dev
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | Postgres connection string |
+| `BETTER_AUTH_SECRET` | Random secret (`openssl rand -base64 32`) |
+| `BETTER_AUTH_URL` | App URL (`http://localhost:3000` locally) |
 
-# ...
+Everything else (Google OAuth, Sentry, Axiom, R2, Anthropic, Resend) is optional for local development.
 
-? Enter a name for the new migration: › create posts
-```
+## Development commands
 
-> `rw` is short for `redwood`
+```bash
+pnpm dev                  # Start all apps in watch mode
+pnpm turbo typecheck      # TypeScript check across all packages
+pnpm turbo build          # Production build
 
-You'll be prompted for the name of your migration. `create posts` will do.
+# Testing
+pnpm --filter @pact/web test:unit         # Unit tests (no DB required)
+pnpm --filter @pact/web test:integration  # Integration tests (requires DATABASE_URL_TEST)
+pnpm --filter @pact/web test:e2e          # Playwright E2E tests
 
-Now let's generate everything we need to perform all the CRUD (Create, Retrieve, Update, Delete) actions on our `Post` model:
-
-```
-yarn redwood generate scaffold post
-```
-
-Navigate to [http://localhost:8910/posts/new](http://localhost:8910/posts/new), fill in the title and body, and click "Save".
-
-Did we just create a post in the database? Yup! With `yarn rw generate scaffold <model>`, Redwood created all the pages, components, and services necessary to perform all CRUD actions on our posts table.
-
-## Frontend first with Storybook
-
-Don't know what your data models look like? That's more than ok—Redwood integrates Storybook so that you can work on design without worrying about data. Mockup, build, and verify your React components, even in complete isolation from the backend:
-
-```
-yarn rw storybook
+# Database
+pnpm db:generate          # Generate Drizzle migration files
+pnpm db:migrate           # Apply migrations
+pnpm db:studio            # Open Drizzle Studio
 ```
 
-Seeing "Couldn't find any stories"? That's because you need a `*.stories.{tsx,jsx}` file. The Redwood CLI makes getting one easy enough—try generating a [Cell](https://redwoodjs.com/docs/cells), Redwood's data-fetching abstraction:
+## Architecture notes
 
-```
-yarn rw generate cell examplePosts
-```
-
-The Storybook server should hot reload and now you'll have four stories to work with. They'll probably look a little bland since there's no styling. See if the Redwood CLI's `setup ui` command has your favorite styling library:
-
-```
-yarn rw setup ui --help
-```
-
-## Testing with Jest
-
-It'd be hard to scale from side project to startup without a few tests. Redwood fully integrates Jest with both the front- and back-ends, and makes it easy to keep your whole app covered by generating test files with all your components and services:
-
-```
-yarn rw test
-```
-
-To make the integration even more seamless, Redwood augments Jest with database [scenarios](https://redwoodjs.com/docs/testing#scenarios) and [GraphQL mocking](https://redwoodjs.com/docs/testing#mocking-graphql-calls).
-
-## Ship it
-
-Redwood is designed for both serverless deploy targets like Netlify and Vercel and serverful deploy targets like Render and AWS:
-
-```
-yarn rw setup deploy --help
-```
-
-Don't go live without auth! Lock down your app with Redwood's built-in, database-backed authentication system ([dbAuth](https://redwoodjs.com/docs/authentication#self-hosted-auth-installation-and-setup)), or integrate with nearly a dozen third-party auth providers:
-
-```
-yarn rw setup auth --help
-```
-
-## Next Steps
-
-The best way to learn Redwood is by going through the comprehensive [tutorial](https://redwoodjs.com/docs/tutorial/foreword) and joining the community (via the [Discourse forum](https://community.redwoodjs.com) or the [Discord server](https://discord.gg/redwoodjs)).
-
-## Quick Links
-
-- Stay updated: read [Forum announcements](https://community.redwoodjs.com/c/announcements/5), follow us on [Twitter](https://twitter.com/redwoodjs), and subscribe to the [newsletter](https://redwoodjs.com/newsletter)
-- [Learn how to contribute](https://redwoodjs.com/docs/contributing)
+- **Comment visibility** is enforced at the SQL layer — the Yjs CRDT stores only anchor position UUIDs; comment bodies live in Postgres and are filtered on every read.
+- **AI pipeline** runs asynchronously via pg-boss: when a redline is resolved, a job is enqueued to extract the clause, store a `NegotiationRecord`, and index the embedding in pgvector.
+- **No Redis** — pg-boss handles all background job queuing via Postgres. This simplifies the Phase 0 infrastructure considerably.
+- **exactOptionalPropertyTypes: true** is enforced across all packages — never pass `undefined` as an explicit property value.
