@@ -1,6 +1,9 @@
 import pino from "pino";
 
-// DEBUG logs never reach production — enforced here, not per-app
+// In production, ship INFO and above to Axiom (structured JSON, no color).
+// In development, DEBUG and above with pretty colors via pino-pretty.
+// DEBUG logs never reach production — enforced here so individual callers
+// don't need to think about log levels.
 const level = process.env.NODE_ENV === "production" ? "info" : "debug";
 
 export const logger =
@@ -8,13 +11,25 @@ export const logger =
     ? pino({ level, transport: { target: "pino-pretty", options: { colorize: true } } })
     : pino({ level });
 
+// A log context is a plain object of key-value pairs that get merged into
+// every log line emitted by the child logger.
 export type LoggerContext = Record<string, unknown>;
 
+// createChildLogger adds structured context to all logs from a given scope.
+// Use this in API routes and background jobs to tag logs with identifiers
+// that make filtering in Axiom/Datadog easy.
+//
+//   const log = createChildLogger({ orgId, userId })
+//   log.info({ event: LOG_EVENTS.CONTRACT_CREATED, contractId })
+//   // → { orgId, userId, event: "contract.created", contractId, ... }
 export function createChildLogger(context: LoggerContext) {
   return logger.child(context);
 }
 
-// All log event names are defined here to prevent typos and enable grep
+// Centralised event name constants. Using these instead of raw strings means:
+//   1. Typos are caught at compile time (TypeScript narrows to `LogEvent`).
+//   2. You can grep LOG_EVENTS.X to find every place an event is emitted.
+//   3. Axiom dashboards can filter on exact event strings without guessing.
 export const LOG_EVENTS = {
   // Auth
   AUTH_SIGNIN: "auth.signin",
@@ -43,19 +58,21 @@ export const LOG_EVENTS = {
   LINK_REVOKED: "link.revoked",
   LINK_EXPIRED: "link.expired",
 
-  // Collab (Hocuspocus)
+  // Collab (Hocuspocus WebSocket server)
   COLLAB_CONNECTED: "collab.connect",
   COLLAB_DISCONNECTED: "collab.disconnect",
   COLLAB_WRITE_REJECTED: "collab.write_rejected",
 
-  // Jobs (pg-boss)
+  // Jobs (pg-boss background queue)
   JOB_STARTED: "job.started",
   JOB_COMPLETE: "job.complete",
   JOB_RETRY: "job.retry",
-  JOB_EXHAUSTED: "job.exhausted",
+  JOB_EXHAUSTED: "job.exhausted", // all retries failed
 
   // Snapshots
   SNAPSHOT_CREATED: "snapshot.created",
 } as const;
 
+// Derive the union type of all event strings from the object above.
+// Useful for functions that accept an arbitrary event name.
 export type LogEvent = (typeof LOG_EVENTS)[keyof typeof LOG_EVENTS];

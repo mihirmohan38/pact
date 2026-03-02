@@ -1,51 +1,67 @@
 import { z } from "zod";
 
+// This package is the single source of truth for shared TypeScript types and
+// API validation schemas across all apps. No business logic lives here —
+// only type definitions and Zod schemas.
+//
+// Rule: if two packages need the same type, it goes here. Never import a type
+// from one app into another app directly.
+
 // ─── Feature Flags ────────────────────────────────────────────────────────────
+// Feature flags are per-org and stored as JSONB on the organization row.
+// All features are disabled by default — they must be explicitly enabled.
+// Use hasFeature() from apps/web/lib/feature-flags.ts to check them.
 
 export const FEATURE_FLAGS = [
-  "editor",
-  "comments",
-  "realtime",
-  "redlines",
-  "sharing",
-  "snapshots",
-  "ai",
-  "ai_suggestions",
+  "editor",        // Tiptap contract editor (Phase 1)
+  "comments",      // Internal + external comment system (Phase 2)
+  "realtime",      // Hocuspocus live collaboration (Phase 3)
+  "redlines",      // Tracked changes + accept/reject (Phase 4)
+  "sharing",       // External share links (Phase 5)
+  "snapshots",     // Point-in-time snapshots + compare (Phase 6)
+  "ai",            // AI clause analysis pipeline (Phase 7)
+  "ai_suggestions",// AI suggestions in the editor (Phase 8)
 ] as const;
 
 export type FeatureFlag = (typeof FEATURE_FLAGS)[number];
-
+// A partial map of flags — missing key means the flag is disabled (not true).
 export type OrgFeatures = Partial<Record<FeatureFlag, boolean>>;
 
 // ─── Roles ───────────────────────────────────────────────────────────────────
-
+// Org roles control what a user can do across the whole organization.
 export const ORG_ROLES = ["owner", "admin", "member"] as const;
 export type OrgRole = (typeof ORG_ROLES)[number];
 
+// Contract roles control what a user can do within a specific contract.
+// More granular than org roles — an org "member" could be a contract "owner".
 export const CONTRACT_ROLES = ["owner", "editor", "commenter", "viewer"] as const;
 export type ContractRole = (typeof CONTRACT_ROLES)[number];
 
 // ─── Comment Visibility ───────────────────────────────────────────────────────
-
+// Controls who can see a comment. Enforced at the SQL/API layer, not the UI.
+//   internal — only org members (never sent to counterparties)
+//   external — visible to org members AND counterparties via share links
+//   group    — only members of the named comment group (e.g. "Legal team only")
 export const COMMENT_VISIBILITY = ["internal", "external", "group"] as const;
 export type CommentVisibility = (typeof COMMENT_VISIBILITY)[number];
 
 // ─── Contract Status ──────────────────────────────────────────────────────────
-
+// Lifecycle states a contract moves through from creation to execution.
 export const CONTRACT_STATUSES = [
-  "draft",
-  "in_review",
-  "negotiating",
-  "executed",
-  "archived",
+  "draft",        // Being authored internally
+  "in_review",    // Under internal review before sending out
+  "negotiating",  // Active back-and-forth with counterparty
+  "executed",     // Signed and binding
+  "archived",     // No longer active
 ] as const;
 export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
 
 // ─── Redline ──────────────────────────────────────────────────────────────────
-
 export const REDLINE_CHANGE_TYPES = ["insert", "delete", "modify"] as const;
 export type RedlineChangeType = (typeof REDLINE_CHANGE_TYPES)[number];
 
+// 'internal' = our side; 'counterparty' = the other party.
+// Used by the AI to distinguish what we propose vs what they push back on.
 export const REDLINE_PARTIES = ["internal", "counterparty"] as const;
 export type RedlineParty = (typeof REDLINE_PARTIES)[number];
 
@@ -53,26 +69,33 @@ export const REDLINE_STATUSES = ["pending", "accepted", "rejected"] as const;
 export type RedlineStatus = (typeof REDLINE_STATUSES)[number];
 
 // ─── Snapshot ─────────────────────────────────────────────────────────────────
-
 export const SNAPSHOT_TYPES = [
-  "manual",
-  "pre_share",
-  "post_negotiation",
-  "auto",
+  "manual",           // User-initiated
+  "pre_share",        // Auto-created before generating an external share link
+  "post_negotiation", // Auto-created when a negotiation round closes
+  "auto",             // Periodic background auto-save
 ] as const;
 export type SnapshotType = (typeof SNAPSHOT_TYPES)[number];
 
 // ─── Link Permissions ─────────────────────────────────────────────────────────
-
+// Permission level granted by an external share link.
+// Additive: redline implies comment implies view.
 export const LINK_PERMISSIONS = ["view", "comment", "redline"] as const;
 export type LinkPermission = (typeof LINK_PERMISSIONS)[number];
 
 // ─── Negotiation ──────────────────────────────────────────────────────────────
-
+// The outcome of a resolved redline — stored in NegotiationRecord.
 export const NEGOTIATION_DECISIONS = ["accepted", "rejected", "modified"] as const;
 export type NegotiationDecision = (typeof NEGOTIATION_DECISIONS)[number];
 
-// ─── Zod Schemas (API validation) ─────────────────────────────────────────────
+// ─── Zod Schemas (API request body validation) ─────────────────────────────────
+// These schemas are used in API route handlers to validate incoming JSON.
+// safeParse() returns { success, data } or { success, error } — never throws.
+//
+// Pattern used in API routes:
+//   const parsed = CreateContractSchema.safeParse(await request.json())
+//   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues }, { status: 400 })
+//   // parsed.data is fully typed here
 
 export const CreateContractSchema = z.object({
   title: z.string().min(1).max(500),
@@ -88,7 +111,7 @@ export const UpdateContractSchema = z.object({
 export const CreateCommentSchema = z.object({
   anchorMarkId: z.string().uuid(),
   visibility: z.enum(COMMENT_VISIBILITY),
-  groupId: z.string().uuid().optional(),
+  groupId: z.string().uuid().optional(), // required when visibility = 'group'
   body: z.string().min(1),
 });
 
@@ -106,7 +129,7 @@ export const ResolveRedlineSchema = z.object({
 
 export const CreateShareLinkSchema = z.object({
   permission: z.enum(LINK_PERMISSIONS),
-  expiresAt: z.string().datetime().optional(),
+  expiresAt: z.string().datetime().optional(), // ISO 8601, e.g. "2025-12-31T00:00:00Z"
 });
 
 export const CreateSnapshotSchema = z.object({

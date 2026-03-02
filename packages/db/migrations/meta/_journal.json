@@ -8,6 +8,13 @@
       "when": 1772416134747,
       "tag": "0000_jittery_runaways",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1772418614346,
+      "tag": "0001_faulty_firestar",
+      "breakpoints": true
     }
   ]
 }

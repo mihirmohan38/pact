@@ -1,5 +1,8 @@
-// Better-Auth managed tables — schema must match better-auth's expectations.
-// Do NOT rename columns or change types without updating better-auth config.
+// Better-Auth managed tables — schema must exactly match what better-auth expects.
+// Do NOT rename columns or change types without also updating the better-auth
+// config in apps/web/lib/auth.ts AND regenerating migrations.
+//
+// Docs: https://www.better-auth.com/docs/concepts/database
 import {
   boolean,
   jsonb,
@@ -8,20 +11,24 @@ import {
   timestamp,
 } from "drizzle-orm/pg-core";
 
+// Core user identity. One row per person, regardless of how many
+// social providers they've linked (those go in `account`).
 export const user = pgTable("user", {
-  id: text("id").primaryKey(),
+  id: text("id").primaryKey(),    // better-auth generates its own nanoid
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull(),
-  image: text("image"),
+  image: text("image"),           // avatar URL (from OAuth or Gravatar)
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
 
+// A session represents a logged-in browser session.
+// better-auth creates one on sign-in and deletes it on sign-out or expiry.
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
   expiresAt: timestamp("expires_at").notNull(),
-  token: text("token").notNull().unique(),
+  token: text("token").notNull().unique(), // opaque token stored in the session cookie
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
   ipAddress: text("ip_address"),
@@ -29,14 +36,17 @@ export const session = pgTable("session", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-  // organizations plugin
+  // Set by the organizations plugin when the user switches active org.
+  // Lets the UI know which org context to show without an extra DB lookup.
   activeOrganizationId: text("active_organization_id"),
 });
 
+// Credentials and OAuth tokens for a linked sign-in method.
+// One user can have multiple accounts (email/password + Google, for example).
 export const account = pgTable("account", {
   id: text("id").primaryKey(),
-  accountId: text("account_id").notNull(),
-  providerId: text("provider_id").notNull(),
+  accountId: text("account_id").notNull(),   // provider's own user ID
+  providerId: text("provider_id").notNull(), // e.g. "google", "credential"
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
@@ -46,33 +56,42 @@ export const account = pgTable("account", {
   accessTokenExpiresAt: timestamp("access_token_expires_at"),
   refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
   scope: text("scope"),
+  // Hashed password for the "credential" provider (email+password sign-in).
+  // null for OAuth-only accounts.
   password: text("password"),
   createdAt: timestamp("created_at").notNull(),
   updatedAt: timestamp("updated_at").notNull(),
 });
 
+// Short-lived tokens used for email verification and password reset flows.
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
-  identifier: text("identifier").notNull(),
-  value: text("value").notNull(),
+  identifier: text("identifier").notNull(), // usually the email address
+  value: text("value").notNull(),           // the one-time token sent in the email
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
 });
 
-// Organization table — extended with Pact-specific `features` column.
-// better-auth organizations plugin manages id, name, slug, logo, createdAt, metadata.
+// An organization is the top-level multi-tenant unit.
+// All contracts, members, and AI memory belong to an org.
+//
+// better-auth's organizations plugin manages the core fields.
+// Pact extends it with `features` (per-org feature flags).
 export const organization = pgTable("organization", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  slug: text("slug").unique(),
-  logo: text("logo"),
+  slug: text("slug").unique(), // URL-safe org identifier (e.g. "acme-legal")
+  logo: text("logo"),          // avatar URL
   createdAt: timestamp("created_at").notNull(),
-  metadata: text("metadata"),
-  // Pact extension: per-org feature flags
+  metadata: text("metadata"),  // arbitrary string, managed by better-auth
+  // Per-org feature flag map, e.g. { editor: true, ai: false }.
+  // Gated features are checked via hasFeature() in apps/web/lib/feature-flags.ts.
+  // Defaults to empty {} (all features disabled until explicitly enabled).
   features: jsonb("features").$type<Record<string, boolean>>().default({}),
 });
 
+// Organization membership. Many-to-many between user and organization.
 export const member = pgTable("member", {
   id: text("id").primaryKey(),
   organizationId: text("organization_id")
@@ -81,10 +100,13 @@ export const member = pgTable("member", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-  role: text("role").notNull(), // 'owner' | 'admin' | 'member'
+  // 'owner' | 'admin' | 'member' — defined in better-auth config in lib/auth.ts
+  role: text("role").notNull(),
   createdAt: timestamp("created_at").notNull(),
 });
 
+// A pending org membership invite sent to an email address.
+// Accepted invitations create a new `member` row via better-auth.
 export const invitation = pgTable("invitation", {
   id: text("id").primaryKey(),
   organizationId: text("organization_id")
@@ -92,7 +114,8 @@ export const invitation = pgTable("invitation", {
     .references(() => organization.id, { onDelete: "cascade" }),
   email: text("email").notNull(),
   role: text("role"),
-  status: text("status").notNull(), // 'pending' | 'accepted' | 'rejected' | 'canceled'
+  // 'pending' | 'accepted' | 'rejected' | 'canceled'
+  status: text("status").notNull(),
   expiresAt: timestamp("expires_at").notNull(),
   inviterId: text("inviter_id")
     .notNull()

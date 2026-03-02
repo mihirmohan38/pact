@@ -12,6 +12,15 @@ import type {
   RedlineStatus,
 } from "@pact/types";
 
+// A redline tracks a proposed change to specific text in the document.
+// Like comments, redlines are anchored to a ProseMirror mark in the Yjs
+// document via markId — the mark moves with the text as the document is edited.
+//
+// Lifecycle: pending → accepted | rejected
+//   When a redline is accepted or rejected, the application:
+//   1. Updates status + resolvedBy + resolvedAt here.
+//   2. Enqueues a pg-boss job to extract a NegotiationRecord (see ai.ts).
+//      This feeds the AI memory engine — it's the core data collection pipeline.
 export const redlines = pgTable(
   "redlines",
   {
@@ -19,18 +28,28 @@ export const redlines = pgTable(
     contractId: uuid("contract_id")
       .notNull()
       .references(() => contracts.id, { onDelete: "cascade" }),
-    // UUID stored as a ProseMirror mark in the Yjs doc
+    // UUID of the ProseMirror mark in the Yjs document that highlights
+    // the redlined text range. Stored as a mark attribute in the CRDT.
     markId: uuid("mark_id").notNull(),
+    // Type of edit: 'insert' (new text added), 'delete' (text removed),
+    // 'modify' (existing text replaced with new text).
     changeType: text("change_type")
       .notNull()
       .$type<RedlineChangeType>(),
-    authorId: text("author_id"), // null if external counterparty with no account
+    // null if the redline was made by an external counterparty without a Pact account
+    // (i.e., via an external share link with redline permission).
+    authorId: text("author_id"),
+    // 'internal' — our side proposed this change
+    // 'counterparty' — the other party proposed this change
+    // This distinction is what lets the AI learn "what do counterparties
+    // typically push back on?" separately from "what do we propose?"
     party: text("party").notNull().$type<RedlineParty>(),
+    // Current state of this redline: 'pending' | 'accepted' | 'rejected'
     status: text("status")
       .notNull()
       .default("pending")
       .$type<RedlineStatus>(),
-    originalText: text("original_text"),
+    originalText: text("original_text"), // null for pure insertions
     proposedText: text("proposed_text").notNull(),
     resolvedBy: text("resolved_by"),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
@@ -40,6 +59,7 @@ export const redlines = pgTable(
   },
   (table) => [
     index("redlines_contract_idx").on(table.contractId),
+    // Covers the common "show me all pending redlines on this contract" query.
     index("redlines_status_idx").on(table.contractId, table.status),
   ]
 );

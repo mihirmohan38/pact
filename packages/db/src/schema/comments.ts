@@ -8,15 +8,18 @@ import {
 import { contracts } from "./contracts";
 import type { CommentVisibility } from "@pact/types";
 
+// Comment Groups allow visibility scoping to a named subset of users
+// (e.g. "Legal team only"). A group is org-scoped and reusable across contracts.
 export const commentGroups = pgTable("comment_groups", {
   id: uuid("id").primaryKey().defaultRandom(),
-  orgId: text("org_id").notNull(), // references organization.id
-  name: text("name").notNull(),
+  orgId: text("org_id").notNull(), // references organization.id (not a typed FK to avoid circular imports)
+  name: text("name").notNull(),    // e.g. "Legal", "Finance"
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
 
+// Join table: which users belong to which comment group.
 export const commentGroupMembers = pgTable("comment_group_members", {
   id: uuid("id").primaryKey().defaultRandom(),
   groupId: uuid("group_id")
@@ -25,6 +28,19 @@ export const commentGroupMembers = pgTable("comment_group_members", {
   userId: text("user_id").notNull(),
 });
 
+// A comment is always anchored to a specific range in the document via a
+// ProseMirror mark. The mark ID (a UUID) is stored both in the Yjs CRDT doc
+// (as a mark attribute) and in this table. This decouples comment position
+// from comment content — if the document shifts, the mark moves, but the
+// comment row stays stable.
+//
+// Visibility model:
+//   internal — only org members can see this comment
+//   external — org members AND counterparties (via share links) can see it
+//   group    — only members of the named commentGroup can see it
+//
+// The API enforces visibility at the SQL level — external users never receive
+// rows with visibility = 'internal' or 'group', not even as metadata.
 export const comments = pgTable(
   "comments",
   {
@@ -32,12 +48,13 @@ export const comments = pgTable(
     contractId: uuid("contract_id")
       .notNull()
       .references(() => contracts.id, { onDelete: "cascade" }),
-    // UUID stored as a ProseMirror mark in the Yjs doc — content lives here in Postgres
+    // UUID stored as a ProseMirror mark attribute in the Yjs document.
+    // Lets us find the comment's current position in the document even after edits.
     anchorMarkId: uuid("anchor_mark_id").notNull(),
     visibility: text("visibility")
       .notNull()
       .$type<CommentVisibility>(),
-    // Required when visibility = 'group'
+    // Only set when visibility = 'group'. Determines which group can see this comment.
     groupId: uuid("group_id").references(() => commentGroups.id),
     authorId: text("author_id").notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
@@ -47,11 +64,16 @@ export const comments = pgTable(
       .defaultNow(),
   },
   (table) => [
+    // Fast lookup of all comments for a contract (used on every page load).
     index("comments_contract_idx").on(table.contractId),
+    // Fast lookup of a comment from its document mark ID.
     index("comments_anchor_idx").on(table.anchorMarkId),
   ]
 );
 
+// Replies within a comment thread. A comment can have many thread replies.
+// The initial comment body is stored in a separate first commentThread row
+// (or could be stored on the comment itself in future — this is the current design).
 export const commentThreads = pgTable("comment_threads", {
   id: uuid("id").primaryKey().defaultRandom(),
   commentId: uuid("comment_id")
