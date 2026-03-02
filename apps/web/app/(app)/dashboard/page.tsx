@@ -1,6 +1,7 @@
 import { requireSession } from "@/lib/auth-session";
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { SignOutButton } from "./_components/sign-out-button";
 
 export const metadata = { title: "Dashboard" };
 
@@ -15,11 +16,7 @@ export default async function DashboardPage() {
         <span className="text-lg font-semibold text-gray-900">Pact</span>
         <div className="flex items-center gap-4">
           <span className="text-sm text-gray-500">{session.user.email}</span>
-          <form action="/api/auth/sign-out" method="POST">
-            <button type="submit" className="text-sm text-gray-500 hover:text-gray-900">
-              Sign out
-            </button>
-          </form>
+          <SignOutButton />
         </div>
       </header>
 
