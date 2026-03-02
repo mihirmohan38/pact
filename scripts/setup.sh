@@ -21,7 +21,12 @@ echo ""
 if [ ! -f ".env" ]; then
   info "No .env found — copying .env.example"
   cp .env.example .env
-  success ".env created"
+
+  # Auto-fill DATABASE_URL with the current OS username (Homebrew Postgres default)
+  OS_USER=$(whoami)
+  sed -i '' "s/YOUR_OS_USERNAME/$OS_USER/g" .env
+  success ".env created (DATABASE_URL set to postgresql://$OS_USER@localhost:5432/pact)"
+
   echo ""
   echo "  Required before continuing:"
   echo ""
