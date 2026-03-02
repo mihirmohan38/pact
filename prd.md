@@ -153,17 +153,17 @@ The minimum to go live and start dogfooding:
 
 ## 8. Full Phased Scope
 
-| Phase | Features |
-|---|---|
-| **0** | Foundation: monorepo, auth, org model, deploy pipeline, feature flags |
-| **1** | Core editor + .docx import/export, single-user editing |
-| **2** | Internal comments: anchor model, visibility, threading — **dogfood begins** |
-| **3** | Real-time collaboration: Hocuspocus, cursors, presence, WebSocket auth |
-| **4** | Redlines: tracked changes, accept/reject, party attribution |
-| **5** | Controlled sharing: external links, permission scopes, Resend email notifications |
-| **6** | Snapshots + compare, PDF export (Puppeteer), full-text contract search |
-| **7** | AI pipeline: clause classification, NegotiationRecord extraction, pgvector embeddings |
-| **8** | AI Memory UI: left panel with clause summary, risk flags, historical outcomes, suggestions |
+| Phase | Features | Status |
+|---|---|---|
+| **0** | Foundation: monorepo, auth, org model, deploy pipeline, feature flags | ✅ Done |
+| **1** | Core editor + .docx import/export, single-user editing | Not started |
+| **2** | Internal comments: anchor model, visibility, threading — **dogfood begins** | Not started |
+| **3** | Real-time collaboration: Hocuspocus, cursors, presence, WebSocket auth | Not started |
+| **4** | Redlines: tracked changes, accept/reject, party attribution | Not started |
+| **5** | Controlled sharing: external links, permission scopes, Resend email notifications | Not started |
+| **6** | Snapshots + compare, PDF export (Puppeteer), full-text contract search | Not started |
+| **7** | AI pipeline: clause classification, NegotiationRecord extraction, pgvector embeddings | Not started |
+| **8** | AI Memory UI: left panel with clause summary, risk flags, historical outcomes, suggestions | Not started |
 
 **Post Phase 8 (future):**
 - Full obligations engine

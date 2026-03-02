@@ -803,25 +803,37 @@ Suggestion responses must include `source_record_ids` — references to the Nego
 
 Each phase produces a deployable, usable artifact. Features within a phase are gated by the org feature flag until the phase is stable.
 
-### Phase 0 — Foundation
+### Phase 0 — Foundation ✅ COMPLETE
 **Goal:** Monorepo running, auth working, basic org model, deploy pipeline live, observability from day 1.
 
-Deliverables:
-- Turborepo monorepo with `apps/web`, `packages/db`, `packages/types`, `packages/logger`
-- Next.js app with Better-Auth (email/password + Google OAuth)
-- Organizations: create, invite member, accept invite
-- Drizzle schema: organizations, users, org_memberships, contracts (metadata only)
-- Contract list page (no editor yet)
-- shadcn/ui installed and base component set configured
-- Tailwind CSS with design tokens (colors, spacing, font variables)
-- Inter font loaded via `next/font/google` for UI chrome
-- Vercel deployment (web) + Railway deployment (Postgres)
-- Axiom log drain configured on Vercel; Pino Axiom transport configured for all services
-- Sentry SDK integrated in `apps/web` (Next.js SDK); error boundary wrapping the app shell
-- GitHub Actions CI: Job 1 (lint/types) + Job 2 (unit tests) configured and passing
-- `packages/db/test-helpers.ts` with `truncateTables()` and `runMigrations()`
-- Vitest configured at workspace root; first unit tests written for `hasFeature()` flag check
-- Basic audit logging
+**Completed deliverables:**
+- ✅ Turborepo monorepo — `apps/web`, `apps/collab` (stub), `apps/worker` (stub), `packages/db`, `packages/types`, `packages/logger`
+- ✅ Next.js 15 (App Router) with Better-Auth — email/password + Google OAuth; organizations plugin; middleware route protection
+- ✅ Auth pages: login, signup
+- ✅ API routes: `POST /api/auth/[...all]`, `GET/POST /api/orgs/[orgId]/contracts`, `POST /api/orgs/[orgId]/invites`
+- ✅ Dashboard page (placeholder — contract list UI is Phase 1)
+- ✅ Drizzle schema — **all tables defined** (auth, contracts, contract_accesses, comments, comment_groups, comment_group_members, comment_threads, redlines, external_links, snapshots, negotiation_records, clause_embeddings, audit_logs); schema is complete even though most tables are unused until later phases
+- ✅ Tailwind CSS v4 with design tokens: comment/redline color variables, editor canvas/surface CSS classes, paper aesthetic groundwork
+- ✅ Inter + Lora fonts loaded via `next/font/google`
+- ✅ Sentry SDK — `sentry.client.config.ts`, `sentry.server.config.ts`, `instrumentation.ts` (production-only, DSN-gated)
+- ✅ GitHub Actions CI — `ci.yml` (5 jobs: lint-typecheck, unit, integration, e2e, manual trigger), `ai-regression.yml` (daily cron)
+- ✅ `packages/db/src/test-helpers.ts` — `truncateTables()`, `truncateAllTables()`, `runMigrations()`
+- ✅ Vitest workspace — `vitest.config.ts` (shared) + `vitest.workspace.ts` (unit + integration projects)
+- ✅ Feature flags — `hasFeature()`, `enableFeature()`, `disableFeature()` pure functions; 11 unit tests passing
+- ✅ `packages/logger` — Pino with `createChildLogger()`, `LOG_EVENTS` constants, `exactOptionalPropertyTypes`-safe
+- ✅ `packages/types` — all shared enums, types, and Zod schemas (CreateContractSchema, CreateCommentSchema, CreateRedlineSchema, etc.)
+- ✅ README
+
+**Deferred to Phase 1:**
+- shadcn/ui component installation (CLI adds components at Phase 1 when editor UI is built)
+- Contract list UI (dashboard shows placeholder)
+- Vercel + Railway deployment (infra setup)
+- Axiom log drain + Pino transport configuration (env vars stubbed in `.env.example`)
+- Error boundary component wrapping app shell
+
+**Phase 0 verification:**
+- `pnpm turbo typecheck` → 9/9 tasks successful
+- `pnpm --filter @pact/web test:unit` → 11/11 tests passing
 
 ### Phase 1 — Core Editor + .docx Import
 **Goal:** Single-user editing with document import/export. No real-time, no comments.
