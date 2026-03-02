@@ -7,7 +7,7 @@
 //   3. Run `pnpm db:generate` to create the migration SQL
 //   4. Run `pnpm db:migrate` to apply it
 export * from "./auth";
-export * from "./contracts";
+export * from "./contracts"; // includes contractDocuments
 export * from "./comments";
 export * from "./redlines";
 export * from "./sharing";

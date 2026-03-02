@@ -13,7 +13,7 @@ import { z } from "zod";
 // Use hasFeature() from apps/web/lib/feature-flags.ts to check them.
 
 export const FEATURE_FLAGS = [
-  "editor",        // Tiptap contract editor (Phase 1)
+  // "editor" removed — the editor is available to all orgs from Phase 1.
   "comments",      // Internal + external comment system (Phase 2)
   "realtime",      // Hocuspocus live collaboration (Phase 3)
   "redlines",      // Tracked changes + accept/reject (Phase 4)

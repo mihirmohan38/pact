@@ -27,7 +27,7 @@ describe("hasFeature", () => {
   });
 
   it("is not affected by other enabled flags", () => {
-    const features = { editor: true, comments: true, redlines: false };
+    const features = { sharing: true, comments: true, redlines: false };
     expect(hasFeature(features, "redlines")).toBe(false);
     expect(hasFeature(features, "comments")).toBe(true);
   });
@@ -39,10 +39,10 @@ describe("enableFeature", () => {
   });
 
   it("does not mutate the original object", () => {
-    const original = { editor: true };
+    const original = { sharing: true };
     const updated = enableFeature(original, "comments");
-    expect(original).toEqual({ editor: true });
-    expect(updated).toEqual({ editor: true, comments: true });
+    expect(original).toEqual({ sharing: true });
+    expect(updated).toEqual({ sharing: true, comments: true });
   });
 });
 

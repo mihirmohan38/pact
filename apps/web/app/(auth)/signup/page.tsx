@@ -26,7 +26,9 @@ export default function SignupPage() {
       return;
     }
 
-    router.push("/dashboard");
+    // New users always go to onboarding first — they need to create an org
+    // before they can access the dashboard.
+    router.push("/onboarding");
   }
 
   return (

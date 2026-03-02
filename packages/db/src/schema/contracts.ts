@@ -1,5 +1,6 @@
 import {
   boolean,
+  customType,
   index,
   pgTable,
   text,
@@ -9,6 +10,21 @@ import {
 import { sql } from "drizzle-orm";
 import { organization } from "./auth";
 import type { ContractStatus } from "@pact/types";
+
+// Postgres bytea column — used to store raw binary data (Yjs document state).
+// customType gives us TypeScript-level Uint8Array typing while Drizzle
+// uses the underlying 'bytea' Postgres type.
+const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+  fromDriver(value: Buffer): Uint8Array {
+    return new Uint8Array(value);
+  },
+  toDriver(value: Uint8Array): Buffer {
+    return Buffer.from(value);
+  },
+});
 
 // A contract is the top-level document entity in Pact.
 // Every other table (comments, redlines, snapshots, accesses) hangs off a contract.
@@ -54,6 +70,25 @@ export const contracts = pgTable(
     index("contracts_org_idx").on(table.orgId),
   ]
 );
+
+// Stores the raw Yjs binary document state for each contract.
+// Written on every Hocuspocus `onStoreDocument` event; read on reconnect
+// to restore the collaborative document. Keyed by contractId (1:1 with contracts).
+//
+// Why bytea? Yjs encodes its CRDT update log as a compact binary format
+// (Uint8Array). Storing it as bytea is more efficient than base64 text and
+// avoids any encoding/decoding overhead in the persistence layer.
+export const contractDocuments = pgTable("contract_documents", {
+  // Primary key mirrors contracts.id — one document state per contract.
+  contractId: uuid("contract_id")
+    .primaryKey()
+    .references(() => contracts.id, { onDelete: "cascade" }),
+  // The raw Yjs binary state, updated on every collaborative edit session.
+  ydoc: bytea("ydoc").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 // Per-contract access control. Determines who can view, edit, or comment
 // on a specific contract beyond the default org-wide membership.

@@ -62,6 +62,10 @@ export const LOG_EVENTS = {
   COLLAB_CONNECTED: "collab.connect",
   COLLAB_DISCONNECTED: "collab.disconnect",
   COLLAB_WRITE_REJECTED: "collab.write_rejected",
+  // Token validated successfully — user is allowed to connect to this document.
+  COLLAB_AUTH_ACCEPTED: "collab.auth_accepted",
+  // Token missing, expired, tampered, or user lacks access — connection rejected.
+  COLLAB_AUTH_REJECTED: "collab.auth_rejected",
 
   // Jobs (pg-boss background queue)
   JOB_STARTED: "job.started",

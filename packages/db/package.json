@@ -17,7 +17,8 @@
     "dev": "tsc --watch",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "seed": "tsx --env-file=.env src/seed.ts"
   },
   "dependencies": {
     "@pact/types": "workspace:*",
@@ -25,9 +26,11 @@
     "pg": "^8.13.0"
   },
   "devDependencies": {
-    "drizzle-kit": "^0.30.0",
-    "typescript": "^5.7.0",
     "@types/node": "^20.0.0",
-    "@types/pg": "^8.11.0"
+    "@types/pg": "^8.11.0",
+    "better-auth": "^1.5.0",
+    "drizzle-kit": "^0.30.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.0"
   }
 }

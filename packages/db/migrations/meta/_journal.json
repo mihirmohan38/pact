@@ -15,6 +15,13 @@
       "when": 1772418614346,
       "tag": "0001_faulty_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1772422870755,
+      "tag": "0002_silky_dragon_man",
+      "breakpoints": true
     }
   ]
 }
