@@ -76,12 +76,16 @@ else
 fi
 
 # ── 6. Generate + apply migrations ────────────────────────────────────────────
+# drizzle-kit runs from packages/db/ and looks for .env there, but .env lives
+# at the monorepo root — so we extract DATABASE_URL and pass it explicitly.
+DB_URL=$(grep "^DATABASE_URL=" .env | cut -d= -f2-)
+
 info "Generating Drizzle migrations..."
-pnpm --filter @pact/db db:generate
+DATABASE_URL="$DB_URL" pnpm --filter @pact/db db:generate
 success "Migrations generated"
 
 info "Applying migrations to $DB_NAME..."
-pnpm --filter @pact/db db:migrate
+DATABASE_URL="$DB_URL" pnpm --filter @pact/db db:migrate
 success "Migrations applied"
 
 # ── Done ──────────────────────────────────────────────────────────────────────
