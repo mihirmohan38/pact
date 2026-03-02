@@ -49,7 +49,14 @@ if [ -z "$AUTH_SECRET" ] || [ "$AUTH_SECRET" = "your-secret-here-run-openssl-ran
 fi
 success "BETTER_AUTH_SECRET is set"
 
-# ── 2. PostgreSQL ─────────────────────────────────────────────────────────────
+# ── 2. Node.js version ────────────────────────────────────────────────────────
+NODE_MAJOR=$(node --version | sed 's/v//' | cut -d. -f1)
+if [ "$NODE_MAJOR" -lt 20 ]; then
+  die "Node.js 20+ required (you have $(node --version)).\n  Run: nvm install 20 && nvm use 20"
+fi
+success "Node.js $(node --version)"
+
+# ── 3. PostgreSQL ─────────────────────────────────────────────────────────────
 if ! command -v psql &>/dev/null; then
   die "psql not found.\n  Install PostgreSQL 16: brew install postgresql@16\n  Then start it:         brew services start postgresql@16"
 fi
