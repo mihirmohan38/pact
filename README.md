@@ -52,14 +52,8 @@ packages/
 # Install dependencies
 pnpm install
 
-# Copy env file and fill in required values
-cp .env.example .env
-
-# Build shared packages
-pnpm turbo build --filter=@pact/types --filter=@pact/logger --filter=@pact/db
-
-# Run database migrations
-pnpm db:migrate
+# First-time setup (Postgres, .env, migrations)
+pnpm dev:setup
 
 # Start all services in development
 pnpm dev

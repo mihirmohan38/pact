@@ -30,7 +30,7 @@ if [ ! -f ".env" ]; then
   echo ""
   echo -e "  ${YELLOW}BETTER_AUTH_URL${NC} — leave as http://localhost:3000 for local dev"
   echo ""
-  echo "  Then re-run: pnpm setup"
+  echo "  Then re-run: pnpm dev:setup"
   echo ""
   exit 0
 fi
@@ -40,7 +40,7 @@ success ".env present"
 AUTH_SECRET=$(grep "^BETTER_AUTH_SECRET=" .env | cut -d= -f2- | tr -d '[:space:]')
 if [ -z "$AUTH_SECRET" ] || [ "$AUTH_SECRET" = "your-secret-here-run-openssl-rand-base64-32" ]; then
   echo ""
-  die "BETTER_AUTH_SECRET is not set in .env.\n  Run: openssl rand -base64 32\n  Paste the result into .env and re-run: pnpm setup"
+  die "BETTER_AUTH_SECRET is not set in .env.\n  Run: openssl rand -base64 32\n  Paste the result into .env and re-run: pnpm dev:setup"
 fi
 success "BETTER_AUTH_SECRET is set"
 
