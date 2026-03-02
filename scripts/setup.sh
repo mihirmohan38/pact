@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Pact dev environment setup
+# Run once after cloning: pnpm setup
+# Safe to re-run — all steps are idempotent
+
+set -euo pipefail
+
+# ── Colours ───────────────────────────────────────────────────────────────────
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
+info()    { echo -e "${CYAN}→${NC} $1"; }
+success() { echo -e "${GREEN}✓${NC} $1"; }
+warn()    { echo -e "${YELLOW}!${NC} $1"; }
+die()     { echo -e "${RED}✗${NC} $1" >&2; exit 1; }
+
+echo ""
+echo -e "${CYAN}Pact — dev setup${NC}"
+echo "────────────────────────────────"
+echo ""
+
+# ── 1. .env ───────────────────────────────────────────────────────────────────
+if [ ! -f ".env" ]; then
+  info "No .env found — copying .env.example"
+  cp .env.example .env
+  success ".env created"
+  echo ""
+  echo "  Required before continuing:"
+  echo ""
+  echo -e "  ${YELLOW}BETTER_AUTH_SECRET${NC} — run this and paste the output into .env:"
+  echo "    openssl rand -base64 32"
+  echo ""
+  echo -e "  ${YELLOW}BETTER_AUTH_URL${NC} — leave as http://localhost:3000 for local dev"
+  echo ""
+  echo "  Then re-run: pnpm setup"
+  echo ""
+  exit 0
+fi
+success ".env present"
+
+# Guard: BETTER_AUTH_SECRET must be set to something real
+AUTH_SECRET=$(grep "^BETTER_AUTH_SECRET=" .env | cut -d= -f2- | tr -d '[:space:]')
+if [ -z "$AUTH_SECRET" ] || [ "$AUTH_SECRET" = "your-secret-here-run-openssl-rand-base64-32" ]; then
+  echo ""
+  die "BETTER_AUTH_SECRET is not set in .env.\n  Run: openssl rand -base64 32\n  Paste the result into .env and re-run: pnpm setup"
+fi
+success "BETTER_AUTH_SECRET is set"
+
+# ── 2. PostgreSQL ─────────────────────────────────────────────────────────────
+if ! command -v psql &>/dev/null; then
+  die "psql not found.\n  Install PostgreSQL 16: brew install postgresql@16\n  Then start it:         brew services start postgresql@16"
+fi
+success "psql found"
+
+# Parse DB names from .env (falls back to pact / pact_test)
+DB_NAME=$(grep "^DATABASE_URL=" .env | sed 's|.*://[^/]*/||' | sed 's|?.*||' | tr -d '[:space:]')
+DB_NAME=${DB_NAME:-pact}
+DB_TEST=$(grep "^DATABASE_URL_TEST=" .env | sed 's|.*://[^/]*/||' | sed 's|?.*||' | tr -d '[:space:]')
+DB_TEST=${DB_TEST:-pact_test}
+
+# ── 3. Create databases ───────────────────────────────────────────────────────
+info "Creating databases..."
+createdb "$DB_NAME"    2>/dev/null && success "Created: $DB_NAME"    || warn "$DB_NAME already exists — skipping"
+createdb "$DB_TEST" 2>/dev/null && success "Created: $DB_TEST" || warn "$DB_TEST already exists — skipping"
+
+# ── 4. Enable pgvector ────────────────────────────────────────────────────────
+info "Enabling pgvector extension..."
+psql "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null && success "pgvector on $DB_NAME"
+psql "$DB_TEST" -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null && success "pgvector on $DB_TEST"
+
+# ── 5. Install dependencies ───────────────────────────────────────────────────
+if [ ! -d "node_modules" ]; then
+  info "Installing dependencies..."
+  pnpm install
+  success "Dependencies installed"
+else
+  success "node_modules present"
+fi
+
+# ── 6. Generate + apply migrations ────────────────────────────────────────────
+info "Generating Drizzle migrations..."
+pnpm --filter @pact/db db:generate
+success "Migrations generated"
+
+info "Applying migrations to $DB_NAME..."
+pnpm --filter @pact/db db:migrate
+success "Migrations applied"
+
+# ── Done ──────────────────────────────────────────────────────────────────────
+echo ""
+echo -e "${GREEN}Setup complete.${NC} Start developing:"
+echo ""
+echo "  pnpm dev                                     start Next.js on :3000"
+echo "  pnpm --filter @pact/web test:unit            run unit tests"
+echo "  pnpm --filter @pact/db db:studio             open Drizzle Studio"
+echo ""
