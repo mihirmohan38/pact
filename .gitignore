@@ -8,11 +8,15 @@ dist
 .turbo
 out
 
-# Environment files
+# Environment files (root and per-app symlinks created by pnpm dev:setup)
 .env
 .env.local
 .env.*.local
 !.env.example
+packages/db/.env
+apps/web/.env.local
+apps/collab/.env.local
+apps/worker/.env.local
 
 # Testing
 coverage

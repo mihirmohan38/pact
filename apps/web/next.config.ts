@@ -1,11 +1,8 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
-import { config as loadEnv } from "dotenv";
-import { resolve } from "path";
 
-// Next.js loads .env from apps/web/ — explicitly load the monorepo root .env.
-// override:false means platform env vars (Vercel, Railway) always win.
-loadEnv({ path: resolve(process.cwd(), "../../.env"), override: false });
+// apps/web/.env.local is a symlink → root .env (created by pnpm dev:setup).
+// Next.js picks it up natively — no dotenv workaround needed.
 
 const nextConfig: NextConfig = {
   experimental: {
