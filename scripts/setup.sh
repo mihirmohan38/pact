@@ -57,10 +57,16 @@ fi
 success "Node.js $(node --version)"
 
 # ── 3. PostgreSQL ─────────────────────────────────────────────────────────────
-if ! command -v psql &>/dev/null; then
-  die "psql not found.\n  Install PostgreSQL 16: brew install postgresql@16\n  Then start it:         brew services start postgresql@16"
+# Homebrew postgresql@16 is keg-only — add it to PATH if not already there
+PG16_BIN="/opt/homebrew/opt/postgresql@16/bin"
+if [ -d "$PG16_BIN" ] && ! command -v psql &>/dev/null; then
+  export PATH="$PG16_BIN:$PATH"
 fi
-success "psql found"
+
+if ! command -v psql &>/dev/null; then
+  die "psql not found.\n  Install PostgreSQL 16:\n    brew install postgresql@16\n  Add to PATH:\n    echo 'export PATH=\"/opt/homebrew/opt/postgresql@16/bin:\$PATH\"' >> ~/.zshrc && source ~/.zshrc\n  Start it:\n    brew services start postgresql@16"
+fi
+success "psql found ($(psql --version | head -1))"
 
 # Parse DB names from .env (falls back to pact / pact_test)
 DB_NAME=$(grep "^DATABASE_URL=" .env | sed 's|.*://[^/]*/||' | sed 's|?.*||' | tr -d '[:space:]')
@@ -74,7 +80,12 @@ createdb "$DB_NAME"    2>/dev/null && success "Created: $DB_NAME"    || warn "$D
 createdb "$DB_TEST" 2>/dev/null && success "Created: $DB_TEST" || warn "$DB_TEST already exists — skipping"
 
 # ── 4. Enable pgvector ────────────────────────────────────────────────────────
-info "Enabling pgvector extension..."
+info "Checking pgvector..."
+VECTOR_AVAILABLE=$(psql "$DB_NAME" -tAc "SELECT count(*) FROM pg_available_extensions WHERE name='vector';" 2>/dev/null || echo "0")
+if [ "$VECTOR_AVAILABLE" = "0" ]; then
+  die "pgvector extension not installed.\n  Run: brew install pgvector && brew services restart postgresql@16\n  Then re-run: pnpm dev:setup"
+fi
+
 psql "$DB_NAME" -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null && success "pgvector on $DB_NAME"
 psql "$DB_TEST" -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null && success "pgvector on $DB_TEST"
 

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db } from "./client.js";
+import { db } from "./client";
 
 // Tables in dependency order — truncate leaves first, referenced tables last
 const ALL_TABLES = [

@@ -5,7 +5,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
-import { contracts } from "./contracts.js";
+import { contracts } from "./contracts";
 import type { CommentVisibility } from "@pact/types";
 
 export const commentGroups = pgTable("comment_groups", {

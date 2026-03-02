@@ -6,7 +6,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { organization } from "./auth.js";
+import { organization } from "./auth";
 import type { ContractStatus } from "@pact/types";
 
 export const contracts = pgTable(

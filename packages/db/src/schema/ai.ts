@@ -7,8 +7,8 @@ import {
   uuid,
   vector,
 } from "drizzle-orm/pg-core";
-import { contracts } from "./contracts.js";
-import { redlines } from "./redlines.js";
+import { contracts } from "./contracts";
+import { redlines } from "./redlines";
 import type { NegotiationDecision } from "@pact/types";
 
 export const negotiationRecords = pgTable(

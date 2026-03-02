@@ -1,5 +1,5 @@
 import { pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
-import { contracts } from "./contracts.js";
+import { contracts } from "./contracts";
 import type { LinkPermission } from "@pact/types";
 
 export const externalLinks = pgTable("external_links", {
