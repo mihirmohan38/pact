@@ -10,6 +10,9 @@
  * What this page does NOT handle:
  *   - Joining an existing org via invite link — that flow lives at the invite
  *     accept URL managed by better-auth. Future work.
+ *
+ * Rendered inside (auth)/layout.tsx — this component supplies only the form
+ * content; the split-screen chrome is provided by the layout.
  */
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth-session";
@@ -30,20 +33,17 @@ export default async function OnboardingPage() {
   if (session.session.activeOrganizationId) redirect("/dashboard");
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="w-full max-w-md bg-white rounded-lg shadow p-8 space-y-6">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">
-            Set up your organization
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Contracts in Pact belong to an organization. Give yours a name to
-            get started.
-          </p>
-        </div>
-
-        <OnboardingForm />
+    <div>
+      <div className="mb-8">
+        <h1 className="text-[1.75rem] font-semibold leading-none tracking-tight text-foreground">
+          Set up your organization
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Contracts belong to an org. Give yours a name to get started.
+        </p>
       </div>
+
+      <OnboardingForm />
     </div>
   );
 }

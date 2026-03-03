@@ -44,8 +44,11 @@ export default async function ContractPage({ params }: PageProps) {
   const session = await requireSession().catch(() => null);
   if (!session) redirect("/login");
 
-  // Defense-in-depth: stale bookmarks without an active org go to onboarding.
-  if (!session.session.activeOrganizationId) redirect("/onboarding");
+  // Note: we intentionally do NOT check activeOrganizationId here.
+  // That field is null on every fresh sign-in (it's session-scoped, not
+  // user-scoped). The membership check below is the authoritative access
+  // control — if the user belongs to this contract's org, they can open it
+  // regardless of which org happens to be "active" in their session.
 
   // 2. Fetch the contract. Treat soft-deleted rows as not found.
   const contract = await db.query.contracts.findFirst({
@@ -63,7 +66,7 @@ export default async function ContractPage({ params }: PageProps) {
   if (!membership) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-muted-foreground">
           You don&apos;t have access to this contract.
         </p>
       </div>
@@ -86,6 +89,7 @@ export default async function ContractPage({ params }: PageProps) {
       collabToken={collabToken}
       collabUrl={collabUrl}
       initialTitle={contract.title}
+      orgId={contract.orgId}
     />
   );
 }

@@ -1,14 +1,17 @@
 "use client";
 
 /**
- * EditorToolbar — the formatting bar above the contract editor.
+ * EditorToolbar — the formatting bar below the menu bar.
  *
  * Groups (left to right):
- *   1. Text marks: Bold | Italic | Strikethrough
- *   2. Headings: H1 | H2 | H3
- *   3. Lists: Bullet | Ordered | Blockquote
- *   4. History: Undo | Redo
- *   5. Right-aligned: Import .docx | Export .docx
+ *   1. History:       Undo | Redo
+ *   2. Style:         Paragraph style dropdown (Normal / H1 / H2 / H3)
+ *   3. Text marks:    Bold | Italic | Underline | Strikethrough
+ *   4. Colour:        Text colour dropdown | Highlight colour dropdown
+ *   5. Link:          Link button (opens inline LinkPopover)
+ *   6. Alignment:     Left | Centre | Right
+ *   7. Lists:         Bullet | Ordered | Blockquote
+ *   8. Right-aligned: Import .docx | Export .docx
  *
  * Import flow:
  *   A hidden <input type="file"> is programmatically triggered. On selection,
@@ -16,11 +19,11 @@
  *   Tiptap JSON is passed to `onImport`. The editor calls setContent(json).
  *
  * Export flow:
- *   editor.getHTML() → html-docx-js-typescript (loaded lazily, client-only)
- *   → Blob → URL.createObjectURL → anchor click. No server round-trip.
+ *   Delegated to the `onExport` prop (handler lives in ContractEditor so it
+ *   can also be called from the File menu → Download item).
  */
 
-import { useRef, useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
 import { Button } from "@/components/ui/button";
@@ -30,14 +33,26 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { LinkPopover } from "./LinkPopover";
+import { TEXT_COLORS, HIGHLIGHT_COLORS } from "./EditorMenuBar";
+
+// ── Props ────────────────────────────────────────────────────────────────────
 
 interface EditorToolbarProps {
   editor: Editor | null;
   contractId: string;
   onImport: (json: JSONContent) => void;
+  onExport: () => void;
 }
 
-// ─── Toolbar button with tooltip ──────────────────────────────────────────────
+// ── ToolbarButton ─────────────────────────────────────────────────────────────
 
 interface ToolbarButtonProps {
   label: string;
@@ -76,7 +91,7 @@ function ToolbarButton({
   );
 }
 
-// ─── SVG icons ────────────────────────────────────────────────────────────────
+// ── SVG icons ─────────────────────────────────────────────────────────────────
 // Inline SVGs keep the bundle small (no icon library dependency).
 
 const BoldIcon = () => (
@@ -89,24 +104,14 @@ const ItalicIcon = () => (
     <path d="M10 4h6l-1 2h-2l-4 12h2l-1 2H4l1-2h2L11 6H9l1-2z" />
   </svg>
 );
+const UnderlineIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M8 3v9a4 4 0 0 0 8 0V3h2v9a6 6 0 0 1-12 0V3h2zm-2 17v2h12v-2H6z" />
+  </svg>
+);
 const StrikeIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
     <path d="M17.154 14c.23.516.346 1.09.346 1.72 0 1.794-1.014 3.14-3.042 4.036C13.065 20.585 11.65 21 10.19 21c-1.65 0-3.099-.42-4.35-1.26C4.593 18.897 4 17.865 4 16.57l.002-.22h2.796l-.002.22c0 .574.27 1.074.81 1.5.54.425 1.23.638 2.07.638.55 0 1.056-.13 1.518-.39.461-.26.692-.636.692-1.13 0-.45-.157-.837-.47-1.158H4v-2h16v2h-2.846zM10.12 5c1.578 0 2.944.404 4.097 1.212C15.37 7.02 16 8.085 16 9.44l-.004.252h-2.796l.004-.252c0-.592-.27-1.084-.812-1.476C11.853 7.572 11.107 7.37 10.19 7.37c-.52 0-.988.12-1.402.362-.415.24-.623.564-.623.97 0 .343.153.65.457.92h3.478v2H4v-2h2.518C6.196 9.1 6 8.584 6 8c0-1.27.626-2.276 1.877-3.02C9.128 4.327 10.5 4 12 4c-.627 0-1.24.032-1.84.098L10.12 5z" />
-  </svg>
-);
-const H1Icon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M13 20h-2v-7H4v7H2V4h2v7h7V4h2v16zm8-12l-2 1.5V20h-2V9.5L15 11V9l4-2.5V8z" />
-  </svg>
-);
-const H2Icon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M4 4v7h7V4h2v16h-2v-7H4v7H2V4h2zm14.5 4c1.38 0 2.5 1.12 2.5 2.5 0 .73-.31 1.39-.81 1.85l-3.94 3.65H21V18h-6v-1.46l4.79-4.43c.22-.21.21-.55 0-.76-.14-.14-.34-.19-.53-.14l-.26.09c-.41.2-.86.3-1.33.3C16.12 11.6 15 10.48 15 9.1c0-1.38 1.12-2.5 2.5-2.5z" />
-  </svg>
-);
-const H3Icon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M4 4v7h7V4h2v16h-2v-7H4v7H2V4h2zm16.5 4c1.38 0 2.5 1.12 2.5 2.5 0 .7-.29 1.33-.75 1.79l.28.21c.58.48.97 1.2.97 2 0 1.38-1.12 2.5-2.5 2.5-1.38 0-2.5-1.12-2.5-2.5h1.5c0 .55.45 1 1 1s1-.45 1-1-.45-1-1-1H19v-1.5h1c.55 0 1-.45 1-1s-.45-1-1-1-1 .45-1 1h-1.5C17.5 9.12 18.62 8 20 8z" />
   </svg>
 );
 const BulletListIcon = () => (
@@ -148,13 +153,103 @@ const DownloadIcon = () => (
     <line x1="12" y1="15" x2="12" y2="3" />
   </svg>
 );
+const LinkIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </svg>
+);
+const AlignLeftIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M3 4h18v2H3V4zm0 4h12v2H3V8zm0 4h18v2H3v-2zm0 4h12v2H3v-2z" />
+  </svg>
+);
+const AlignCenterIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M3 4h18v2H3V4zm3 4h12v2H6V8zm-3 4h18v2H3v-2zm3 4h12v2H6v-2z" />
+  </svg>
+);
+const AlignRightIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M3 4h18v2H3V4zm6 4h12v2H9V8zm-6 4h18v2H3v-2zm6 4h12v2H9v-2z" />
+  </svg>
+);
 
-// ─── EditorToolbar ────────────────────────────────────────────────────────────
+// ── Paragraph style labels ────────────────────────────────────────────────────
 
-export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarProps) {
+type StyleOption = {
+  label: string;
+  isActive: (editor: Editor) => boolean;
+  apply: (editor: Editor) => void;
+};
+
+const STYLE_OPTIONS: StyleOption[] = [
+  {
+    label: "Normal text",
+    isActive: (e) =>
+      !e.isActive("heading", { level: 1 }) &&
+      !e.isActive("heading", { level: 2 }) &&
+      !e.isActive("heading", { level: 3 }),
+    apply: (e) => e.chain().focus().setParagraph().run(),
+  },
+  {
+    label: "Heading 1",
+    isActive: (e) => e.isActive("heading", { level: 1 }),
+    apply: (e) => e.chain().focus().toggleHeading({ level: 1 }).run(),
+  },
+  {
+    label: "Heading 2",
+    isActive: (e) => e.isActive("heading", { level: 2 }),
+    apply: (e) => e.chain().focus().toggleHeading({ level: 2 }).run(),
+  },
+  {
+    label: "Heading 3",
+    isActive: (e) => e.isActive("heading", { level: 3 }),
+    apply: (e) => e.chain().focus().toggleHeading({ level: 3 }).run(),
+  },
+];
+
+function currentStyleLabel(editor: Editor): string {
+  return (
+    STYLE_OPTIONS.find((opt) => opt.isActive(editor))?.label ?? "Normal text"
+  );
+}
+
+// ── ColourSwatchButton ────────────────────────────────────────────────────────
+// Compact colour swatch for use inside dropdown menus.
+
+function ColourSwatchButton({
+  label,
+  value,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  onClick: () => void;
+}) {
+  return (
+    <DropdownMenuItem onClick={onClick}>
+      <span
+        className="mr-2 inline-block h-3 w-3 rounded-sm border border-border"
+        style={{ backgroundColor: value }}
+      />
+      {label}
+    </DropdownMenuItem>
+  );
+}
+
+// ── EditorToolbar ─────────────────────────────────────────────────────────────
+
+export function EditorToolbar({
+  editor,
+  contractId,
+  onImport,
+  onExport,
+}: EditorToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showLinkPopover, setShowLinkPopover] = useState(false);
 
-  // ── Import handler ──────────────────────────────────────────────────────────
+  // ── Import handler ────────────────────────────────────────────────────────
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -173,8 +268,6 @@ export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarPro
       });
 
       if (!res.ok) {
-        // Surface a non-blocking alert rather than crashing the editor.
-        // Phase 2+ will replace this with a toast notification.
         const body = await res.json().catch(() => ({ error: "Unknown error" }));
         alert(`Import failed: ${body.error ?? "Unknown error"}`);
         return;
@@ -186,45 +279,75 @@ export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarPro
     [contractId, onImport]
   );
 
-  // ── Export handler ──────────────────────────────────────────────────────────
+  // ── Link popover ───────────────────────────────────────────────────────────
 
-  const handleExport = useCallback(async () => {
-    if (!editor) return;
-    const html = editor.getHTML();
-
-    // html-docx-js-typescript is browser-only — loaded lazily to avoid SSR.
-    const htmlDocx = await import("html-docx-js-typescript");
-
-    // asBlob returns a Blob (in browser) or Buffer (in Node) depending on context.
-    // We're always in a browser here (client component), so we cast to Blob.
-    // The `{ orientation: "portrait" }` option sets the document orientation.
-    const blobOrBuffer = await htmlDocx.asBlob(
-      `<!DOCTYPE html><html><body>${html}</body></html>`,
-      { orientation: "portrait" }
-    );
-    // In browser context, asBlob always returns a Blob (the Buffer branch only
-    // fires in Node.js). We cast via `unknown` since TypeScript doesn't know
-    // this is always a browser environment.
-    const blob = blobOrBuffer as unknown as Blob;
-
-    // Trigger browser download without a server round-trip.
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `contract-${contractId}.docx`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(url);
-  }, [editor, contractId]);
+  // Current href of the selected link (empty string if no link is active).
+  const existingLinkHref = editor?.isActive("link")
+    ? (editor.getAttributes("link").href as string | undefined) ?? ""
+    : undefined;
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
   if (!editor) return null;
 
   return (
-    <div className="flex items-center gap-1 px-4 py-2 border-b border-[var(--border)] bg-white sticky top-0 z-10">
-      {/* Group 1: Text marks */}
+    <div className="flex items-center gap-1 px-4 py-2 border-b border-[var(--border)] bg-white sticky top-0 z-10 flex-wrap">
+      {/* Group 1: History */}
+      <ToolbarButton
+        label="Undo (⌘Z)"
+        onClick={() => editor.chain().focus().undo().run()}
+        disabled={!editor.can().undo()}
+      >
+        <UndoIcon />
+      </ToolbarButton>
+      <ToolbarButton
+        label="Redo (⌘⇧Z)"
+        onClick={() => editor.chain().focus().redo().run()}
+        disabled={!editor.can().redo()}
+      >
+        <RedoIcon />
+      </ToolbarButton>
+
+      <Separator orientation="vertical" className="h-5 mx-1" />
+
+      {/* Group 2: Paragraph style dropdown */}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1 px-2 text-xs font-normal min-w-[110px] justify-between"
+                aria-label="Paragraph style"
+              >
+                <span>{currentStyleLabel(editor)}</span>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M7 10l5 5 5-5z" />
+                </svg>
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <p>Paragraph style</p>
+          </TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="w-36">
+          {STYLE_OPTIONS.map((opt) => (
+            <DropdownMenuItem
+              key={opt.label}
+              onClick={() => opt.apply(editor)}
+              className={opt.isActive(editor) ? "bg-accent" : ""}
+            >
+              {opt.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Separator orientation="vertical" className="h-5 mx-1" />
+
+      {/* Group 3: Text marks */}
       <ToolbarButton
         label="Bold (⌘B)"
         isActive={editor.isActive("bold")}
@@ -240,6 +363,13 @@ export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarPro
         <ItalicIcon />
       </ToolbarButton>
       <ToolbarButton
+        label="Underline (⌘U)"
+        isActive={editor.isActive("underline")}
+        onClick={() => editor.chain().focus().toggleUnderline().run()}
+      >
+        <UnderlineIcon />
+      </ToolbarButton>
+      <ToolbarButton
         label="Strikethrough"
         isActive={editor.isActive("strike")}
         onClick={() => editor.chain().focus().toggleStrike().run()}
@@ -249,32 +379,149 @@ export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarPro
 
       <Separator orientation="vertical" className="h-5 mx-1" />
 
-      {/* Group 2: Headings */}
+      {/* Group 4: Text colour dropdown */}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 relative"
+                aria-label="Text colour"
+              >
+                {/* A letter with a coloured underline to indicate active colour */}
+                <span className="text-xs font-bold leading-none">A</span>
+                <span
+                  className="absolute bottom-1 left-1.5 right-1.5 h-0.5 rounded"
+                  style={{
+                    backgroundColor:
+                      (editor.getAttributes("textStyle").color as string | undefined) ??
+                      "currentColor",
+                  }}
+                />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <p>Text colour</p>
+          </TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="w-40">
+          {TEXT_COLORS.map(({ label, value }) => (
+            <ColourSwatchButton
+              key={value}
+              label={label}
+              value={value}
+              onClick={() => editor.chain().focus().setColor(value).run()}
+            />
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => editor.chain().focus().unsetColor().run()}
+          >
+            Remove colour
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* Group 4b: Highlight colour dropdown */}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 relative"
+                aria-label="Highlight colour"
+              >
+                <span className="text-xs font-bold leading-none">✏</span>
+                <span
+                  className="absolute bottom-1 left-1.5 right-1.5 h-0.5 rounded"
+                  style={{
+                    backgroundColor:
+                      (editor.getAttributes("highlight").color as string | undefined) ??
+                      "#fff9c4",
+                  }}
+                />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <p>Highlight colour</p>
+          </TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="w-40">
+          {HIGHLIGHT_COLORS.map(({ label, value }) => (
+            <ColourSwatchButton
+              key={value}
+              label={label}
+              value={value}
+              onClick={() =>
+                editor.chain().focus().setHighlight({ color: value }).run()
+              }
+            />
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => editor.chain().focus().unsetHighlight().run()}
+          >
+            Remove highlight
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Separator orientation="vertical" className="h-5 mx-1" />
+
+      {/* Group 5: Link — inline popover */}
+      <div className="relative">
+        <ToolbarButton
+          label="Insert link (⌘K)"
+          isActive={editor.isActive("link")}
+          onClick={() => setShowLinkPopover((v) => !v)}
+        >
+          <LinkIcon />
+        </ToolbarButton>
+        {showLinkPopover && (
+          <LinkPopover
+            editor={editor}
+            {...(existingLinkHref !== undefined
+              ? { existingHref: existingLinkHref }
+              : {})}
+            onClose={() => setShowLinkPopover(false)}
+          />
+        )}
+      </div>
+
+      <Separator orientation="vertical" className="h-5 mx-1" />
+
+      {/* Group 6: Text alignment */}
       <ToolbarButton
-        label="Heading 1"
-        isActive={editor.isActive("heading", { level: 1 })}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+        label="Align left"
+        isActive={editor.isActive({ textAlign: "left" })}
+        onClick={() => editor.chain().focus().setTextAlign("left").run()}
       >
-        <H1Icon />
+        <AlignLeftIcon />
       </ToolbarButton>
       <ToolbarButton
-        label="Heading 2"
-        isActive={editor.isActive("heading", { level: 2 })}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+        label="Align centre"
+        isActive={editor.isActive({ textAlign: "center" })}
+        onClick={() => editor.chain().focus().setTextAlign("center").run()}
       >
-        <H2Icon />
+        <AlignCenterIcon />
       </ToolbarButton>
       <ToolbarButton
-        label="Heading 3"
-        isActive={editor.isActive("heading", { level: 3 })}
-        onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+        label="Align right"
+        isActive={editor.isActive({ textAlign: "right" })}
+        onClick={() => editor.chain().focus().setTextAlign("right").run()}
       >
-        <H3Icon />
+        <AlignRightIcon />
       </ToolbarButton>
 
       <Separator orientation="vertical" className="h-5 mx-1" />
 
-      {/* Group 3: Lists + Blockquote */}
+      {/* Group 7: Lists + Blockquote */}
       <ToolbarButton
         label="Bullet list"
         isActive={editor.isActive("bulletList")}
@@ -297,28 +544,10 @@ export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarPro
         <BlockquoteIcon />
       </ToolbarButton>
 
-      <Separator orientation="vertical" className="h-5 mx-1" />
-
-      {/* Group 4: History */}
-      <ToolbarButton
-        label="Undo (⌘Z)"
-        onClick={() => editor.chain().focus().undo().run()}
-        disabled={!editor.can().undo()}
-      >
-        <UndoIcon />
-      </ToolbarButton>
-      <ToolbarButton
-        label="Redo (⌘⇧Z)"
-        onClick={() => editor.chain().focus().redo().run()}
-        disabled={!editor.can().redo()}
-      >
-        <RedoIcon />
-      </ToolbarButton>
-
       {/* Spacer — pushes import/export to the right */}
       <div className="flex-1" />
 
-      {/* Group 5: Import / Export */}
+      {/* Group 8: Import / Export */}
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -341,7 +570,7 @@ export function EditorToolbar({ editor, contractId, onImport }: EditorToolbarPro
           <Button
             variant="ghost"
             size="sm"
-            onClick={handleExport}
+            onClick={onExport}
             className="h-8 gap-1.5 text-xs"
           >
             <DownloadIcon />

@@ -17,6 +17,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { organization } from "@/lib/auth-client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 // ─── Slug helper ──────────────────────────────────────────────────────────────
 
@@ -93,43 +96,38 @@ export function OnboardingForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
-        <label
-          htmlFor="org-name"
-          className="block text-sm font-medium text-gray-700 mb-1"
-        >
-          Organization name
-        </label>
-        <input
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <div className="space-y-2">
+        <Label htmlFor="org-name">Organization name</Label>
+        <Input
           id="org-name"
           type="text"
           required
           placeholder="e.g. Acme Legal"
+          className="h-11"
           value={name}
           onChange={(e) => setName(e.target.value)}
           disabled={loading}
           autoFocus
-          className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 disabled:opacity-50"
         />
-        <p className="mt-1 text-xs text-gray-400">
+        <p className="text-xs text-muted-foreground">
           This is typically your company name. You can rename it later.
         </p>
       </div>
 
       {error && (
-        <div className="rounded-md bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+        <div className="rounded-lg border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      <button
+      <Button
         type="submit"
         disabled={loading || name.trim().length === 0}
-        className="w-full rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+        className="mt-1 h-11 w-full text-sm font-medium"
       >
-        {loading ? "Setting up…" : "Continue"}
-      </button>
+        {loading ? "Setting up…" : "Continue →"}
+      </Button>
     </form>
   );
 }

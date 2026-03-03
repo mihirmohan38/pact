@@ -16,6 +16,7 @@
  */
 
 import { useRef, useState, useCallback } from "react";
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   Dialog,
@@ -41,8 +42,8 @@ type DialogState =
   | { step: "idle" }
   | { step: "entering" }
   | { step: "creating" }
-  | { step: "importing"; contractId: string }
-  | { step: "done"; contractId: string };
+  | { step: "importing" }
+  | { step: "done" };
 
 interface NewContractDialogProps {
   orgId: string;
@@ -106,33 +107,34 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
     const contractId = await createContract();
     if (!contractId) return;
 
-    setState({ step: "done", contractId });
+    setState({ step: "done" });
     router.push(`/contracts/${contractId}`);
   }, [createContract, router]);
 
   // ── Import .docx ────────────────────────────────────────────────────────────
 
-  const handleImportClick = useCallback(async () => {
-    const contractId = await createContract();
-    if (!contractId) return;
-
-    // Contract created — now open the file picker.
-    setState({ step: "importing", contractId });
+  const handleImportClick = useCallback(() => {
+    // Must be called synchronously within the user gesture handler.
+    // Browsers block programmatic file input clicks that happen after an await
+    // (the user gesture context is lost). We open the picker immediately here,
+    // then do the async create + upload inside handleFileChange.
     fileInputRef.current?.click();
-  }, [createContract]);
+  }, []);
 
   const handleFileChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      if (state.step !== "importing") return;
-      const { contractId } = state;
+      if (!file) return;
 
-      if (!file) {
-        // User cancelled the file picker — navigate to blank editor anyway.
-        router.push(`/contracts/${contractId}`);
-        return;
-      }
+      // Reset so the same file can be re-selected if the import is retried.
+      e.target.value = "";
 
+      // 1. Create the contract record.
+      const contractId = await createContract();
+      if (!contractId) return; // createContract already set the error state
+
+      // 2. Upload the .docx file.
+      setState({ step: "importing" });
       const formData = new FormData();
       formData.append("file", file);
 
@@ -147,9 +149,10 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
       }
 
       // Navigate regardless of import success — the editor handles the content.
+      setState({ step: "done" });
       router.push(`/contracts/${contractId}`);
     },
-    [state, router]
+    [createContract, router]
   );
 
   // ── Form validation ─────────────────────────────────────────────────────────
@@ -174,7 +177,8 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
 
   return (
     <>
-      <Button onClick={handleOpen} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700">
+      <Button onClick={handleOpen} className="gap-1.5">
+        <Plus className="h-4 w-4" />
         New contract
       </Button>
 
@@ -248,18 +252,25 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
               {state.step === "creating" ? "Creating…" : "Start blank"}
             </Button>
           </DialogFooter>
+
+          {/*
+           * File input lives INSIDE DialogContent so it is never marked inert.
+           * Radix UI's Dialog sets aria-hidden / inert on everything outside
+           * the dialog portal when the dialog is open, which silently blocks
+           * programmatic .click() calls on elements in the background DOM.
+           * By placing the input here it stays interactive while the dialog is open.
+           */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={handleFileChange}
+            className="hidden"
+            aria-hidden
+            tabIndex={-1}
+          />
         </DialogContent>
       </Dialog>
-
-      {/* Hidden file input for .docx import */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        onChange={handleFileChange}
-        className="hidden"
-        aria-hidden
-      />
     </>
   );
 }

@@ -11,10 +11,10 @@
   --muted-foreground: oklch(0.556 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.50 0.12 145);          /* green focus ring */
 
-  /* Brand */
-  --primary: oklch(0.205 0 0);
+  /* Brand — forest green */
+  --primary: oklch(0.32 0.10 145);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -31,7 +31,7 @@
   /* ── Editor / Document ─────────────────────────────────────────────────── */
   --editor-canvas: oklch(97% 0.004 85);        /* warm gray page background  */
   --editor-surface: oklch(100% 0 0);            /* white document surface     */
-  --editor-max-width: 680px;
+  --editor-max-width: 794px;                    /* A4 at 96 dpi               */
 
   /* ── Comment colours ──────────────────────────────────────────────────── */
   --comment-internal: oklch(59% 0.2 250);       /* blue  */
@@ -43,7 +43,7 @@
   --redline-insert-fg: oklch(30% 0.15 145);
   --redline-delete-bg: oklch(95% 0.1 25);
   --redline-delete-fg: oklch(30% 0.15 25);
-  --background: oklch(1 0 0);
+  --background: oklch(0.97 0.004 85);    /* warm paper — same as editor canvas */
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -81,16 +81,35 @@ body {
 .editor-canvas {
   background-color: var(--editor-canvas);
   min-height: 100vh;
-  padding: 48px 24px 96px;
+  /* 48px top / 48px sides (more breathing room) / 96px bottom */
+  padding: 48px 48px 96px;
 }
 
 .editor-surface {
   background-color: var(--editor-surface);
   max-width: var(--editor-max-width);
   margin: 0 auto;
-  padding: 64px 72px;
+  /* 96px top/bottom ≈ 1-inch margins on an A4 page at 96 dpi */
+  padding: 96px 72px;
+  /* A4 height at 96 dpi — surface grows beyond this as content grows */
+  min-height: 1123px;
   box-shadow: 0 1px 3px oklch(0% 0 0 / 0.12), 0 1px 2px oklch(0% 0 0 / 0.08);
   border-radius: 2px;
+}
+
+/* ── Ruler ──────────────────────────────────────────────────────────────────── */
+.editor-ruler {
+  height: 24px;
+  background-color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  /* Decorative centimetre tick marks using repeating-linear-gradient */
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--border) 0px,
+    var(--border) 1px,
+    transparent 1px,
+    transparent 37.8px   /* 1 cm at 96 dpi ≈ 37.8px */
+  );
 }
 
 /* Contract body typography — Lora serif */
@@ -109,6 +128,10 @@ body {
 .editor-content ol { padding-left: 24px; margin-bottom: 12px; }
 
 @theme inline {
+  /* Font families — maps next/font CSS variables to Tailwind utilities */
+  --font-sans: var(--font-inter);        /* font-sans → Inter */
+  --font-serif: var(--font-lora);        /* font-serif → Lora */
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
