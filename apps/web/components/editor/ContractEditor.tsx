@@ -50,7 +50,7 @@ import { CommentsPanel } from "./CommentsPanel";
 import { FindReplaceBar } from "./FindReplaceBar";
 import { InlineTitleEditor } from "./InlineTitleEditor";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface ContractEditorProps {
   contractId: string;
@@ -314,43 +314,47 @@ export function ContractEditor({
       <div className="flex flex-col min-h-screen bg-white">
 
         {/* ── 1. Header ─────────────────────────────────────────────────── */}
-        <header className="flex h-14 shrink-0 items-center border-b border-border bg-white px-4 gap-2">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-white px-5">
           {/* Left: logo + breadcrumb + inline title */}
-          <Link
-            href="/dashboard"
-            className="font-serif text-lg font-semibold italic text-primary shrink-0"
-          >
-            Pact
-          </Link>
-          <span className="text-border select-none shrink-0">›</span>
-          <InlineTitleEditor
-            contractId={contractId}
-            initialTitle={initialTitle}
-          />
+          <div className="flex items-center gap-5">
+            <Link
+              href="/dashboard"
+              className="font-serif text-lg font-semibold italic text-primary shrink-0"
+            >
+              Pact
+            </Link>
+            <span className="text-border select-none shrink-0">›</span>
+            <InlineTitleEditor
+              contractId={contractId}
+              initialTitle={initialTitle}
+            />
+          </div>
 
           {/* Right: chrome buttons + status dot */}
-          <div className="ml-auto flex items-center gap-2">
-            {/* Comments toggle */}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-xs"
+          <div className="flex items-center gap-5">
+            {/* Comments toggle — pill with border outline, active = green tint */}
+            <button
               onClick={() => setShowComments((v) => !v)}
               aria-pressed={showComments}
+              className={cn(
+                "inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm",
+                "border border-border transition-colors duration-100",
+                showComments
+                  ? "bg-[var(--toolbar-btn-active)] text-primary border-primary/30"
+                  : "hover:bg-[var(--toolbar-btn-hover)]",
+              )}
             >
               {/* Inline comment icon — avoids icon library dep */}
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
               </svg>
               Comments
-            </Button>
+            </button>
 
-            {/* Editing mode indicator — static for now (Suggesting/Viewing are backlog) */}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1 text-xs pointer-events-none opacity-70"
+            {/* Editing mode chip — static for now (Suggesting/Viewing are backlog) */}
+            <span
               aria-label="Editing mode"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm bg-[var(--toolbar-btn-hover)] border border-border/50 text-foreground/70 select-none"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
@@ -360,10 +364,10 @@ export function ContractEditor({
               <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M7 10l5 5 5-5z" />
               </svg>
-            </Button>
+            </span>
 
             {/* Connection status dot + label */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <span
                 className={`h-2 w-2 rounded-full ${
                   status === "connected"

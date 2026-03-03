@@ -43,6 +43,11 @@
   --redline-insert-fg: oklch(30% 0.15 145);
   --redline-delete-bg: oklch(95% 0.1 25);
   --redline-delete-fg: oklch(30% 0.15 25);
+
+  /* ── Toolbar interaction colours ──────────────────────────────────────── */
+  --toolbar-btn-hover:  oklch(0.94 0.008 145);  /* ~4% warm green-grey; barely perceptible */
+  --toolbar-btn-active: oklch(0.87 0.04  145);  /* soft sage green chip fill */
+
   --background: oklch(0.97 0.004 85);    /* warm paper — same as editor canvas */
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -94,12 +99,12 @@ body {
   /* A4 height at 96 dpi — surface grows beyond this as content grows */
   min-height: 1123px;
   box-shadow: 0 1px 3px oklch(0% 0 0 / 0.12), 0 1px 2px oklch(0% 0 0 / 0.08);
-  border-radius: 2px;
+  border-radius: 0;
 }
 
 /* ── Ruler ──────────────────────────────────────────────────────────────────── */
 .editor-ruler {
-  height: 24px;
+  height: 20px;
   background-color: var(--muted);
   border-bottom: 1px solid var(--border);
   /* Decorative centimetre tick marks using repeating-linear-gradient */

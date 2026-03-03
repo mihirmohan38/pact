@@ -87,8 +87,8 @@ function MenuTrigger({
     <DropdownMenuTrigger asChild>
       <button
         className={[
-          "rounded px-2 py-1 text-sm text-foreground",
-          "hover:bg-accent transition-colors",
+          "rounded px-4 py-2 text-[17px] text-foreground",
+          "hover:bg-[var(--toolbar-btn-hover)] transition-colors duration-100",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         ].join(" ")}
         aria-label={`${label} menu`}
@@ -455,7 +455,7 @@ export function EditorMenuBar({
   onExport,
 }: EditorMenuBarProps) {
   return (
-    <div className="flex items-center gap-0.5 px-2 py-0.5 border-b border-border bg-white">
+    <div className="flex items-center gap-3 px-5 py-2 border-b border-border bg-white">
       <FileMenu
         contractId={contractId}
         contractTitle={contractTitle}
