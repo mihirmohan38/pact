@@ -13,6 +13,10 @@
  *
  * Rendered inside (auth)/layout.tsx — this component supplies only the form
  * content; the split-screen chrome is provided by the layout.
+ *
+ * DESIGN.md rules applied:
+ * - h1: font-serif, Feature H3 scale (text-[28px]) — matches login/signup heading style
+ * - Eyebrow: text-[11px] uppercase tracking-[0.1em] text-primary — section eyebrow pattern
  */
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth-session";
@@ -35,10 +39,14 @@ export default async function OnboardingPage() {
   return (
     <div>
       <div className="mb-8">
-        <h1 className="text-[1.75rem] font-semibold leading-none tracking-tight text-foreground">
+        {/* Eyebrow — signals step context without needing a full step indicator */}
+        <p className="mb-3 font-sans text-[11px] font-medium uppercase tracking-[0.1em] text-primary">
+          One last step
+        </p>
+        <h1 className="font-serif text-[28px] font-semibold leading-[1.2] tracking-[-0.01em] text-foreground">
           Set up your organization
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-2 font-sans text-sm text-muted-foreground">
           Contracts belong to an org. Give yours a name to get started.
         </p>
       </div>

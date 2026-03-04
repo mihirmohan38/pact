@@ -87,8 +87,8 @@ function MenuTrigger({
     <DropdownMenuTrigger asChild>
       <button
         className={[
-          "rounded px-4 py-2 text-[17px] text-foreground",
-          "hover:bg-[var(--toolbar-btn-hover)] transition-colors duration-100",
+          "rounded px-2.5 py-1 font-sans text-[13px] text-foreground/80",
+          "hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors duration-100",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         ].join(" ")}
         aria-label={`${label} menu`}
@@ -186,7 +186,7 @@ function FileMenu({
   return (
     <DropdownMenu>
       <MenuTrigger label="File" />
-      <DropdownMenuContent align="start" className="w-52">
+      <DropdownMenuContent align="start" className="w-52 p-1.5">
         <DropdownMenuItem onClick={() => router.push("/dashboard")}>
           New
         </DropdownMenuItem>
@@ -224,7 +224,7 @@ function EditMenu({
   return (
     <DropdownMenu>
       <MenuTrigger label="Edit" />
-      <DropdownMenuContent align="start" className="w-52">
+      <DropdownMenuContent align="start" className="w-52 p-1.5">
         <DropdownMenuItem
           onClick={() => editor?.chain().focus().undo().run()}
           disabled={!editor?.can().undo()}
@@ -284,11 +284,11 @@ function ViewMenu({
   return (
     <DropdownMenu>
       <MenuTrigger label="View" />
-      <DropdownMenuContent align="start" className="w-52">
+      <DropdownMenuContent align="start" className="w-52 p-1.5">
         {/* Mode submenu — Suggesting / Viewing are backlog */}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>Mode</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
+          <DropdownMenuSubContent className="p-1.5">
             <DropdownMenuCheckboxItem
               {...{ checked: true }}
               className="pointer-events-none"
@@ -335,10 +335,17 @@ function InsertMenu({ editor }: Pick<EditorMenuBarProps, "editor">) {
   return (
     <DropdownMenu>
       <MenuTrigger label="Insert" />
-      <DropdownMenuContent align="start" className="w-52">
+      <DropdownMenuContent align="start" className="w-52 p-1.5">
         <DropdownMenuItem onClick={handleInsertLink}>
           Link
           <DropdownMenuShortcut>⌘K</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={() => editor?.chain().focus().splitPage().run()}
+        >
+          Page break
+          <DropdownMenuShortcut>⌘↵</DropdownMenuShortcut>
         </DropdownMenuItem>
         <BacklogItem>Image</BacklogItem>
       </DropdownMenuContent>
@@ -352,7 +359,7 @@ function FormatMenu({ editor }: Pick<EditorMenuBarProps, "editor">) {
   return (
     <DropdownMenu>
       <MenuTrigger label="Format" />
-      <DropdownMenuContent align="start" className="w-52">
+      <DropdownMenuContent align="start" className="w-52 p-1.5">
         <DropdownMenuItem
           onClick={() => editor?.chain().focus().toggleBold().run()}
         >
@@ -380,7 +387,7 @@ function FormatMenu({ editor }: Pick<EditorMenuBarProps, "editor">) {
         {/* Text colour submenu */}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>Text colour</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-40">
+          <DropdownMenuSubContent className="w-40 p-1.5">
             {TEXT_COLORS.map(({ label, value }) => (
               <DropdownMenuItem
                 key={value}
@@ -404,7 +411,7 @@ function FormatMenu({ editor }: Pick<EditorMenuBarProps, "editor">) {
         {/* Highlight submenu */}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>Highlight</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-40">
+          <DropdownMenuSubContent className="w-40 p-1.5">
             {HIGHLIGHT_COLORS.map(({ label, value }) => (
               <DropdownMenuItem
                 key={value}
@@ -455,7 +462,7 @@ export function EditorMenuBar({
   onExport,
 }: EditorMenuBarProps) {
   return (
-    <div className="flex items-center gap-3 px-5 py-2 border-b border-border bg-white">
+    <div className="flex items-center gap-1 px-4 py-0.5 border-b border-border bg-white">
       <FileMenu
         contractId={contractId}
         contractTitle={contractTitle}

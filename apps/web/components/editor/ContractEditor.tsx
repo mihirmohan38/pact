@@ -30,6 +30,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Collaboration from "@tiptap/extension-collaboration";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -43,12 +44,14 @@ import type { JSONContent } from "@tiptap/react";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
 import Link from "next/link";
+import { Clock, MessageSquare, Lock, Star } from "lucide-react";
 import { EditorToolbar } from "./EditorToolbar";
 import { EditorMenuBar } from "./EditorMenuBar";
 import { EditorRuler } from "./EditorRuler";
 import { CommentsPanel } from "./CommentsPanel";
 import { FindReplaceBar } from "./FindReplaceBar";
 import { InlineTitleEditor } from "./InlineTitleEditor";
+import { Page, PagedDocument } from "./extensions/Page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -78,16 +81,48 @@ async function fetchFreshToken(contractId: string): Promise<string | null> {
 
 // ─── Loading skeleton ─────────────────────────────────────────────────────────
 
+/**
+ * EditorSkeleton — contract-shaped pulse skeleton shown while the
+ * Hocuspocus provider is connecting. Uses design tokens (bg-muted)
+ * instead of raw Tailwind grays, and mirrors the structure of a real
+ * contract (doc header → clause title → clause body × 3).
+ */
 function EditorSkeleton() {
   return (
     <div className="editor-canvas" aria-label="Loading editor…">
-      <div className="editor-surface animate-pulse">
-        <div className="h-8 bg-gray-100 rounded mb-4 w-1/3" />
-        <div className="h-4 bg-gray-100 rounded mb-2 w-full" />
-        <div className="h-4 bg-gray-100 rounded mb-2 w-5/6" />
-        <div className="h-4 bg-gray-100 rounded mb-2 w-4/5" />
-        <div className="h-4 bg-gray-100 rounded mb-2 w-full" />
-        <div className="h-4 bg-gray-100 rounded w-2/3" />
+      <div className="editor-page" style={{ padding: "96px 72px" }}>
+        <div className="animate-pulse">
+          {/* Document header — mimics "§ Party · Date" metadata row */}
+          <div className="mb-8 border-b border-border pb-6">
+            <div className="mb-2 h-3 w-52 rounded bg-muted" />
+            <div className="h-2.5 w-36 rounded bg-muted/60" />
+          </div>
+
+          {/* Clause 1 */}
+          <div className="mb-6 space-y-2">
+            <div className="mb-3 h-3.5 w-44 rounded bg-muted" />
+            <div className="h-2.5 w-full rounded bg-muted/60" />
+            <div className="h-2.5 w-5/6 rounded bg-muted/60" />
+            <div className="h-2.5 w-4/5 rounded bg-muted/60" />
+          </div>
+
+          {/* Clause 2 */}
+          <div className="mb-6 space-y-2">
+            <div className="mb-3 h-3.5 w-48 rounded bg-muted" />
+            <div className="h-2.5 w-full rounded bg-muted/60" />
+            <div className="h-2.5 w-11/12 rounded bg-muted/60" />
+            <div className="h-2.5 w-3/4 rounded bg-muted/60" />
+            <div className="h-2.5 w-5/6 rounded bg-muted/60" />
+          </div>
+
+          {/* Clause 3 */}
+          <div className="space-y-2">
+            <div className="mb-3 h-3.5 w-40 rounded bg-muted" />
+            <div className="h-2.5 w-full rounded bg-muted/60" />
+            <div className="h-2.5 w-4/5 rounded bg-muted/60" />
+            <div className="h-2.5 w-2/3 rounded bg-muted/60" />
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -107,7 +142,7 @@ function EditorError({ onRetry }: { onRetry: () => void }) {
         </p>
         <button
           onClick={onRetry}
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-all hover:bg-primary/90 active:scale-[0.98]"
         >
           Retry
         </button>
@@ -219,7 +254,15 @@ export function ContractEditor({
           // CRDT-aware and safe for concurrent edits.
           // NOTE: Tiptap v3 renamed `history` to `undoRedo`.
           undoRedo: false,
+          // Disable StarterKit's built-in Document node (content: "block+").
+          // We replace it with PagedDocument below (content: "page+") so the
+          // schema enforces doc → page+ at the ProseMirror level.
+          document: false,
         }),
+        // Custom Document: doc → page+ (replaces StarterKit's doc → block+).
+        // Must come before Collaboration so the schema is set up correctly
+        // before Yjs tries to load saved content.
+        PagedDocument,
         // Binds Tiptap's document to the shared Yjs document.
         Collaboration.configure({
           document: ydocRef.current ?? new Y.Doc(),
@@ -242,13 +285,38 @@ export function ContractEditor({
           // Automatically detect links typed or pasted in plain text.
           autolink: true,
         }),
+        // Structural page node — replaces the flat pageBreak atom approach.
+        // Each page is a fixed-height NodeView; the built-in pagination plugin
+        // automatically moves overflowing blocks to the next page.
+        Page,
       ],
       editorProps: {
         attributes: {
-          class: "editor-content outline-none min-h-[500px]",
+          class: "editor-content outline-none",
           "aria-label": "Contract editor",
           "aria-multiline": "true",
         },
+      },
+
+      onCreate({ editor: ed }) {
+        // ── Migration: wrap legacy flat content in a page node ─────────────
+        // If the document's first child is not a `page` node (e.g., a contract
+        // created before the NodeView-per-page schema), wrap all content in a
+        // single page. The pagination plugin will split it across pages on the
+        // first render cycle.
+        const firstChild = ed.state.doc.firstChild;
+        if (firstChild && firstChild.type.name !== "page") {
+          const { schema, doc } = ed.state;
+          const pageType = schema.nodes["page"];
+          if (pageType) {
+            const allBlocks: ProseMirrorNode[] = [];
+            doc.forEach((node) => allBlocks.push(node));
+            const wrappedPage = pageType.create({}, allBlocks);
+            ed.commands.setContent(
+              { type: "doc", content: [wrappedPage.toJSON()] }
+            );
+          }
+        }
       },
     },
     // Re-create the editor if the Yjs doc changes (retry scenario).
@@ -272,7 +340,15 @@ export function ContractEditor({
 
   const handleExport = useCallback(async () => {
     if (!editor) return;
-    const html = editor.getHTML();
+    const rawHtml = editor.getHTML();
+
+    // Strip the <div data-type="page"> NodeView wrappers. The inner content
+    // (the actual block nodes) is what html-docx-js needs. Word handles its
+    // own page breaks based on the paper size setting we pass in orientation.
+    const html = rawHtml.replace(
+      /<div[^>]*data-type="page"[^>]*><div[^>]*class="editor-page-content"[^>]*>([\s\S]*?)<\/div><\/div>/g,
+      "$1"
+    );
 
     // html-docx-js-typescript is browser-only — loaded lazily to avoid SSR.
     const htmlDocx = await import("html-docx-js-typescript");
@@ -311,74 +387,112 @@ export function ContractEditor({
 
   return (
     <TooltipProvider>
-      <div className="flex flex-col min-h-screen bg-white">
+      <div className="flex flex-col h-screen overflow-hidden bg-white">
 
-        {/* ── 1. Header ─────────────────────────────────────────────────── */}
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-white px-5">
-          {/* Left: logo + breadcrumb + inline title */}
-          <div className="flex items-center gap-5">
+        {/* ── Sticky chrome: header + menu bar + toolbar + optional bars ──────
+         *   Wrapped in a single sticky div so ALL three rows stay visible
+         *   as the user scrolls the document canvas below.
+         *   z-30 sits above the editor canvas (z-0) and link popovers (z-10).
+         * ─────────────────────────────────────────────────────────────────── */}
+        <div className="sticky top-0 z-30 flex-none bg-white">
+
+        {/* ── 1. Header (Google Docs-style title bar) ───────────────────────── */}
+        {/*
+         * Layout mirrors Google Docs:
+         *   Left  — logo icon (links to dashboard) + two-line title area
+         *             Line 1: editable document title
+         *             Line 2: star / bookmark + autosave status
+         *   Right — icon circle buttons (history, comments) + Share pill + avatar
+         *
+         * The Editing mode chip has moved to the toolbar (far right) to match
+         * Google Docs' placement. Status is now under the title, not on the right.
+         */}
+        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-border bg-white px-3">
+
+          {/* Left: Pact icon + two-line title area */}
+          <div className="flex min-w-0 items-center gap-1">
+            {/* Pact logo — small icon button that links to dashboard */}
             <Link
               href="/dashboard"
-              className="font-serif text-lg font-semibold italic text-primary shrink-0"
+              aria-label="Go to dashboard"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[var(--toolbar-btn-hover)]"
             >
-              Pact
+              <span className="font-serif text-xl font-semibold italic text-primary leading-none">P</span>
             </Link>
-            <span className="text-border select-none shrink-0">›</span>
-            <InlineTitleEditor
-              contractId={contractId}
-              initialTitle={initialTitle}
-            />
+
+            {/* Two-line area: title on top, star + autosave below */}
+            <div className="flex min-w-0 flex-col">
+              <InlineTitleEditor
+                contractId={contractId}
+                initialTitle={initialTitle}
+              />
+              <div className="flex items-center gap-1.5 mt-0.5">
+                {/* Star/bookmark — static placeholder (Phase 2: persist to DB) */}
+                <button
+                  aria-label="Star document"
+                  className="leading-none text-muted-foreground/40 transition-colors hover:text-muted-foreground"
+                >
+                  <Star size={11} />
+                </button>
+                {/* Autosave status line — replaces the old right-side status dot */}
+                <span className="text-[11px] leading-none text-muted-foreground/60">
+                  {status === "connected" ? "All changes saved" : "Saving…"}
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Right: chrome buttons + status dot */}
-          <div className="flex items-center gap-5">
-            {/* Comments toggle — pill with border outline, active = green tint */}
+          {/* Right: icon circle buttons + Share pill + user avatar */}
+          <div className="flex shrink-0 items-center gap-0.5">
+            {/* Version history icon button — static (Phase 2: version history) */}
+            {/* Bigger (h-10 w-10) for more visual breathing room */}
             <button
-              onClick={() => setShowComments((v) => !v)}
-              aria-pressed={showComments}
-              className={cn(
-                "inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm",
-                "border border-border transition-colors duration-100",
-                showComments
-                  ? "bg-[var(--toolbar-btn-active)] text-primary border-primary/30"
-                  : "hover:bg-[var(--toolbar-btn-hover)]",
-              )}
+              aria-label="Version history"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/60 transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
             >
-              {/* Inline comment icon — avoids icon library dep */}
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-              Comments
+              <Clock size={18} />
             </button>
 
-            {/* Editing mode chip — static for now (Suggesting/Viewing are backlog) */}
-            <span
-              aria-label="Editing mode"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm bg-[var(--toolbar-btn-hover)] border border-border/50 text-foreground/70 select-none"
+            {/* Comments icon button — toggles the right panel */}
+            {/* Bigger (h-10 w-10) and clearly padded to declutter the right side */}
+            <button
+              onClick={() => setShowComments((v) => !v)}
+              aria-label="Toggle comments panel"
+              aria-pressed={showComments}
+              className={cn(
+                "flex h-10 w-10 items-center justify-center rounded-full transition-colors",
+                showComments
+                  ? "bg-[var(--toolbar-btn-active)] text-primary"
+                  : "text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+              )}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-              Editing
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M7 10l5 5 5-5z" />
-              </svg>
-            </span>
+              <MessageSquare size={18} />
+            </button>
 
-            {/* Connection status dot + label */}
-            <div className="flex items-center gap-1">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  status === "connected"
-                    ? "bg-primary"
-                    : "bg-amber-400 animate-pulse"
-                }`}
-                aria-hidden
-              />
-              <span className="text-xs text-muted-foreground">
-                {status === "connected" ? "Saved" : "Connecting…"}
-              </span>
+            {/* Share — primary CTA pill (GDocs-style). Copies URL for now. */}
+            {/* Phase 2: replace with a real sharing modal. */}
+            <button
+              onClick={async () => {
+                const url = window.location.href;
+                try {
+                  await navigator.clipboard.writeText(url);
+                  alert("Link copied to clipboard!");
+                } catch {
+                  window.prompt("Copy this link:", url);
+                }
+              }}
+              className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--toolbar-btn-active)] px-8 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-[var(--toolbar-btn-hover)]"
+            >
+              <Lock size={13} strokeWidth={2.5} />
+              Share
+            </button>
+
+            {/* User avatar — placeholder circle (Phase 2: wire in auth session) */}
+            <div
+              aria-label="User account"
+              className="ml-2 flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
+            >
+              U
             </div>
           </div>
         </header>
@@ -416,15 +530,15 @@ export function ContractEditor({
         {/* ── 5. Ruler (conditional) ───────────────────────────────────── */}
         {showRuler && <EditorRuler />}
 
+        </div>{/* end sticky chrome wrapper */}
+
         {/* ── 6. Main content: canvas + optional comments panel ─────────── */}
         <div className="flex flex-1 overflow-hidden">
           <div className="editor-canvas flex-1 overflow-y-auto">
             {status === "connecting" && !editor ? (
               <EditorSkeleton />
             ) : (
-              <div className="editor-surface">
-                <EditorContent editor={editor} />
-              </div>
+              <EditorContent editor={editor} />
             )}
           </div>
 

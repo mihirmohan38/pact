@@ -20,6 +20,7 @@ import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import mammoth from "mammoth";
 import { generateJSON } from "@tiptap/html";
 import StarterKit from "@tiptap/starter-kit";
+import { Page } from "@/components/editor/extensions/Page";
 
 type Params = { params: Promise<{ contractId: string }> };
 
@@ -100,9 +101,19 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   // generateJSON converts the mammoth-produced HTML into a Tiptap/ProseMirror
-  // JSON document. We pass the same StarterKit used in the editor so node
+  // JSON document. We pass the same extensions used in the editor so node
   // types match exactly.
-  const json = generateJSON(html, [StarterKit]);
+  // The Page extension is included so the schema recognises the `page` node
+  // type; we then wrap all content in a single page so the editor can
+  // re-paginate it into multiple pages on first render.
+  const raw = generateJSON(html, [StarterKit, Page]);
+
+  // Wrap all top-level blocks in a single page node.
+  // The client-side pagination plugin will split it across pages automatically.
+  const json = {
+    type: "doc",
+    content: [{ type: "page", content: raw.content }],
+  };
 
   const log = createChildLogger({
     orgId: contract.orgId,

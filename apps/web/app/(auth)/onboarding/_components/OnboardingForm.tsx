@@ -116,7 +116,7 @@ export function OnboardingForm() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/30 bg-white px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -124,7 +124,7 @@ export function OnboardingForm() {
       <Button
         type="submit"
         disabled={loading || name.trim().length === 0}
-        className="mt-1 h-11 w-full text-sm font-medium"
+        className="mt-1 h-11 w-full text-sm font-medium transition-all active:scale-[0.98]"
       >
         {loading ? "Setting up…" : "Continue →"}
       </Button>

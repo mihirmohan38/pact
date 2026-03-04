@@ -81,7 +81,7 @@ export function CommentsPanel({ onClose }: CommentsPanelProps) {
         <Button
           variant="ghost"
           size="sm"
-          className="text-primary hover:text-primary hover:bg-primary/5 mt-2"
+          className="text-primary hover:text-primary hover:bg-accent mt-2"
           disabled
         >
           + Add comment

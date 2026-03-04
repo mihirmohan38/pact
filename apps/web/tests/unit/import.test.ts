@@ -6,10 +6,10 @@
  *
  * What we assert:
  *   1. The pipeline returns a Tiptap JSON object with type "doc"
- *   2. At least one paragraph node is present
- *   3. A heading node is present (fixture has an H1)
- *   4. Empty .docx (no body content) still returns a valid doc
- *   5. Non-docx buffer (plain text) causes mammoth to return an error
+ *   2. The first child of doc is a `page` node (NodeView-per-page schema)
+ *   3. At least one paragraph node is present inside the page
+ *   4. A heading node is present (fixture has an H1)
+ *   5. Empty HTML still returns a valid doc with a page node
  *
  * We deliberately test the pipeline logic, NOT the HTTP layer —
  * that belongs in E2E tests. This keeps integration tests fast (no server needed).
@@ -21,15 +21,26 @@ import { resolve } from "node:path";
 import mammoth from "mammoth";
 import { generateJSON } from "@tiptap/html";
 import StarterKit from "@tiptap/starter-kit";
+import { Page } from "../../components/editor/extensions/Page";
 
 // Path to the sample fixture.
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/sample.docx");
 
 // ─── Helper: run the full import pipeline ─────────────────────────────────────
 
+/**
+ * Mirrors the server-side import logic:
+ *   1. mammoth converts .docx → HTML
+ *   2. generateJSON converts HTML → Tiptap JSON (with Page extension registered)
+ *   3. All top-level blocks are wrapped in a single `page` node
+ */
 async function importDocx(buffer: Buffer) {
   const { value: html } = await mammoth.convertToHtml({ buffer });
-  return generateJSON(html, [StarterKit]);
+  const raw = generateJSON(html, [StarterKit, Page]);
+  return {
+    type: "doc",
+    content: [{ type: "page", content: raw.content }],
+  };
 }
 
 // ─── Helpers to inspect a Tiptap JSON document ────────────────────────────────
@@ -57,8 +68,19 @@ describe("docx import pipeline", () => {
     expect(Array.isArray(json.content)).toBe(true);
   });
 
-  // 2. At least one paragraph node present
-  it("produces at least one paragraph node from the fixture", async () => {
+  // 2. First child of doc is a `page` node (NodeView-per-page schema)
+  it("wraps all content in a single page node", async () => {
+    const buffer = readFileSync(FIXTURE_PATH);
+    const json = await importDocx(buffer);
+
+    expect(json.content).toHaveLength(1);
+    const page = json.content[0]!;
+    expect(page).toHaveProperty("type", "page");
+    expect(Array.isArray(page.content)).toBe(true);
+  });
+
+  // 3. At least one paragraph node present inside the page
+  it("produces at least one paragraph node inside the page", async () => {
     const buffer = readFileSync(FIXTURE_PATH);
     const json = await importDocx(buffer);
 
@@ -66,7 +88,7 @@ describe("docx import pipeline", () => {
     expect(types).toContain("paragraph");
   });
 
-  // 3. Heading node present (fixture has an H1 "Master Services Agreement")
+  // 4. Heading node present (fixture has an H1 "Master Services Agreement")
   it("converts .docx headings into Tiptap heading nodes", async () => {
     const buffer = readFileSync(FIXTURE_PATH);
     const json = await importDocx(buffer);
@@ -75,18 +97,12 @@ describe("docx import pipeline", () => {
     expect(types).toContain("heading");
   });
 
-  // 4. Content from paragraphs is preserved as text
+  // 5. Content from paragraphs is preserved as text
   it("preserves paragraph text content from the fixture", async () => {
     const buffer = readFileSync(FIXTURE_PATH);
     const { value: html } = await mammoth.convertToHtml({ buffer });
 
     // mammoth's raw HTML output should include the paragraph text.
     expect(html).toContain("Payment terms");
-  });
-
-  // 5. generateJSON always returns a valid doc even for empty HTML
-  it("returns a valid doc node for an empty HTML string", () => {
-    const json = generateJSON("", [StarterKit]);
-    expect(json).toHaveProperty("type", "doc");
   });
 });

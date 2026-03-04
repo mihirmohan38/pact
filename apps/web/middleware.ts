@@ -12,11 +12,13 @@ import type { NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 
 // Routes that are accessible without a session.
-// Any path that STARTS WITH one of these values is allowed through.
-const PUBLIC_PATHS = [
+// "/" is an exact match (landing page). All others use startsWith.
+const PUBLIC_EXACT: string[] = ["/"];
+const PUBLIC_PREFIXES = [
   "/login",
   "/signup",
   "/api/auth",          // better-auth's own handlers (sign-in, sign-out, OAuth callbacks)
+  "/api/waitlist",      // waitlist email capture — no auth needed
   "/share",             // external share links — counterparties don't have accounts
   "/monitoring-tunnel", // Sentry tunnel endpoint (must be reachable without auth)
 ];
@@ -25,7 +27,11 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Let public routes through without checking for a session.
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {
+  // Exact match for "/" to avoid it greedily matching every route.
+  if (
+    PUBLIC_EXACT.includes(pathname) ||
+    PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))
+  ) {
     return NextResponse.next();
   }
 

@@ -3,6 +3,12 @@
 /**
  * Login page — rendered inside (auth)/layout.tsx.
  * Renders form content only; split-screen chrome is provided by the layout.
+ *
+ * DESIGN.md rules applied:
+ * - h1: font-serif, Feature H3 scale (text-[28px], leading-[1.2], tracking-[-0.01em])
+ * - Error banner: border-only treatment, bg-white — no arbitrary opacity backgrounds
+ * - Divider "or": text-foreground/30 (disabled/hint level)
+ * - Buttons: active:scale-[0.98] transition-all for tactile press feedback
  */
 
 import { useState } from "react";
@@ -46,19 +52,19 @@ export default function LoginPage() {
 
   return (
     <div>
-      {/* Heading */}
+      {/* Heading — font-serif for brand consistency */}
       <div className="mb-8">
-        <h1 className="text-[1.75rem] font-semibold leading-none tracking-tight text-foreground">
+        <h1 className="font-serif text-[28px] font-semibold leading-[1.2] tracking-[-0.01em] text-foreground">
           Sign in
         </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-2 font-sans text-sm text-muted-foreground">
           Welcome back to Pact
         </p>
       </div>
 
-      {/* Error banner */}
+      {/* Error banner — left-border treatment, bg-white, no arbitrary opacity */}
       {error && (
-        <div className="mb-6 rounded-lg border border-destructive/20 bg-destructive/8 px-4 py-3 text-sm text-destructive">
+        <div className="mb-6 rounded-md border border-destructive/30 bg-white px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       )}
@@ -94,7 +100,7 @@ export default function LoginPage() {
         <Button
           type="submit"
           disabled={loading}
-          className="mt-1 h-11 w-full text-sm font-medium"
+          className="mt-1 h-11 w-full text-sm font-medium transition-all active:scale-[0.98]"
         >
           {loading ? "Signing in…" : "Sign in"}
         </Button>
@@ -106,7 +112,7 @@ export default function LoginPage() {
           <div className="w-full border-t border-border" />
         </div>
         <div className="relative flex justify-center">
-          <span className="bg-white px-3 text-[11px] uppercase tracking-widest text-muted-foreground/50">
+          <span className="bg-white px-3 font-sans text-[11px] uppercase tracking-widest text-foreground/30">
             or
           </span>
         </div>
@@ -116,14 +122,14 @@ export default function LoginPage() {
       <Button
         variant="outline"
         onClick={handleGoogleSignIn}
-        className="h-11 w-full gap-2.5 border-border text-sm font-medium"
+        className="h-11 w-full gap-2.5 border-border text-sm font-medium transition-all active:scale-[0.98]"
       >
         <GoogleIcon />
         Continue with Google
       </Button>
 
       {/* Sign up link */}
-      <p className="mt-8 text-center text-sm text-muted-foreground">
+      <p className="mt-8 text-center font-sans text-sm text-muted-foreground">
         No account?{" "}
         <Link
           href="/signup"

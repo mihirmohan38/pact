@@ -96,10 +96,10 @@ export function InlineTitleEditor({
         // autoFocus so the user can start typing immediately.
         autoFocus
         className={[
-          "max-w-xs truncate text-sm font-medium text-foreground",
+          "max-w-xs truncate text-[15px] font-medium text-foreground",
           "bg-transparent border-0 outline-none",
           "border-b border-primary focus:border-primary",
-          "px-0 py-0.5",
+          "px-0 py-0",
         ].join(" ")}
         aria-label="Contract title"
       />
@@ -117,8 +117,8 @@ export function InlineTitleEditor({
       }}
       title="Click to rename"
       className={[
-        "max-w-xs truncate text-sm font-medium text-foreground",
-        "cursor-text rounded px-0.5 py-0.5",
+        "max-w-xs truncate text-[15px] font-medium text-foreground",
+        "cursor-text rounded px-0.5 py-0",
         "hover:bg-accent transition-colors",
       ].join(" ")}
     >

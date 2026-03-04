@@ -14,3 +14,4 @@ export * from "./sharing";
 export * from "./snapshots";
 export * from "./ai";
 export * from "./audit";
+export * from "./waitlist";
