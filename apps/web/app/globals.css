@@ -73,24 +73,23 @@
 }
 
 /* ── Base reset ──────────────────────────────────────────────────────────── */
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
-body {
-  background-color: var(--background);
-  font-family: var(--font-inter), system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
+/*
+ * IMPORTANT: This must live inside @layer base (not unlayered).
+ * In CSS Cascade Level 5, unlayered styles beat all @layer declarations
+ * regardless of specificity — so an unlayered `* { padding: 0 }` would
+ * silently override every Tailwind padding utility (px-4, py-2, etc.)
+ * across the entire app. See the @layer base block below.
+ */
 
 /* ── Document / Editor canvas (warm paper background) ─────────────────────── */
 .editor-canvas {
   background-color: var(--editor-canvas);
   min-height: 100vh;
-  /* 32px top / 48px sides / 96px bottom — tighter top matches GDocs feel */
-  padding: 32px 48px 96px;
+  /* 32px top / 48px sides — bottom space is handled by the inner content
+   * wrapper in ContractEditor to avoid the flex overflow-y padding bug
+   * (padding-bottom on an overflow:auto flex child is excluded from scroll
+   * height in Chrome). */
+  padding: 32px 48px 0;
 }
 
 /* ── Page NodeView containers ─────────────────────────────────────────────── */
@@ -143,6 +142,8 @@ body {
 .editor-page-content p  { margin-bottom: 12px; }
 .editor-page-content ul,
 .editor-page-content ol { padding-left: 24px; margin-bottom: 12px; }
+.editor-page-content a  { color: #1565c0; text-decoration: underline; cursor: pointer; }
+.editor-page-content a:hover { color: #0d47a1; }
 
 /* ── Ruler ──────────────────────────────────────────────────────────────────── */
 .editor-ruler {
@@ -244,10 +245,16 @@ body {
 }
 
 @layer base {
+  /* Reset — inside @layer base so Tailwind utilities (@layer utilities) win */
   * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
     @apply border-border outline-ring/50;
   }
   body {
+    font-family: var(--font-inter), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
     @apply bg-background text-foreground;
   }
 }

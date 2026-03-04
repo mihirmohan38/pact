@@ -481,7 +481,7 @@ export function ContractEditor({
                   window.prompt("Copy this link:", url);
                 }
               }}
-              className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--toolbar-btn-active)] px-8 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-[var(--toolbar-btn-hover)]"
+              className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--toolbar-btn-active)] px-4 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-[var(--toolbar-btn-hover)]"
             >
               <Lock size={13} strokeWidth={2.5} />
               Share
@@ -535,11 +535,16 @@ export function ContractEditor({
         {/* ── 6. Main content: canvas + optional comments panel ─────────── */}
         <div className="flex flex-1 overflow-hidden">
           <div className="editor-canvas flex-1 overflow-y-auto">
-            {status === "connecting" && !editor ? (
-              <EditorSkeleton />
-            ) : (
-              <EditorContent editor={editor} />
-            )}
+            {/* pb-[160px]: bottom space lives here (not on .editor-canvas) because
+              * padding-bottom on an overflow:auto flex child is excluded from the
+              * scroll height in Chrome — the user would never see the gap. */}
+            <div className="pb-[160px]">
+              {status === "connecting" && !editor ? (
+                <EditorSkeleton />
+              ) : (
+                <EditorContent editor={editor} />
+              )}
+            </div>
           </div>
 
           {showComments && (

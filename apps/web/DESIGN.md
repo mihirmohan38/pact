@@ -160,7 +160,7 @@ When a card IS appropriate:
 | Type | Classes |
 |---|---|
 | Primary | `bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-5 py-2.5 text-sm font-medium` |
-| Editor action pill (e.g. Share) | `bg-[var(--toolbar-btn-active)] text-primary hover:bg-[var(--toolbar-btn-hover)] rounded-lg px-8 py-2.5 text-sm font-medium` |
+| Editor action pill (e.g. Share) | `bg-[var(--toolbar-btn-active)] text-primary hover:bg-[var(--toolbar-btn-hover)] rounded-lg px-4 py-1.5 text-sm font-medium` |
 | Ghost / nav | `text-muted-foreground hover:text-foreground text-sm` — no background, no border |
 
 **Which green to use:**
@@ -169,7 +169,7 @@ When a card IS appropriate:
 
 **Button padding rules:**
 - Rectangular (`rounded-md`): `px-5 py-2.5`
-- Editor action pill (`rounded-lg`, NOT `rounded-full`): `px-8 py-2.5` — generous horizontal padding so text/icon don't hug the boundary. Never use `rounded-full` for labeled buttons — it reads as a badge, not an action.
+- Editor action pill (`rounded-lg`, NOT `rounded-full`): `px-4 py-1.5` — enough breathing room without bulk. Never use `rounded-full` for labeled buttons — it reads as a badge, not an action.
 - Icon-only circle: fixed `h-10 w-10 rounded-full`, no padding — never arbitrary padding on icon buttons
 
 **Icon + text buttons:**
