@@ -45,12 +45,17 @@ export const LOG_EVENTS = {
   // Comments
   COMMENT_CREATED: "comment.created",
   COMMENT_RESOLVED: "comment.resolved",
+  COMMENT_DELETED: "comment.deleted",
   COMMENT_VISIBILITY_CHANGED: "comment.visibility_changed",
+  REPLY_CREATED: "reply.created",
 
   // Redlines
   REDLINE_CREATED: "redline.created",
   REDLINE_ACCEPTED: "redline.accepted",
   REDLINE_REJECTED: "redline.rejected",
+  REDLINE_BULK_ACCEPTED: "redline.bulk_accepted",
+  REDLINE_BULK_REJECTED: "redline.bulk_rejected",
+  REDLINE_REPLY_CREATED: "redline.reply_created",
 
   // Sharing
   LINK_CREATED: "link.created",

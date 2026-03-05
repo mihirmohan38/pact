@@ -9,6 +9,7 @@
  * - No extra decorative elements
  */
 
+import Image from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
@@ -17,12 +18,9 @@ export function LandingNav() {
     <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
 
-        {/* Wordmark */}
-        <Link
-          href="/"
-          className="font-serif text-xl font-semibold italic text-primary"
-        >
-          Pact
+        {/* Logo */}
+        <Link href="/" className="flex items-center">
+          <Image src="/logo-black.png" alt="Pact" width={56} height={23} className="h-[23px] w-auto" priority />
         </Link>
 
         {/* Desktop nav */}

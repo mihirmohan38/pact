@@ -1,9 +1,18 @@
 /**
  * POST /api/contracts/[contractId]/import
  *
- * Accepts a .docx file upload (multipart/form-data, field name: "file"),
- * converts it to HTML via mammoth, then converts the HTML to a Tiptap JSON
- * document via @tiptap/html's generateJSON.
+ * Accepts a .docx file upload (multipart/form-data, field name: "file") and
+ * converts it to a Tiptap JSON document via DocxImporter.
+ *
+ * DocxImporter runs a two-pass conversion:
+ *   Pass 1 — OOXML extraction: reads docProps/core.xml (metadata) and
+ *             word/document.xml (per-paragraph formatting) directly from the
+ *             .docx ZIP archive.
+ *   Pass 2 — mammoth: converts the document body to semantic HTML, then
+ *             generateJSON converts that to Tiptap JSON.
+ *   Post    — formatting attrs (textAlign, lineHeight, spacingBefore,
+ *             spacingAfter, fontSize) are injected into the JSON by paragraph
+ *             index, matching OOXML paragraphs to Tiptap nodes.
  *
  * The JSON is returned to the client — the editor calls
  * `editor.commands.setContent(json)` to load it, and Hocuspocus persists
@@ -11,44 +20,26 @@
  *
  * mammoth is server-only (Node.js Buffer API). It is never imported in
  * client components. html-docx-js-typescript is client-only (export path).
+ *
+ * Future phases: this route will be extended to return comments[] and
+ * trackChanges[] from DocxImporter once Phase 2 ingestion is built.
+ * See tdd.md § Docx Ingestion for the full roadmap.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth-session";
-import { db, contracts, member } from "@pact/db";
-import { eq, and, isNull } from "drizzle-orm";
+import { db, comments, commentThreads, redlines } from "@pact/db";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
-import mammoth from "mammoth";
-import { generateJSON } from "@tiptap/html";
-import StarterKit from "@tiptap/starter-kit";
-import { Page } from "@/components/editor/extensions/Page";
+import { resolveContractAccess } from "@/lib/contract-access";
+import { DocxImporter } from "@/lib/docx-importer";
 
 type Params = { params: Promise<{ contractId: string }> };
 
+const importer = new DocxImporter();
+
 export async function POST(request: NextRequest, { params }: Params) {
-  const session = await requireSession().catch(() => null);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   const { contractId } = await params;
-
-  // Verify the contract exists and the user is a member of its org.
-  const contract = await db.query.contracts.findFirst({
-    where: and(eq(contracts.id, contractId), isNull(contracts.deletedAt)),
-  });
-  if (!contract) {
-    return NextResponse.json({ error: "Contract not found" }, { status: 404 });
-  }
-
-  const membership = await db.query.member.findFirst({
-    where: and(
-      eq(member.organizationId, contract.orgId),
-      eq(member.userId, session.user.id)
-    ),
-  });
-  if (!membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const result = await resolveContractAccess(contractId);
+  if ("error" in result) return result.error;
+  const { session, contract } = result;
 
   // Parse the multipart form and extract the file field.
   let formData: FormData;
@@ -70,8 +61,8 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   // Validate that the uploaded file is a .docx.
-  // mammoth will also fail gracefully on non-.docx content, but we surface
-  // a better error message by checking the MIME type first.
+  // DocxImporter will also fail gracefully on non-.docx content, but we
+  // surface a better error message by checking the MIME type first.
   const isDocx =
     file.type ===
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
@@ -87,33 +78,15 @@ export async function POST(request: NextRequest, { params }: Params) {
   const arrayBuffer = await file.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
 
-  // mammoth converts .docx → HTML, preserving headings, paragraphs, lists,
-  // bold/italic, etc. Messages contains style warnings we surface as debug logs.
-  let html: string;
+  let importResult: Awaited<ReturnType<DocxImporter["import"]>>;
   try {
-    const result = await mammoth.convertToHtml({ buffer });
-    html = result.value;
-  } catch (err) {
+    importResult = await importer.import(buffer);
+  } catch {
     return NextResponse.json(
       { error: "Failed to parse .docx file" },
       { status: 422 }
     );
   }
-
-  // generateJSON converts the mammoth-produced HTML into a Tiptap/ProseMirror
-  // JSON document. We pass the same extensions used in the editor so node
-  // types match exactly.
-  // The Page extension is included so the schema recognises the `page` node
-  // type; we then wrap all content in a single page so the editor can
-  // re-paginate it into multiple pages on first render.
-  const raw = generateJSON(html, [StarterKit, Page]);
-
-  // Wrap all top-level blocks in a single page node.
-  // The client-side pagination plugin will split it across pages automatically.
-  const json = {
-    type: "doc",
-    content: [{ type: "page", content: raw.content }],
-  };
 
   const log = createChildLogger({
     orgId: contract.orgId,
@@ -121,5 +94,82 @@ export async function POST(request: NextRequest, { params }: Params) {
   });
   log.info({ event: LOG_EVENTS.CONTRACT_IMPORTED, contractId });
 
-  return NextResponse.json({ json });
+  // ── Insert imported comments into the database ────────────────────────
+  if (importResult.comments.length > 0) {
+    try {
+      await db.transaction(async (tx) => {
+        for (const imported of importResult.comments) {
+          const [comment] = await tx
+            .insert(comments)
+            .values({
+              contractId,
+              anchorMarkId: imported.anchorMarkId,
+              visibility: "internal",
+              authorId: session.user.id, // imported comments are owned by the uploader
+              authorDisplayName: imported.authorName,
+              isImported: true,
+              ...(imported.createdAt ? { createdAt: imported.createdAt } : {}),
+            })
+            .returning();
+
+          await tx.insert(commentThreads).values({
+            commentId: comment!.id,
+            authorId: session.user.id,
+            authorDisplayName: imported.authorName,
+            body: imported.body,
+            ...(imported.createdAt ? { createdAt: imported.createdAt } : {}),
+          });
+        }
+      });
+      log.info({
+        event: LOG_EVENTS.COMMENT_CREATED,
+        contractId,
+        importedCount: importResult.comments.length,
+      });
+    } catch (err) {
+      // Comment import failure is non-fatal — the document content still loads.
+      log.error({ event: "comment.import_failed", contractId, err });
+    }
+  }
+
+  // ── Insert imported redlines into the database ────────────────────────
+  if (importResult.redlines.length > 0) {
+    try {
+      await db.transaction(async (tx) => {
+        for (const imported of importResult.redlines) {
+          await tx.insert(redlines).values({
+            contractId,
+            markId: imported.redlineId,
+            changeType: imported.changeType,
+            authorId: session.user.id,
+            authorDisplayName: imported.authorName,
+            party: "counterparty", // imported redlines are from the external document
+            status: "pending",
+            originalText: imported.changeType === "delete" ? imported.text : null,
+            proposedText: imported.changeType === "insert" ? imported.text : "",
+            ...(imported.createdAt ? { createdAt: imported.createdAt } : {}),
+          });
+        }
+      });
+      log.info({
+        event: "redline.imported",
+        contractId,
+        importedCount: importResult.redlines.length,
+      });
+    } catch (err) {
+      // Redline import failure is non-fatal — the document content still loads.
+      log.error({ event: "redline.import_failed", contractId, err });
+    }
+  }
+
+  // Return both the Tiptap JSON (used by the editor immediately) and the
+  // metadata (stored by the client / surfaced in contract details — Phase 2).
+  return NextResponse.json({
+    json: importResult.content,
+    metadata: importResult.metadata,
+    commentCount: importResult.comments.length,
+    redlineCount: importResult.redlines.length,
+    docDefaultFont: importResult.docDefaultFont,
+    pageSetup: importResult.pageSetup,
+  });
 }

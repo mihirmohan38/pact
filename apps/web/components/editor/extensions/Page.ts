@@ -70,6 +70,7 @@
 
 import { Node, mergeAttributes } from "@tiptap/core";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import { Fragment } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -104,14 +105,33 @@ declare module "@tiptap/core" {
 
 // ─── Page geometry constants ──────────────────────────────────────────────────
 
-/** A4 page height at 96 dpi. Both the CSS height and scrollHeight threshold. */
-const PAGE_HEIGHT_PX = 1123;
+/**
+ * Default A4 page height at 96 dpi. Overridden dynamically when a document
+ * imports a different page size (e.g., US Letter) via CSS custom properties.
+ */
+const DEFAULT_PAGE_HEIGHT_PX = 1123;
 
 /**
- * Usable content height per page — used for the split-point calculation.
+ * Default usable content height per page.
  * `.editor-page-content` padding: 96px top + 96px bottom = 192px total.
+ * Overridden dynamically when page setup imports different margins.
  */
-const PAGE_CONTENT_HEIGHT = PAGE_HEIGHT_PX - 192; // 931px
+const DEFAULT_PAGE_CONTENT_HEIGHT = DEFAULT_PAGE_HEIGHT_PX - 192; // 931px
+
+/**
+ * Read the current page content height from the DOM. If the page setup
+ * has been overridden via CSS custom properties, this returns the dynamic
+ * value. Otherwise falls back to the default.
+ */
+function getPageContentHeight(): number {
+  if (typeof window === "undefined") return DEFAULT_PAGE_CONTENT_HEIGHT;
+  const val = getComputedStyle(document.documentElement).getPropertyValue("--page-content-height");
+  if (val) {
+    const parsed = parseInt(val, 10);
+    if (!isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return DEFAULT_PAGE_CONTENT_HEIGHT;
+}
 
 // ─── Pagination plugin key ────────────────────────────────────────────────────
 
@@ -120,251 +140,271 @@ const paginationKey = new PluginKey("pagePagination");
 // ─── repaginate ───────────────────────────────────────────────────────────────
 
 /**
- * Runs one full repagination pass over the editor.
+ * Runs a full repagination pass over the editor in a single transaction.
  *
- * KEY DESIGN: overflow is detected using `getBoundingClientRect().bottom`
- * comparisons, NOT scrollHeight. The reason: scrollHeight does not reliably
- * include CSS `margin-bottom` on child elements across all browsers. With
- * paragraphs at 28px line-height + 12px margin-bottom, scrollHeight
- * underestimates the real content height by 12px × N, causing the split to
- * fire ~10 lines late. Block bottom positions (viewport-Y coordinates) are
- * always accurate because they reflect the actual rendered layout.
+ * ── KEY DESIGN: batch, not incremental ──────────────────────────────────────
+ * The previous implementation moved one block per requestAnimationFrame, which
+ * caused a visible "rapid-scroll" effect on large imports: hundreds of rAF
+ * cycles (one DOM mutation each) were needed to distribute a 20-page import
+ * from its initial single page to the correct layout.
  *
- * Page DOM elements are found with `querySelectorAll('[data-type="page"]')`
- * rather than by index from `view.dom.children`. This makes the lookup robust
- * against ProseMirror inserting extra elements (e.g. gapcursor widget
- * decorations) that would otherwise shift the index mapping.
+ * This implementation does the full layout in ONE transaction per rAF:
  *
- * @param view - The ProseMirror EditorView
+ *   1. Measure ALL block heights across all pages using getBoundingClientRect()
+ *      before any dispatch. Heights are measured once, upfront.
+ *   2. Walk blocks in document order, accumulating height. When the accumulated
+ *      height exceeds getPageContentHeight() (931px), start a new page.
+ *   3. Compare the computed ideal distribution against the current one using
+ *      node identity (same ProseMirrorNode object reference). If identical →
+ *      layout is stable, return false. No dispatch.
+ *   4. If different → build new page nodes and apply a single
+ *      `tr.replaceWith(0, doc.content.size, newPageNodes)` transaction.
+ *      One DOM mutation = no visible intermediate frames.
+ *
+ * ── Height measurement ───────────────────────────────────────────────────────
+ * We measure block height as `getBoundingClientRect().height + marginBottom`
+ * (from getComputedStyle). This is accurate because:
+ *   - getBoundingClientRect() includes the border-box height.
+ *   - CSS margin-bottom is the inter-block gap and must be counted.
+ *   - scrollHeight is NOT used — it excludes CSS margin-bottom on children,
+ *     causing the split to fire too late.
+ *   - Viewport-Y coordinates are used, so scroll position doesn't matter.
+ *
+ * ── Oscillation prevention ───────────────────────────────────────────────────
+ * Because we compute the full ideal layout in each rAF and compare with node
+ * identity, the function is naturally stable: once it produces layout A,
+ * the next rAF re-measures and produces layout A again → isStable = true →
+ * no dispatch. There's no oscillation because we never move blocks one at a
+ * time (which could cause push/pull cycles at boundary conditions).
+ *
+ * ── Cursor preservation ──────────────────────────────────────────────────────
+ * We map the cursor through the transaction using ProseMirror's built-in
+ * mapping. If mapping fails (rare edge case at doc boundary), the cursor
+ * stays where ProseMirror places it by default.
+ *
+ * @param view - The ProseMirror EditorView.
+ * @returns true if a change was dispatched; false if layout is already stable.
  */
-function repaginate(view: EditorView): void {
+function repaginate(view: EditorView): boolean {
   const { state, dispatch } = view;
   const { doc, schema } = state;
 
   const pageType = schema.nodes["page"];
-  if (!pageType) return;
+  if (!pageType) return false;
 
   // ── Migration guard ─────────────────────────────────────────────────────
-  // `onCreate` fires BEFORE Yjs syncs the remote document. This means existing
-  // contracts stored with the old flat schema (paragraphs directly in doc)
-  // load from Yjs AFTER onCreate, bypassing the migration there.
-  //
-  // We therefore also check here, on every repaginate cycle. As soon as Yjs
-  // loads old-format content, the first rAF cycle catches it, wraps everything
-  // in one page node, and returns. The next cycle then runs normal pagination.
+  // `onCreate` fires BEFORE Yjs syncs the remote document. Existing contracts
+  // stored with the old flat schema (paragraphs directly in doc) load from Yjs
+  // AFTER onCreate, bypassing the migration there. We catch it here on every
+  // repaginate cycle — the first rAF after Yjs syncs wraps the content and
+  // returns. The next cycle then runs normal pagination.
   if (doc.childCount > 0 && doc.firstChild?.type.name !== "page") {
     const allBlocks: ProseMirrorNode[] = [];
     doc.forEach((node) => allBlocks.push(node));
     const wrappedPage = pageType.create({}, allBlocks);
-    const tr = state.tr.replaceWith(0, doc.content.size, wrappedPage);
+    const tr = state.tr.replaceWith(0, doc.content.size, Fragment.from(wrappedPage));
     tr.setMeta("addToHistory", false);
     dispatch(tr);
-    return; // next rAF cycle handles pagination
+    return true;
   }
 
-  // ── Build pageEntries ────────────────────────────────────────────────────
-  //
-  // We use querySelectorAll(':scope > [data-type="page"]') instead of iterating
-  // view.dom.children by index. ProseMirror can insert widget decorations (e.g.
-  // the gapcursor element) as siblings of page nodes, which would shift a
-  // simple index-based mapping and cause repaginate to measure the wrong DOM
-  // element. The attribute selector finds only real page outer-divs.
+  // ── Nested-page migration ────────────────────────────────────────────────
+  // If any page contains a child that is itself a `page` node (corrupted
+  // state from the old `group: "block"` bug), flatten the entire doc into
+  // blocks, wrap in one page, and return. The next rAF cycle will paginate.
+  let hasNestedPages = false;
+  doc.forEach((pageNode: ProseMirrorNode) => {
+    if (pageNode.type.name !== "page") return;
+    pageNode.forEach((child: ProseMirrorNode) => {
+      if (child.type.name === "page") hasNestedPages = true;
+    });
+  });
+
+  if (hasNestedPages) {
+    const flatBlocks: ProseMirrorNode[] = [];
+    const collectBlocks = (node: ProseMirrorNode) => {
+      if (node.type.name === "page") {
+        node.forEach(collectBlocks);
+      } else {
+        flatBlocks.push(node);
+      }
+    };
+    doc.forEach(collectBlocks);
+
+    if (flatBlocks.length > 0) {
+      const wrappedPage = pageType.create({}, flatBlocks);
+      const tr = state.tr.replaceWith(0, doc.content.size, Fragment.from(wrappedPage));
+      tr.setMeta("addToHistory", false);
+      dispatch(tr);
+      return true;
+    }
+  }
+
+  // ── Collect all page DOM elements ────────────────────────────────────────
+  // Use the data-type attribute selector rather than iterating view.dom.children
+  // by index — ProseMirror can insert widget decorations (e.g. gapcursor) as
+  // siblings of page nodes, which would shift a simple index-based mapping.
   const pageDOMElements = Array.from(
     view.dom.querySelectorAll(":scope > [data-type='page']")
   ) as HTMLElement[];
 
-  type PageEntry = {
+  // ── Collect ALL blocks across all pages with their measured heights ───────
+  //
+  // We iterate ALL pages and ALL their blocks in a single pass, measuring DOM
+  // layout BEFORE any dispatch. This lets us compute the ideal distribution
+  // from a consistent snapshot of the current layout.
+  type BlockEntry = {
     node: ProseMirrorNode;
-    pos: number;
-    contentDOM: HTMLElement;
-    blockEls: HTMLElement[];
-    /** Viewport-Y of the top of the usable text area (after 96px top padding). */
-    contentAreaTop: number;
-    /** Viewport-Y of the bottom of the usable text area (contentAreaTop + 931px). */
-    contentAreaBottom: number;
+    /** Block height + CSS margin-bottom (the inter-block gap). */
+    height: number;
   };
 
-  const pageEntries: PageEntry[] = [];
+  const allBlocks: BlockEntry[] = [];
   let pageElIdx = 0;
+  let notYetLaidOut = false;
 
-  doc.forEach((node: ProseMirrorNode, pos: number) => {
-    if (node.type.name !== "page") return;
+  doc.forEach((pageNode: ProseMirrorNode) => {
+    if (pageNode.type.name !== "page") return;
+
     const outerDOM = pageDOMElements[pageElIdx++];
     if (!outerDOM) return;
+
     // contentDOM is the inner `.editor-page-content` div (the content hole).
     const contentDOM = outerDOM.firstElementChild as HTMLElement | null;
     if (!contentDOM) return;
 
-    // Guard: skip pages not yet laid out. With padding: 96px top/bottom the
-    // contentDOM is at least 192px tall once the browser has laid it out.
-    const rect = contentDOM.getBoundingClientRect();
-    if (rect.height === 0) return;
+    // Guard: skip pages not yet laid out by the browser.
+    const pageRect = contentDOM.getBoundingClientRect();
+    if (pageRect.height === 0) {
+      notYetLaidOut = true;
+      return;
+    }
 
-    const contentAreaTop = rect.top + 96; // skip top padding
-    const contentAreaBottom = contentAreaTop + PAGE_CONTENT_HEIGHT; // + 931px
     const blockEls = Array.from(contentDOM.children) as HTMLElement[];
 
-    pageEntries.push({ node, pos, contentDOM, blockEls, contentAreaTop, contentAreaBottom });
+    pageNode.forEach((blockNode: ProseMirrorNode, _, blockIdx: number) => {
+      // Skip nested page nodes — these are invalid (pages should never nest)
+      // but may exist from previously corrupted state. The migration guard
+      // below will unwrap them on the next cycle.
+      if (blockNode.type.name === "page") return;
+
+      const el = blockEls[blockIdx];
+      if (!el) return;
+
+      const blockRect = el.getBoundingClientRect();
+
+      // Guard: if the very first block of the first page isn't laid out yet,
+      // abort the whole pass. All subsequent measurements would be wrong.
+      if (blockRect.height === 0 && allBlocks.length === 0) {
+        notYetLaidOut = true;
+        return;
+      }
+
+      // Include CSS margin-bottom — this is the gap between blocks and MUST be
+      // counted. getComputedStyle forces a layout reflow, but we're inside a
+      // rAF so this is safe. scrollHeight omits this margin; getBoundingClientRect
+      // does not include it either — hence the explicit getComputedStyle call.
+      const marginBottom = parseFloat(window.getComputedStyle(el).marginBottom) || 0;
+      allBlocks.push({ node: blockNode, height: blockRect.height + marginBottom });
+    });
   });
 
-  if (pageEntries.length === 0) return;
+  if (notYetLaidOut || allBlocks.length === 0) return false;
 
-  for (let i = 0; i < pageEntries.length; i++) {
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    const { node: pageNode, pos: pagePos, blockEls, contentAreaTop, contentAreaBottom } =
-      pageEntries[i]!;
-    const isLastPage = i === pageEntries.length - 1;
+  // ── Compute ideal page distribution ──────────────────────────────────────
+  //
+  // Walk blocks in document order, accumulating content height. When adding
+  // the next block would overflow getPageContentHeight() (931px), close the
+  // current page and start a new one. A page must always have at least one
+  // block (avoids creating empty pages).
+  //
+  // A 20px oscillation buffer is NOT needed here (unlike the old single-move
+  // approach). Because we compute the full ideal layout from a DOM snapshot
+  // and apply it atomically, there's no block that oscillates between pages
+  // across consecutive rAF cycles — the layout stabilises in 1–2 passes.
+  const targetPages: ProseMirrorNode[][] = [];
+  let currentPageBlocks: ProseMirrorNode[] = [];
+  let currentHeight = 0;
 
-    if (blockEls.length === 0) continue;
+  for (const { node, height } of allBlocks) {
+    const wouldOverflow =
+      currentHeight + height > getPageContentHeight() && currentPageBlocks.length > 0;
 
-    // Guard: first block not yet laid out.
-    if (blockEls[0]!.getBoundingClientRect().height === 0) return;
-
-    // ── A) Overflow: move the first overflowing block to the next page ──────
-    //
-    // Find the first block whose BOTTOM edge exceeds `contentAreaBottom`
-    // (= contentAreaTop + 931px). This uses absolute viewport-Y coordinates,
-    // so the result is correct regardless of scroll position.
-    //
-    // We require childCount > 1 before splitting — you cannot split a page
-    // with a single block (it would create an empty page).
-    if (pageNode.childCount > 1) {
-      let splitIdx = -1;
-      for (let bi = 0; bi < blockEls.length; bi++) {
-        if (blockEls[bi]!.getBoundingClientRect().bottom > contentAreaBottom) {
-          splitIdx = bi;
-          break;
-        }
-      }
-
-      if (splitIdx !== -1) {
-        // Compute the absolute ProseMirror position of the block at splitIdx.
-        let blockAbsPos = pagePos + 1; // skip page open token
-        for (let bi = 0; bi < splitIdx; bi++) {
-          blockAbsPos += pageNode.child(bi).nodeSize;
-        }
-        const blockToMove = pageNode.child(splitIdx);
-
-        // Was the cursor inside the block we're about to move?
-        // If yes, we must explicitly update the selection after the split —
-        // ProseMirror's automatic mapping moves the cursor to the start of the
-        // deleted range (page 1), not to the new location of the block (page 2).
-        const cursorFrom = state.selection.from;
-        const cursorInMovedBlock =
-          cursorFrom > blockAbsPos &&
-          cursorFrom < blockAbsPos + blockToMove.nodeSize;
-
-        const nextEntry = pageEntries[i + 1];
-        let tr = state.tr;
-
-        if (nextEntry) {
-          // Prepend block to the start of the existing next page.
-          const nextContentStart = nextEntry.pos + 1;
-          tr = tr.insert(nextContentStart, blockToMove.copy(blockToMove.content));
-          // Delete the block from this page (map pos through the insert).
-          const mappedBlockPos = tr.mapping.map(blockAbsPos);
-          tr = tr.delete(mappedBlockPos, mappedBlockPos + blockToMove.nodeSize);
-        } else {
-          // No next page — create one that contains this block.
-          const newPage = pageType.create({}, blockToMove.copy(blockToMove.content));
-          const currentPageEnd = pagePos + pageNode.nodeSize;
-          tr = tr.insert(currentPageEnd, newPage);
-          const mappedBlockPos = tr.mapping.map(blockAbsPos);
-          tr = tr.delete(mappedBlockPos, mappedBlockPos + blockToMove.nodeSize);
-        }
-
-        // Move cursor to the target page when the block the user was typing in
-        // got split away. Without this, ProseMirror leaves the cursor at the
-        // delete site (end of page 1) — the user then types on page 1 again,
-        // the block overflows again, and the cycle repeats indefinitely.
-        if (cursorInMovedBlock) {
-          let targetPagePos: number;
-          if (nextEntry) {
-            // Map the existing next page's start position through the full transaction.
-            // The delete (before nextEntry.pos) shifts it back by blockToMove.nodeSize.
-            targetPagePos = tr.mapping.map(nextEntry.pos);
-          } else {
-            // The new page is now the last child of the final doc.
-            const finalDoc = tr.doc;
-            targetPagePos = finalDoc.content.size - finalDoc.lastChild!.nodeSize;
-          }
-          try {
-            // targetPagePos + 1 = first position inside the page (after page open token).
-            // TextSelection.near pushes forward to the first valid text cursor position,
-            // which lands at the start of the moved block's content.
-            tr = tr.setSelection(
-              TextSelection.near(tr.doc.resolve(targetPagePos + 1))
-            );
-          } catch {
-            // Position resolve failed — leave cursor where ProseMirror auto-mapped it.
-          }
-        }
-
-        tr.setMeta("addToHistory", false);
-        dispatch(tr);
-        return; // one change per rAF — next cycle handles any remaining imbalance
-      }
-    }
-
-    // ── B) Underflow: pull first block from next page ─────────────────────
-    //
-    // Pull the next page's first block onto this page if it fits. "Fits" means
-    // the block's BOTTOM would still be within `contentAreaBottom` after being
-    // pulled. We use the next block's getBoundingClientRect().height (its box
-    // height without margin) and add BLOCK_MARGIN (12px for p margin-bottom)
-    // plus a 20px oscillation-prevention buffer.
-    if (!isLastPage) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const nextEntry = pageEntries[i + 1]!;
-      const nextPageNode = nextEntry.node;
-
-      if (nextPageNode.childCount === 0) continue;
-
-      const nextFirstBlockEl = nextEntry.blockEls[0];
-      if (!nextFirstBlockEl) continue;
-
-      const nextFirstBlockHeight = nextFirstBlockEl.getBoundingClientRect().height;
-      if (nextFirstBlockHeight === 0) continue; // next page not yet laid out
-
-      // Measure how much vertical space is currently used on this page.
-      // usedHeight = bottom of last block − top of text area (viewport-Y).
-      const lastBlockEl = blockEls[blockEls.length - 1]!;
-      const usedHeight = lastBlockEl.getBoundingClientRect().bottom - contentAreaTop;
-
-      // 12px = p margin-bottom (inter-block spacing after pulling the block in).
-      // 20px = oscillation buffer (prevents a fractional overflow from immediately
-      //        triggering an overflow-push back, causing an infinite loop).
-      const BLOCK_MARGIN = 12;
-      const OSCILLATION_BUFFER = 20;
-      if (usedHeight + nextFirstBlockHeight + BLOCK_MARGIN + OSCILLATION_BUFFER <= PAGE_CONTENT_HEIGHT) {
-        const firstBlockOfNext = nextPageNode.child(0);
-        const nextFirstBlockAbsPos = nextEntry.pos + 1;
-        const appendAtPos = pagePos + pageNode.nodeSize - 1; // before page close token
-
-        let tr = state.tr;
-        // Append the block to the end of this page.
-        tr = tr.insert(appendAtPos, firstBlockOfNext.copy(firstBlockOfNext.content));
-        // Remove it from the next page (map through the insert).
-        const mappedNextPos = tr.mapping.map(nextFirstBlockAbsPos);
-        tr = tr.delete(mappedNextPos, mappedNextPos + firstBlockOfNext.nodeSize);
-
-        // If the next page is now empty, delete the page node entirely.
-        const nextPageNewPos = tr.mapping.map(nextEntry.pos);
-        const nextPageInResult = tr.doc.nodeAt(nextPageNewPos);
-        if (
-          nextPageInResult &&
-          nextPageInResult.type.name === "page" &&
-          nextPageInResult.childCount === 0
-        ) {
-          tr = tr.delete(nextPageNewPos, nextPageNewPos + nextPageInResult.nodeSize);
-        }
-
-        tr.setMeta("addToHistory", false);
-        dispatch(tr);
-        return; // one change per rAF
-      }
+    if (wouldOverflow) {
+      targetPages.push(currentPageBlocks);
+      currentPageBlocks = [node];
+      currentHeight = height;
+    } else {
+      currentPageBlocks.push(node);
+      currentHeight += height;
     }
   }
+  if (currentPageBlocks.length > 0) {
+    targetPages.push(currentPageBlocks);
+  }
+
+  // ── Stable check — compare current distribution with computed target ──────
+  //
+  // We compare using ProseMirrorNode object identity. The blocks in `allBlocks`
+  // are direct references to the nodes in `state.doc`, so if the distribution
+  // hasn't changed, every `targetPages[i][j] === state.doc.child(i).child(j)`.
+  // This is O(total_blocks) but we're already O(total_blocks) from measurement.
+  let isStable = doc.childCount === targetPages.length;
+
+  if (isStable) {
+    let pageIdx = 0;
+    doc.forEach((pageNode: ProseMirrorNode) => {
+      if (!isStable || pageNode.type.name !== "page") return;
+      const target = targetPages[pageIdx++];
+      if (!target || pageNode.childCount !== target.length) {
+        isStable = false;
+        return;
+      }
+      for (let i = 0; i < pageNode.childCount; i++) {
+        if (pageNode.child(i) !== target[i]) {
+          isStable = false;
+          return;
+        }
+      }
+    });
+  }
+
+  if (isStable) return false; // layout already correct — no dispatch
+
+  // ── Apply as a single transaction ─────────────────────────────────────────
+  //
+  // Build new page nodes from the computed distribution. Block nodes are the
+  // same ProseMirrorNode instances from the current doc (immutable, shared by
+  // reference) — we only create new page wrapper nodes.
+  //
+  // `tr.replaceWith(0, doc.content.size, Fragment.from(newPageNodes))` replaces
+  // ALL pages in one step. One transaction = one DOM update = no visible
+  // intermediate frames, regardless of how many pages need to be created.
+  const cursorPos = state.selection.from;
+
+  const newPageNodes = targetPages.map((blocks) =>
+    pageType.create({}, Fragment.from(blocks))
+  );
+
+  const tr = state.tr.replaceWith(
+    0,
+    doc.content.size,
+    Fragment.from(newPageNodes)
+  );
+  tr.setMeta("addToHistory", false);
+
+  // Map the cursor position through the transaction to keep it on the same
+  // content. If the resolve fails (doc boundary edge case), ProseMirror's
+  // default mapping is used.
+  try {
+    const mappedPos = tr.mapping.map(cursorPos);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(mappedPos)));
+  } catch {
+    // Leave cursor at ProseMirror's auto-mapped position.
+  }
+
+  dispatch(tr);
+  return true;
 }
 
 // ─── Pagination ProseMirror plugin ────────────────────────────────────────────
@@ -374,8 +414,14 @@ function repaginate(view: EditorView): void {
  *
  * Schedules a requestAnimationFrame on every editor update, coalescing rapid
  * keystrokes into a single measurement pass. The rAF fires after the browser
- * has laid out the new content, so getBoundingClientRect() and scrollHeight
- * return real values.
+ * has laid out the new content, so getBoundingClientRect() returns real values.
+ *
+ * repaginate() now handles the full layout in one transaction per rAF cycle
+ * (see its docstring for details). It returns `true` when it dispatched a
+ * change and `false` when the layout is already stable. The plugin doesn't
+ * need to loop — repaginate handles everything atomically. The next editor
+ * update will schedule another rAF, which will find the layout stable and
+ * return false, completing the cycle.
  */
 function createPaginationPlugin() {
   let rafHandle: number | null = null;
@@ -412,11 +458,10 @@ function createPaginationPlugin() {
 export const Page = Node.create({
   name: "page",
 
-  // group: "block" makes `page` a valid child of any `block+` content spec,
-  // which includes both the default StarterKit doc and our PagedDocument.
-  // Without this, ProseMirror silently rejects every page insertion because
-  // the schema cannot match the node to a known group.
-  group: "block",
+  // No `group` — page is matched by name in PagedDocument's `content: "page+"`.
+  // Do NOT add `group: "block"` here: page's own content is `block+`, so
+  // putting page in the block group would let pages nest inside pages,
+  // causing recursive nesting on every repagination cycle.
 
   // A page must contain at least one block node.
   content: "block+",

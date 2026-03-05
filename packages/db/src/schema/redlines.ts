@@ -5,6 +5,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { contracts } from "./contracts";
 import type {
   RedlineChangeType,
@@ -39,6 +40,8 @@ export const redlines = pgTable(
     // null if the redline was made by an external counterparty without a Pact account
     // (i.e., via an external share link with redline permission).
     authorId: text("author_id"),
+    // Display name for UI — same pattern as comments.authorDisplayName.
+    authorDisplayName: text("author_display_name").notNull(),
     // 'internal' — our side proposed this change
     // 'counterparty' — the other party proposed this change
     // This distinction is what lets the AI learn "what do counterparties
@@ -63,3 +66,32 @@ export const redlines = pgTable(
     index("redlines_status_idx").on(table.contractId, table.status),
   ]
 );
+
+// Replies on a redline card. Same pattern as commentThreads but for redlines.
+// This lets users discuss a proposed change before accepting/rejecting it.
+export const redlineThreads = pgTable("redline_threads", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  redlineId: uuid("redline_id")
+    .notNull()
+    .references(() => redlines.id, { onDelete: "cascade" }),
+  authorId: text("author_id").notNull(),
+  authorDisplayName: text("author_display_name").notNull(),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
+});
+
+// ─── Relations ────────────────────────────────────────────────────────────────
+
+export const redlinesRelations = relations(redlines, ({ many }) => ({
+  threads: many(redlineThreads),
+}));
+
+export const redlineThreadsRelations = relations(redlineThreads, ({ one }) => ({
+  redline: one(redlines, {
+    fields: [redlineThreads.redlineId],
+    references: [redlines.id],
+  }),
+}));

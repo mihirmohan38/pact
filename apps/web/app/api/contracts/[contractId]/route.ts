@@ -9,48 +9,14 @@
  *   3. Verify the caller is a member of the contract's org (403 if not).
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth-session";
-import { db, contracts, member } from "@pact/db";
-import { eq, and, isNull } from "drizzle-orm";
+import { db, contracts } from "@pact/db";
+import { eq } from "drizzle-orm";
 import { UpdateContractSchema } from "@pact/types";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
+import { resolveContractAccess } from "@/lib/contract-access";
 
 // Next.js 15: route params are a Promise in async route handlers.
 type Params = { params: Promise<{ contractId: string }> };
-
-// ─── Shared auth helper ───────────────────────────────────────────────────────
-
-/**
- * Resolves session + contract + membership in one place.
- * Returns { session, contract } on success, or a NextResponse error to return.
- */
-async function resolveContractAccess(contractId: string) {
-  const session = await requireSession().catch(() => null);
-  if (!session) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-
-  // Fetch the contract — treat soft-deleted rows as missing.
-  const contract = await db.query.contracts.findFirst({
-    where: and(eq(contracts.id, contractId), isNull(contracts.deletedAt)),
-  });
-  if (!contract) {
-    return { error: NextResponse.json({ error: "Contract not found" }, { status: 404 }) };
-  }
-
-  // Verify caller is a member of the contract's org.
-  const membership = await db.query.member.findFirst({
-    where: and(
-      eq(member.organizationId, contract.orgId),
-      eq(member.userId, session.user.id)
-    ),
-  });
-  if (!membership) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-
-  return { session, contract };
-}
 
 // ─── GET ──────────────────────────────────────────────────────────────────────
 

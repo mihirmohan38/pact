@@ -31,6 +31,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Collaboration from "@tiptap/extension-collaboration";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -43,17 +44,44 @@ import { Link as TiptapLink } from "@tiptap/extension-link";
 import type { JSONContent } from "@tiptap/react";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
+import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Clock, MessageSquare, Lock, Star } from "lucide-react";
+import { signOut } from "@/lib/auth-client";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EditorToolbar } from "./EditorToolbar";
 import { EditorMenuBar } from "./EditorMenuBar";
 import { EditorRuler } from "./EditorRuler";
-import { CommentsPanel } from "./CommentsPanel";
+import { AnnotationsPanel } from "./AnnotationsPanel";
 import { FindReplaceBar } from "./FindReplaceBar";
 import { InlineTitleEditor } from "./InlineTitleEditor";
 import { Page, PagedDocument } from "./extensions/Page";
+import { ParagraphFormatting } from "./extensions/ParagraphFormatting";
+import { FontSize } from "./extensions/FontSize";
+import { FontFamily } from "./extensions/FontFamily";
+import { CommentMark } from "./extensions/CommentMark";
+import { InsertionMark } from "./extensions/InsertionMark";
+import { DeletionMark } from "./extensions/DeletionMark";
+import { PasteLinkOnSelection } from "./extensions/PasteLinkOnSelection";
+import { FloatingContextBar } from "./FloatingContextBar";
+import { InlineCommentComposer } from "./InlineCommentComposer";
+import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
+import { useComments } from "./hooks/useComments";
+import { useRedlines } from "./hooks/useRedlines";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { stripPageWrappers } from "@/lib/docx-utils";
+
+// ─── Editor mode ──────────────────────────────────────────────────────────────
+
+export type EditorMode = "editing" | "suggesting" | "viewing";
 
 interface ContractEditorProps {
   contractId: string;
@@ -62,6 +90,10 @@ interface ContractEditorProps {
   initialTitle: string;
   /** The org ID of the contract, needed for File → Make a copy */
   orgId: string;
+  /** The current user's display name (for comment author attribution). */
+  userName: string;
+  /** The current user's email (shown in avatar dropdown). */
+  userEmail: string;
 }
 
 // ─── Token refresh helper ─────────────────────────────────────────────────────
@@ -159,7 +191,11 @@ export function ContractEditor({
   collabUrl,
   initialTitle,
   orgId,
+  userName,
+  userEmail,
 }: ContractEditorProps) {
+  const router = useRouter();
+  const authorDisplayName = userName;
   // ── Connection state ──────────────────────────────────────────────────────
 
   const [status, setStatus] = useState<"connecting" | "connected" | "error">(
@@ -171,6 +207,37 @@ export function ContractEditor({
   const [showComments, setShowComments] = useState(false);
   const [showRuler, setShowRuler] = useState(true);
   const [showFindReplace, setShowFindReplace] = useState(false);
+  const [editorMode, setEditorMode] = useState<EditorMode>("editing");
+
+  // ── Comment state ──────────────────────────────────────────────────────
+  const [showCompose, setShowCompose] = useState(false);
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  // Stores the anchor mark ID for a pending new comment (assigned before compose opens).
+  const pendingAnchorRef = useRef<string | null>(null);
+
+  const {
+    comments: commentsList,
+    loading: commentsLoading,
+    createComment,
+    resolveComment,
+    deleteComment,
+    addReply,
+  } = useComments(contractId);
+
+  // ── Redline state ──────────────────────────────────────────────────────
+  const [activeRedlineId, setActiveRedlineId] = useState<string | null>(null);
+
+  const {
+    redlines: redlinesList,
+    loading: redlinesLoading,
+    createRedline,
+    extendDeletion,
+    acceptRedline: acceptRedlineApi,
+    rejectRedline: rejectRedlineApi,
+    bulkAccept,
+    bulkReject,
+    addReply: addRedlineReply,
+  } = useRedlines(contractId);
 
   // ── Provider refs ─────────────────────────────────────────────────────────
 
@@ -258,7 +325,13 @@ export function ContractEditor({
           // We replace it with PagedDocument below (content: "page+") so the
           // schema enforces doc → page+ at the ProseMirror level.
           document: false,
+          // Disable StarterKit's stock Paragraph node — ParagraphFormatting
+          // below replaces it with an extended version that carries lineHeight,
+          // spacingBefore, spacingAfter, and fontSize attributes from .docx import.
+          paragraph: false,
         }),
+        // Extended paragraph node with rich formatting attrs (from .docx import).
+        ParagraphFormatting,
         // Custom Document: doc → page+ (replaces StarterKit's doc → block+).
         // Must come before Collaboration so the schema is set up correctly
         // before Yjs tries to load saved content.
@@ -289,6 +362,19 @@ export function ContractEditor({
         // Each page is a fixed-height NodeView; the built-in pagination plugin
         // automatically moves overflowing blocks to the next page.
         Page,
+        // Inline text formatting extensions — add font-size and font-family
+        // attributes to TextStyle marks so the schema can store them from import.
+        // FontFamily is schema-only in Phase 1 (not populated during import).
+        FontSize,
+        FontFamily,
+        // Comment anchoring — marks text ranges with a commentId UUID.
+        // The actual comment data lives in Postgres; only the anchor lives in the CRDT.
+        CommentMark,
+        // Redline marks — track insertions and deletions in suggesting mode.
+        InsertionMark,
+        DeletionMark,
+        // Paste a URL onto selected text → wrap as hyperlink instead of replacing.
+        PasteLinkOnSelection,
       ],
       editorProps: {
         attributes: {
@@ -323,14 +409,144 @@ export function ContractEditor({
     [ydocRef.current]
   );
 
+  // ── Pending import: apply sessionStorage content on first connect ────────
+  //
+  // When a .docx is uploaded from the dashboard (NewContractDialog), the import
+  // API returns JSON that is stored in sessionStorage under the key
+  // `pact-import-${contractId}` before navigating here. The editor opens
+  // connected to an empty Hocuspocus doc, so we apply the pending content
+  // on the first "connected" event, then clear the sessionStorage entry.
+  //
+  // SessionStorage format (set by NewContractDialog):
+  //   { json: JSONContent, docDefaultFont: string | null }
+  // Legacy format (plain JSONContent) is handled for backwards compatibility.
+  //
+  // We only apply if the Yjs document appears empty (one page, one empty block)
+  // to avoid overwriting content that was already synced from a prior session.
+  const importAppliedRef = useRef(false);
+
+  // Tracks an active single-char deletion run in suggesting mode so consecutive
+  // Backspace/Delete presses extend the same mark+bubble instead of creating new ones.
+  interface DeletionRun {
+    markId: string;              // UUID stored in the Tiptap DeletionMark attr
+    dbIdPromise: Promise<string | null>; // resolves to DB redlines.id after POST
+    direction: "backward" | "forward";
+    accumulatedText: string;     // all chars deleted so far in this run
+    nextCursorPos: number;       // expected cursor pos for the next press in this run
+  }
+  const deletionRunRef = useRef<DeletionRun | null>(null);
+  const [importedFont, setImportedFont] = useState<string | null>(null);
+  const [pageSetup, setPageSetup] = useState<{
+    widthPx: number;
+    heightPx: number;
+    marginLeftPx: number;
+    marginRightPx: number;
+    marginTopPx: number;
+    marginBottomPx: number;
+  } | null>(null);
+
+  // ── Font override: inject <style> imperatively to avoid hydration mismatch ──
+  // Injecting a conditional <style> tag inside JSX changes the React fiber tree
+  // structure between server and client, which shifts Radix UI's useId counters
+  // and causes hydration warnings. We use an imperative DOM approach instead:
+  // create a <style> element in document.head and clean it up on unmount.
+  useEffect(() => {
+    if (!importedFont) return;
+    const styleId = `pact-editor-font-${contractId}`;
+    const el = document.createElement("style");
+    el.id = styleId;
+    // Font names don't contain quotes in practice, but sanitize to be safe.
+    const safeFontName = importedFont.replace(/"/g, '\\"');
+    el.textContent = `.editor-page-content { font-family: "${safeFontName}", Georgia, "Times New Roman", serif; }`;
+    document.head.appendChild(el);
+    return () => { document.getElementById(styleId)?.remove(); };
+  }, [importedFont, contractId]);
+
+  // ── Page setup CSS override ──────────────────────────────────────────────
+  // Apply imported page dimensions and margins from the source .docx.
+  // This ensures US Letter docs render at US Letter size, etc.
+  useEffect(() => {
+    if (!pageSetup) return;
+    const styleId = `pact-editor-pagesetup-${contractId}`;
+    const el = document.createElement("style");
+    el.id = styleId;
+    const contentHeight = pageSetup.heightPx - pageSetup.marginTopPx - pageSetup.marginBottomPx;
+    el.textContent = [
+      `.editor-page { max-width: ${pageSetup.widthPx}px; height: ${pageSetup.heightPx}px; }`,
+      `.editor-page-content { padding: ${pageSetup.marginTopPx}px ${pageSetup.marginRightPx}px ${pageSetup.marginBottomPx}px ${pageSetup.marginLeftPx}px; }`,
+      // Update the CSS custom property for pagination calculations.
+      `:root { --editor-max-width: ${pageSetup.widthPx}px; --page-content-height: ${contentHeight}px; }`,
+    ].join("\n");
+    document.head.appendChild(el);
+    return () => { document.getElementById(styleId)?.remove(); };
+  }, [pageSetup, contractId]);
+
+  useEffect(() => {
+    if (status !== "connected" || !editor || importAppliedRef.current) return;
+
+    const storageKey = `pact-import-${contractId}`;
+    const pending = sessionStorage.getItem(storageKey);
+    if (!pending) return;
+
+    // Guard: only apply if the document is effectively empty — one page
+    // containing a single empty paragraph. Avoids clobbering existing content.
+    const docIsEmpty =
+      editor.state.doc.childCount === 1 &&
+      editor.state.doc.firstChild?.childCount === 1 &&
+      editor.state.doc.firstChild?.firstChild?.childCount === 0;
+
+    if (!docIsEmpty) {
+      // Document already has content (another tab or prior session synced it).
+      sessionStorage.removeItem(storageKey);
+      return;
+    }
+
+    try {
+      const parsed = JSON.parse(pending) as
+        | JSONContent
+        | { json: JSONContent; docDefaultFont: string | null; pageSetup?: { widthPx: number; heightPx: number; marginLeftPx: number; marginRightPx: number; marginTopPx: number; marginBottomPx: number } | null };
+
+      // Detect wrapper format vs legacy plain JSONContent.
+      const isWrapped =
+        parsed !== null &&
+        typeof parsed === "object" &&
+        "json" in parsed &&
+        "docDefaultFont" in parsed;
+
+      const json: JSONContent = isWrapped
+        ? (parsed as { json: JSONContent }).json
+        : (parsed as JSONContent);
+
+      const font: string | null = isWrapped
+        ? (parsed as { docDefaultFont: string | null }).docDefaultFont
+        : null;
+
+      editor.commands.setContent(json);
+      if (font) setImportedFont(font);
+
+      // Apply page setup if present.
+      if (isWrapped) {
+        const ps = (parsed as { pageSetup?: typeof pageSetup }).pageSetup;
+        if (ps) setPageSetup(ps);
+      }
+    } catch {
+      // Corrupt sessionStorage entry — silently discard.
+    } finally {
+      sessionStorage.removeItem(storageKey);
+      importAppliedRef.current = true;
+    }
+  }, [status, editor, contractId]);
+
   // ── Import handler ──────────────────────────────────────────────────────
 
   const handleImport = useCallback(
-    (json: JSONContent) => {
+    (json: JSONContent, docDefaultFont: string | null, importedPageSetup: { widthPx: number; heightPx: number; marginLeftPx: number; marginRightPx: number; marginTopPx: number; marginBottomPx: number } | null) => {
       if (!editor) return;
       // setContent replaces the entire document and triggers Yjs/Hocuspocus
       // to sync the new state to all connected clients (just this user in Phase 1).
       editor.commands.setContent(json);
+      if (docDefaultFont) setImportedFont(docDefaultFont);
+      if (importedPageSetup) setPageSetup(importedPageSetup);
     },
     [editor]
   );
@@ -341,14 +557,7 @@ export function ContractEditor({
   const handleExport = useCallback(async () => {
     if (!editor) return;
     const rawHtml = editor.getHTML();
-
-    // Strip the <div data-type="page"> NodeView wrappers. The inner content
-    // (the actual block nodes) is what html-docx-js needs. Word handles its
-    // own page breaks based on the paper size setting we pass in orientation.
-    const html = rawHtml.replace(
-      /<div[^>]*data-type="page"[^>]*><div[^>]*class="editor-page-content"[^>]*>([\s\S]*?)<\/div><\/div>/g,
-      "$1"
-    );
+    const html = stripPageWrappers(rawHtml);
 
     // html-docx-js-typescript is browser-only — loaded lazily to avoid SSR.
     const htmlDocx = await import("html-docx-js-typescript");
@@ -378,6 +587,442 @@ export function ContractEditor({
     retryCountRef.current = 0;
     initProvider();
   }, [initProvider]);
+
+  // ── Comment handlers ──────────────────────────────────────────────────
+
+  /** Triggered by the floating context bar or toolbar comment button. */
+  const handleStartComment = useCallback(() => {
+    if (!editor) return;
+    const { empty } = editor.state.selection;
+    if (empty) return;
+
+    // Generate a UUID for the anchor mark and apply it to the selection.
+    const anchorMarkId = crypto.randomUUID();
+    editor.chain().focus().setCommentMark({ commentId: anchorMarkId }).run();
+    pendingAnchorRef.current = anchorMarkId;
+
+    // Show the inline composer (positioned near the selection).
+    setShowCompose(true);
+  }, [editor]);
+
+  /** Called when the inline compose card is submitted. */
+  const handleSubmitNewComment = useCallback(
+    async (body: string) => {
+      if (!pendingAnchorRef.current) return;
+      const commentId = await createComment(pendingAnchorRef.current, body);
+      pendingAnchorRef.current = null;
+      setShowCompose(false);
+      if (commentId) {
+        setActiveCommentId(commentId);
+      }
+    },
+    [createComment]
+  );
+
+  /** Called when compose is cancelled — remove the anchor mark. */
+  const handleCancelCompose = useCallback(() => {
+    if (pendingAnchorRef.current && editor) {
+      editor.chain().focus().unsetCommentMark({ commentId: pendingAnchorRef.current }).run();
+      pendingAnchorRef.current = null;
+    }
+    setShowCompose(false);
+  }, [editor]);
+
+  // ── Redline accept/reject handlers ────────────────────────────────────
+  // These manipulate the document AND call the API to update the DB.
+
+  /** Accept a redline: keep the change, remove the mark. */
+  const handleAcceptRedline = useCallback(
+    async (redlineId: string) => {
+      const redline = redlinesList.find((r) => r.id === redlineId);
+      if (!redline || !editor) return;
+
+      if (redline.changeType === "insert") {
+        // Accept insertion: keep the text, remove the insertion mark.
+        editor.commands.unsetInsertionMark({ redlineId: redline.markId });
+      } else if (redline.changeType === "delete") {
+        // Accept deletion: remove the marked text entirely.
+        const { doc } = editor.state;
+        const markType = editor.state.schema.marks["deletionMark"];
+        if (markType) {
+          // Find all text nodes with this deletion mark and delete them.
+          const ranges: { from: number; to: number }[] = [];
+          doc.descendants((node, pos) => {
+            if (!node.isText) return;
+            const mark = node.marks.find(
+              (m) => m.type === markType && m.attrs.redlineId === redline.markId
+            );
+            if (mark) {
+              ranges.push({ from: pos, to: pos + node.nodeSize });
+            }
+          });
+          // Delete in reverse order to maintain positions.
+          const { tr } = editor.state;
+          for (let i = ranges.length - 1; i >= 0; i--) {
+            tr.delete(ranges[i]!.from, ranges[i]!.to);
+          }
+          editor.view.dispatch(tr);
+        }
+      }
+
+      await acceptRedlineApi(redlineId);
+    },
+    [editor, redlinesList, acceptRedlineApi]
+  );
+
+  /** Reject a redline: revert the change, remove the mark. */
+  const handleRejectRedline = useCallback(
+    async (redlineId: string) => {
+      const redline = redlinesList.find((r) => r.id === redlineId);
+      if (!redline || !editor) return;
+
+      if (redline.changeType === "insert") {
+        // Reject insertion: delete the inserted text.
+        const { doc } = editor.state;
+        const markType = editor.state.schema.marks["insertionMark"];
+        if (markType) {
+          const ranges: { from: number; to: number }[] = [];
+          doc.descendants((node, pos) => {
+            if (!node.isText) return;
+            const mark = node.marks.find(
+              (m) => m.type === markType && m.attrs.redlineId === redline.markId
+            );
+            if (mark) {
+              ranges.push({ from: pos, to: pos + node.nodeSize });
+            }
+          });
+          const { tr } = editor.state;
+          for (let i = ranges.length - 1; i >= 0; i--) {
+            tr.delete(ranges[i]!.from, ranges[i]!.to);
+          }
+          editor.view.dispatch(tr);
+        }
+      } else if (redline.changeType === "delete") {
+        // Reject deletion: keep the text, just remove the deletion mark.
+        editor.commands.unsetDeletionMark({ redlineId: redline.markId });
+      }
+
+      await rejectRedlineApi(redlineId);
+    },
+    [editor, redlinesList, rejectRedlineApi]
+  );
+
+  /** Bulk accept — accept all pending redlines. */
+  const handleBulkAccept = useCallback(async () => {
+    const pending = redlinesList.filter((r) => r.status === "pending");
+    for (const r of pending) {
+      await handleAcceptRedline(r.id);
+    }
+  }, [redlinesList, handleAcceptRedline]);
+
+  /** Bulk reject — reject all pending redlines. */
+  const handleBulkReject = useCallback(async () => {
+    const pending = redlinesList.filter((r) => r.status === "pending");
+    for (const r of pending) {
+      await handleRejectRedline(r.id);
+    }
+  }, [redlinesList, handleRejectRedline]);
+
+  // ── Editor mode switching ──────────────────────────────────────────────
+
+  const handleModeChange = useCallback(
+    (mode: EditorMode) => {
+      setEditorMode(mode);
+      if (!editor) return;
+      if (mode === "viewing") {
+        editor.setEditable(false);
+      } else {
+        editor.setEditable(true);
+      }
+    },
+    [editor]
+  );
+
+  // ── Suggesting mode: intercept keystrokes ──────────────────────────────
+  // In suggesting mode, deletions become DeletionMarks and insertions
+  // become InsertionMarks. We use Tiptap's handleKeyDown to intercept.
+
+  useEffect(() => {
+    if (!editor || editorMode !== "suggesting") return;
+
+    const handleKeyDown = (_view: unknown, event: KeyboardEvent) => {
+      // Don't intercept modifier combos (Ctrl+C, Cmd+Z, etc.)
+      if (event.ctrlKey || event.metaKey || event.altKey) return false;
+
+      const { from, to, empty } = editor.state.selection;
+
+      // Handle Backspace/Delete — wrap selected/adjacent text in deletion mark
+      if (event.key === "Backspace" || event.key === "Delete") {
+        if (!empty) {
+          // Selected text — wrap in deletion mark
+          const selectedText = editor.state.doc.textBetween(from, to);
+          const markId = crypto.randomUUID();
+          editor.chain()
+            .focus()
+            .setDeletionMark({ redlineId: markId, authorName: authorDisplayName })
+            .run();
+
+          createRedline({
+            markId,
+            changeType: "delete",
+            originalText: selectedText,
+            proposedText: selectedText,
+          });
+
+          // Deselect but don't actually delete
+          editor.commands.setTextSelection(to);
+          event.preventDefault();
+          return true;
+        }
+
+        // No selection — handle single char deletion.
+        // Strategy: inspect the document to detect an ongoing run.
+        //   Backspace: check if the char to the RIGHT of cursor already has a
+        //              deletionMark → reuse its redlineId (same bubble).
+        //   Delete:    check if the char to the LEFT of cursor already has a
+        //              deletionMark → reuse its redlineId (same bubble).
+        // This avoids any ref/cursor-tracking and relies purely on document state.
+        if (event.key === "Backspace" && from > 0) {
+          const charBefore = editor.state.doc.textBetween(from - 1, from);
+          if (!charBefore) return false; // paragraph boundary
+
+          const { doc, schema } = editor.state;
+          const markType = schema.marks["deletionMark"];
+          if (!markType) return false;
+
+          // The char to the right of the cursor (pos `from`) — if it already
+          // carries a deletionMark, this Backspace is extending the same run.
+          const rightNode = doc.resolve(from).nodeAfter;
+          const existingMark = (rightNode?.isText ?? false)
+            ? (rightNode!.marks.find((m) => m.type === markType) ?? null)
+            : null;
+
+          const markId = existingMark
+            ? (existingMark.attrs.redlineId as string)
+            : crypto.randomUUID();
+
+          // Apply mark + move cursor in one atomic transaction.
+          const { tr } = editor.state;
+          tr.addMark(from - 1, from, markType.create({ redlineId: markId, authorName: authorDisplayName }));
+          tr.setSelection(TextSelection.create(tr.doc, from - 1));
+          editor.view.dispatch(tr);
+
+          if (!existingMark) {
+            createRedline({ markId, changeType: "delete", originalText: charBefore, proposedText: charBefore });
+          }
+
+          event.preventDefault();
+          return true;
+        }
+
+        if (event.key === "Delete") {
+          const docSize = editor.state.doc.content.size;
+          if (from < docSize - 1) {
+            const charAfter = editor.state.doc.textBetween(from, from + 1);
+            if (!charAfter) return false;
+
+            const { doc, schema } = editor.state;
+            const markType = schema.marks["deletionMark"];
+            if (!markType) return false;
+
+            // The char to the left of the cursor (pos `from - 1`) — if it already
+            // carries a deletionMark, this Delete is extending the same run.
+            const leftNode = doc.resolve(from).nodeBefore;
+            const existingMark = (leftNode?.isText ?? false)
+              ? (leftNode!.marks.find((m) => m.type === markType) ?? null)
+              : null;
+
+            const markId = existingMark
+              ? (existingMark.attrs.redlineId as string)
+              : crypto.randomUUID();
+
+            const { tr } = editor.state;
+            tr.addMark(from, from + 1, markType.create({ redlineId: markId, authorName: authorDisplayName }));
+            tr.setSelection(TextSelection.create(tr.doc, from + 1));
+            editor.view.dispatch(tr);
+
+            if (!existingMark) {
+              createRedline({ markId, changeType: "delete", originalText: charAfter, proposedText: charAfter });
+            }
+
+            event.preventDefault();
+            return true;
+          }
+        }
+
+        return false;
+      }
+
+      // Handle Enter separately — let it go through (creates new paragraph)
+      if (event.key === "Enter") return false;
+
+      // Handle printable characters — wrap in insertion mark
+      if (event.key.length === 1) {
+        const markId = crypto.randomUUID();
+
+        // If there's a selection, first wrap it as a deletion
+        if (!empty) {
+          const selectedText = editor.state.doc.textBetween(from, to);
+          const delMarkId = crypto.randomUUID();
+          editor.chain()
+            .focus()
+            .setDeletionMark({ redlineId: delMarkId, authorName: authorDisplayName })
+            .run();
+
+          createRedline({
+            markId: delMarkId,
+            changeType: "delete",
+            originalText: selectedText,
+            proposedText: selectedText,
+          });
+
+          // Move cursor to end of selection
+          editor.commands.setTextSelection(to);
+        }
+
+        // Insert the character with an insertion mark
+        editor.chain()
+          .focus()
+          .setInsertionMark({ redlineId: markId, authorName: authorDisplayName })
+          .insertContent(event.key)
+          .run();
+
+        createRedline({
+          markId,
+          changeType: "insert",
+          proposedText: event.key,
+        });
+
+        event.preventDefault();
+        return true;
+      }
+
+      return false;
+    };
+
+    // Tiptap v3: use the editor's ProseMirror view directly
+    const origHandler = editor.view.props.handleKeyDown;
+    editor.view.setProps({
+      handleKeyDown: (view, event) => {
+        const result = handleKeyDown(view, event);
+        if (result) return true;
+        if (origHandler) return origHandler(view, event);
+        return false;
+      },
+    });
+
+    return () => {
+      // Restore original handler on cleanup. When there was no prior handler,
+      // explicitly remove ours so it doesn't linger (e.g., mode switches back).
+      if (editor && !editor.isDestroyed) {
+        if (origHandler) {
+          editor.view.setProps({ handleKeyDown: origHandler });
+        } else {
+          editor.view.setProps({ handleKeyDown: undefined as never });
+        }
+      }
+    };
+  }, [editor, editorMode, authorDisplayName, createRedline]);
+
+  /** Handle comment deletion — also remove the mark from the document. */
+  const handleDeleteComment = useCallback(
+    async (commentId: string) => {
+      const comment = commentsList.find((c) => c.id === commentId);
+      if (comment && editor) {
+        editor.chain().focus().unsetCommentMark({ commentId: comment.anchorMarkId }).run();
+      }
+      await deleteComment(commentId);
+    },
+    [editor, commentsList, deleteComment]
+  );
+
+  // ── Sync comment mark classes (active + resolved) with DOM ────────────
+  // Runs whenever the active comment or comment list changes. Walks all
+  // comment-mark spans in the editor DOM and toggles CSS classes:
+  //   - `comment-mark--active`   on the span matching activeCommentId
+  //   - `comment-mark--resolved` on spans whose comment is resolved
+  useEffect(() => {
+    if (!editor) return;
+
+    let editorDom: Element;
+    try {
+      editorDom = editor.view.dom;
+    } catch {
+      return;
+    }
+
+    // Build a lookup: anchorMarkId → comment (for quick access).
+    const commentByAnchor = new Map(
+      commentsList.map((c) => [c.anchorMarkId, c])
+    );
+
+    // Find the anchorMarkId for the currently active comment.
+    const activeAnchor = activeCommentId
+      ? commentsList.find((c) => c.id === activeCommentId)?.anchorMarkId ?? null
+      : null;
+
+    const spans = editorDom.querySelectorAll<HTMLElement>("[data-comment-id]");
+    for (const span of spans) {
+      const markId = span.getAttribute("data-comment-id");
+      if (!markId) continue;
+
+      // Active class
+      span.classList.toggle("comment-mark--active", markId === activeAnchor);
+
+      // Resolved class
+      const comment = commentByAnchor.get(markId);
+      span.classList.toggle(
+        "comment-mark--resolved",
+        comment?.resolvedAt !== null && comment?.resolvedAt !== undefined
+      );
+    }
+  }, [editor, activeCommentId, commentsList]);
+
+  // ── Click-to-scroll: when user clicks a comment or redline mark ────────
+  useEffect(() => {
+    if (!editor) return;
+
+    const handleClick = (event: Event) => {
+      const target = event.target as HTMLElement;
+
+      // Check for comment mark click
+      const commentSpan = target.closest("[data-comment-id]");
+      if (commentSpan) {
+        const markCommentId = commentSpan.getAttribute("data-comment-id");
+        if (markCommentId) {
+          const comment = commentsList.find((c) => c.anchorMarkId === markCommentId);
+          if (comment) {
+            setActiveCommentId(comment.id);
+            setActiveRedlineId(null);
+          }
+        }
+        return;
+      }
+
+      // Check for redline mark click
+      const redlineSpan = target.closest("[data-redline-id]");
+      if (redlineSpan) {
+        const markRedlineId = redlineSpan.getAttribute("data-redline-id");
+        if (markRedlineId) {
+          const redline = redlinesList.find((r) => r.markId === markRedlineId);
+          if (redline) {
+            setActiveRedlineId(redline.id);
+            setActiveCommentId(null);
+          }
+        }
+        return;
+      }
+    };
+
+    let editorDom: Element;
+    try {
+      editorDom = editor.view.dom;
+    } catch {
+      return;
+    }
+    editorDom.addEventListener("click", handleClick);
+    return () => editorDom.removeEventListener("click", handleClick);
+  }, [editor, commentsList, redlinesList]);
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -411,13 +1056,13 @@ export function ContractEditor({
 
           {/* Left: Pact icon + two-line title area */}
           <div className="flex min-w-0 items-center gap-1">
-            {/* Pact logo — small icon button that links to dashboard */}
+            {/* Pact logo — links to dashboard */}
             <Link
               href="/dashboard"
               aria-label="Go to dashboard"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-[var(--toolbar-btn-hover)]"
+              className="flex h-10 shrink-0 items-center justify-center rounded-lg px-1 transition-colors hover:bg-[var(--toolbar-btn-hover)]"
             >
-              <span className="font-serif text-xl font-semibold italic text-primary leading-none">P</span>
+              <Image src="/logo-black.png" alt="Pact" width={46} height={18} className="h-[18px] w-auto" priority />
             </Link>
 
             {/* Two-line area: title on top, star + autosave below */}
@@ -487,13 +1132,28 @@ export function ContractEditor({
               Share
             </button>
 
-            {/* User avatar — placeholder circle (Phase 2: wire in auth session) */}
-            <div
-              aria-label="User account"
-              className="ml-2 flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground"
-            >
-              U
-            </div>
+            {/* User avatar dropdown — sign out + email display */}
+            <DropdownMenu>
+              <DropdownMenuTrigger className="ml-2 flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground outline-none ring-offset-background transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                {(userName[0] ?? userEmail[0] ?? "?").toUpperCase()}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <div className="truncate px-2 py-1.5 text-xs text-muted-foreground">
+                  {userEmail}
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="cursor-pointer"
+                  onClick={() =>
+                    signOut({
+                      fetchOptions: { onSuccess: () => router.push("/login") },
+                    })
+                  }
+                >
+                  Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
 
@@ -517,6 +1177,9 @@ export function ContractEditor({
           contractId={contractId}
           onImport={handleImport}
           onExport={handleExport}
+          onAddComment={handleStartComment}
+          editorMode={editorMode}
+          onModeChange={handleModeChange}
         />
 
         {/* ── 4. Find & Replace bar (conditional) ──────────────────────── */}
@@ -534,7 +1197,7 @@ export function ContractEditor({
 
         {/* ── 6. Main content: canvas + optional comments panel ─────────── */}
         <div className="flex flex-1 overflow-hidden">
-          <div className="editor-canvas flex-1 overflow-y-auto">
+          <div className="editor-canvas relative flex-1 overflow-y-auto">
             {/* pb-[160px]: bottom space lives here (not on .editor-canvas) because
               * padding-bottom on an overflow:auto flex child is excluded from the
               * scroll height in Chrome — the user would never see the gap. */}
@@ -545,10 +1208,65 @@ export function ContractEditor({
                 <EditorContent editor={editor} />
               )}
             </div>
+
+            {/* Floating context bar — appears on text selection, right of page */}
+            {!showCompose && (
+              <FloatingContextBar
+                editor={editor}
+                onAddComment={handleStartComment}
+              />
+            )}
+
+            {/* Inline comment composer — floating card near selection */}
+            {showCompose && editor && (
+              <InlineCommentComposer
+                editor={editor}
+                authorName={authorDisplayName}
+                onSubmit={handleSubmitNewComment}
+                onCancel={handleCancelCompose}
+              />
+            )}
+
+            {/* Persistent margin bubbles for comments + redlines */}
+            <InlineAnnotationBubbles
+              editor={editor}
+              comments={commentsList}
+              redlines={redlinesList}
+              activeAnnotationId={activeCommentId ?? activeRedlineId}
+              panelOpen={showComments}
+              onSetActive={(id, type) => {
+                if (type === "comment") {
+                  setActiveCommentId(id);
+                  setActiveRedlineId(null);
+                } else {
+                  setActiveRedlineId(id);
+                  setActiveCommentId(null);
+                }
+              }}
+              onResolveComment={resolveComment}
+              onAcceptRedline={handleAcceptRedline}
+              onRejectRedline={handleRejectRedline}
+            />
           </div>
 
           {showComments && (
-            <CommentsPanel onClose={() => setShowComments(false)} />
+            <AnnotationsPanel
+              onClose={() => setShowComments(false)}
+              comments={commentsList}
+              commentsLoading={commentsLoading}
+              activeCommentId={activeCommentId}
+              onResolveComment={resolveComment}
+              onDeleteComment={handleDeleteComment}
+              onReplyComment={addReply}
+              redlines={redlinesList}
+              redlinesLoading={redlinesLoading}
+              activeRedlineId={activeRedlineId}
+              onAcceptRedline={handleAcceptRedline}
+              onRejectRedline={handleRejectRedline}
+              onReplyRedline={addRedlineReply}
+              onBulkAccept={handleBulkAccept}
+              onBulkReject={handleBulkReject}
+            />
           )}
         </div>
 

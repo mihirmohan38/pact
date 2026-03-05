@@ -10,6 +10,7 @@
  * post-sign-out redirect, and the user avatar initial is derived at render time.
  */
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/auth-client";
@@ -37,12 +38,9 @@ export function AppHeader({ email, orgId }: AppHeaderProps) {
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-white px-6">
-      {/* Pact wordmark */}
-      <Link
-        href="/dashboard"
-        className="font-serif text-xl font-semibold italic text-primary"
-      >
-        Pact
+      {/* Pact logo */}
+      <Link href="/dashboard" className="flex items-center">
+        <Image src="/logo-black.png" alt="Pact" width={56} height={23} className="h-[23px] w-auto" priority />
       </Link>
 
       {/* Right: new contract + user menu */}

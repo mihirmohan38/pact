@@ -127,6 +127,12 @@ export const ResolveRedlineSchema = z.object({
   status: z.enum(["accepted", "rejected"]),
 });
 
+/** PATCH body for extending a deletion run — updates originalText/proposedText. */
+export const UpdateRedlineTextSchema = z.object({
+  originalText: z.string(),
+  proposedText: z.string(),
+});
+
 export const CreateShareLinkSchema = z.object({
   permission: z.enum(LINK_PERMISSIONS),
   expiresAt: z.string().datetime().optional(), // ISO 8601, e.g. "2025-12-31T00:00:00Z"

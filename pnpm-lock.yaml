@@ -114,6 +114,9 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.20.0
         version: 3.20.0
+      '@tiptap/y-tiptap':
+        specifier: ^3.0.2
+        version: 3.0.2(prosemirror-model@1.25.4)(prosemirror-state@1.4.4)(prosemirror-view@1.41.6)(y-protocols@1.0.7(yjs@13.6.29))(yjs@13.6.29)
       better-auth:
         specifier: ^1.2.0
         version: 1.5.0(aa19f9af49daf0d6971d344a3ba9f925)
@@ -129,6 +132,9 @@ importers:
       html-docx-js-typescript:
         specifier: ^0.1.5
         version: 0.1.5
+      jszip:
+        specifier: ^3.10.1
+        version: 3.10.1
       lucide-react:
         specifier: ^0.575.0
         version: 0.575.0(react@19.2.4)

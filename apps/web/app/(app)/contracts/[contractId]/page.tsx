@@ -90,6 +90,8 @@ export default async function ContractPage({ params }: PageProps) {
       collabUrl={collabUrl}
       initialTitle={contract.title}
       orgId={contract.orgId}
+      userName={session.user.name || session.user.email || "Unknown"}
+      userEmail={session.user.email}
     />
   );
 }

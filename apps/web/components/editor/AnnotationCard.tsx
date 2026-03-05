@@ -1,0 +1,433 @@
+"use client";
+
+/**
+ * AnnotationCard — unified card for both comments and redlines.
+ *
+ * Renders in the AnnotationsPanel as a polished, Google Docs-inspired card
+ * with hover-reveal actions, smooth reply expansion, and clear visual
+ * hierarchy between comment types.
+ *
+ * DESIGN.md compliance:
+ *   - Three text color levels only (foreground / muted-foreground / foreground/30)
+ *   - Inter (font-sans) for all UI text
+ *   - No card-within-card — cards float on panel background
+ *   - border-border for dividers
+ */
+
+import { useState, useRef, useEffect } from "react";
+import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare } from "lucide-react";
+import { cn } from "@/lib/utils";
+import type { Comment } from "./hooks/useComments";
+import type { Redline } from "./hooks/useRedlines";
+
+// ─── Shared types ────────────────────────────────────────────────────────────
+
+export type AnnotationType = "comment" | "redline";
+
+export interface AnnotationItem {
+  type: AnnotationType;
+  id: string;
+  /** The mark ID used to locate this annotation in the document. */
+  markId: string;
+  authorDisplayName: string;
+  createdAt: string;
+  /** For comments: the first thread body. For redlines: the proposed/original text description. */
+  body: string;
+  /** Whether the annotation is resolved (comment resolved, redline accepted/rejected). */
+  isResolved: boolean;
+  /** Raw data for type-specific rendering. */
+  comment?: Comment;
+  redline?: Redline;
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+export function commentToAnnotation(c: Comment): AnnotationItem {
+  const firstThread = c.threads[0];
+  return {
+    type: "comment",
+    id: c.id,
+    markId: c.anchorMarkId,
+    authorDisplayName: c.authorDisplayName,
+    createdAt: c.createdAt,
+    body: firstThread?.body ?? "",
+    isResolved: c.resolvedAt !== null,
+    comment: c,
+  };
+}
+
+export function redlineToAnnotation(r: Redline): AnnotationItem {
+  const label = r.changeType === "insert" ? "Insert" : "Delete";
+  const text = r.changeType === "insert" ? r.proposedText : r.originalText ?? r.proposedText;
+  return {
+    type: "redline",
+    id: r.id,
+    markId: r.markId,
+    authorDisplayName: r.authorDisplayName,
+    createdAt: r.createdAt,
+    body: `${label}: "${text}"`,
+    isResolved: r.status !== "pending",
+    redline: r,
+  };
+}
+
+function formatTimestamp(dateStr: string): string {
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** Deterministic avatar color from name — avoids all-same-color avatars. */
+const AVATAR_COLORS = [
+  "bg-primary",                                    // forest green
+  "bg-[oklch(0.55_0.15_250)]",                     // blue
+  "bg-[oklch(0.50_0.16_295)]",                     // violet
+  "bg-[oklch(0.55_0.15_30)]",                      // warm red
+  "bg-[oklch(0.50_0.14_200)]",                     // teal
+] as const;
+
+function avatarColorFromName(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]!;
+}
+
+function AuthorAvatar({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
+  const initials = name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  const colorClass = avatarColorFromName(name);
+
+  return (
+    <div
+      className={cn(
+        "shrink-0 flex items-center justify-center rounded-full font-semibold text-white select-none",
+        size === "md" && "h-8 w-8 text-[11px]",
+        size === "sm" && "h-5 w-5 text-[8px]",
+        colorClass,
+      )}
+    >
+      {initials}
+    </div>
+  );
+}
+
+// ─── Thread reply ─────────────────────────────────────────────────────────────
+
+interface ThreadReply {
+  id: string;
+  authorDisplayName: string;
+  body: string;
+  createdAt: string;
+}
+
+// ─── Props ────────────────────────────────────────────────────────────────────
+
+interface AnnotationCardProps {
+  item: AnnotationItem;
+  isActive: boolean;
+  /** When true, the card plays a dismiss animation (managed by parent panel). */
+  isDismissing?: boolean;
+  // Comment actions
+  onResolveComment?: (commentId: string, resolved: boolean) => Promise<void>;
+  onDeleteComment?: (commentId: string) => Promise<void>;
+  onReplyComment?: (commentId: string, body: string) => Promise<void>;
+  // Redline actions
+  onAcceptRedline?: (redlineId: string) => Promise<void>;
+  onRejectRedline?: (redlineId: string) => Promise<void>;
+  onReplyRedline?: (redlineId: string, body: string) => Promise<void>;
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
+export function AnnotationCard({
+  item,
+  isActive,
+  isDismissing = false,
+  onResolveComment,
+  onDeleteComment,
+  onReplyComment,
+  onAcceptRedline,
+  onRejectRedline,
+  onReplyRedline,
+}: AnnotationCardProps) {
+  const [showReplies, setShowReplies] = useState(false);
+  const [replyText, setReplyText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isActive && cardRef.current) {
+      cardRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [isActive]);
+
+  // Get thread replies based on type.
+  const replies: ThreadReply[] =
+    item.type === "comment"
+      ? (item.comment?.threads.slice(1) ?? [])
+      : (item.redline?.threads ?? []);
+
+  const handleReply = async () => {
+    if (!replyText.trim() || submitting) return;
+    setSubmitting(true);
+    if (item.type === "comment" && onReplyComment) {
+      await onReplyComment(item.id, replyText.trim());
+    } else if (item.type === "redline" && onReplyRedline) {
+      await onReplyRedline(item.id, replyText.trim());
+    }
+    setReplyText("");
+    setSubmitting(false);
+  };
+
+  // Resolved state — collapsed single line (only for comments).
+  if (item.isResolved && item.type === "comment" && !isActive) {
+    return (
+      <div
+        ref={cardRef}
+        className="group flex items-center gap-2.5 px-5 py-2.5 transition-all duration-200 hover:bg-[var(--toolbar-btn-hover)]"
+        data-annotation-id={item.id}
+        data-annotation-type={item.type}
+      >
+        <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10">
+          <Check size={10} className="text-primary" strokeWidth={3} />
+        </div>
+        <span className="text-xs text-muted-foreground truncate leading-relaxed">
+          <span className="font-medium text-foreground/50">{item.authorDisplayName}</span>
+          {" "}
+          {item.body}
+        </span>
+        {onResolveComment && (
+          <button
+            onClick={() => onResolveComment(item.id, false)}
+            className="ml-auto text-[11px] font-medium text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground shrink-0 transition-all duration-150"
+          >
+            Re-open
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const isRedline = item.type === "redline";
+  const redline = item.redline;
+
+  return (
+    <div
+      ref={cardRef}
+      data-annotation-id={item.id}
+      data-annotation-type={item.type}
+      className={cn(
+        "group relative px-5 py-4 transition-all duration-200",
+        // Active card gets a white lift + left accent
+        isActive
+          ? "bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)] annotation-card-active"
+          : "hover:bg-[var(--toolbar-btn-hover)]",
+        isDismissing && "annotation-card-dismiss",
+      )}
+    >
+      {/* Left accent bar for active card */}
+      <div
+        className={cn(
+          "absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full transition-all duration-200",
+          isActive
+            ? isRedline
+              ? redline?.changeType === "insert"
+                ? "bg-[oklch(0.55_0.18_145)]"
+                : "bg-[oklch(0.55_0.18_25)]"
+              : "bg-primary"
+            : "bg-transparent",
+        )}
+      />
+
+      {/* Header row: avatar + name + time */}
+      <div className="flex items-start gap-2.5">
+        <AuthorAvatar name={item.authorDisplayName} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[13px] font-semibold text-foreground truncate">
+              {item.authorDisplayName}
+            </span>
+            <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
+              {formatTimestamp(item.createdAt)}
+            </span>
+          </div>
+
+          {/* Body */}
+          {isRedline && redline ? (
+            <div className="mt-1.5">
+              <div
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+                  redline.changeType === "insert"
+                    ? "bg-[oklch(0.95_0.06_145)] text-[oklch(0.35_0.12_145)]"
+                    : "bg-[oklch(0.95_0.06_25)] text-[oklch(0.40_0.14_25)]",
+                )}
+              >
+                {redline.changeType === "insert" ? "Insert" : "Delete"}
+              </div>
+              <p className="mt-1 text-[13px] text-muted-foreground leading-relaxed">
+                &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
+              </p>
+            </div>
+          ) : (
+            <p className="mt-1 text-[13px] text-muted-foreground leading-[1.6]">
+              {item.body}
+            </p>
+          )}
+        </div>
+
+        {/* Action buttons — revealed on hover for comments, always visible for pending redlines */}
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-0.5 transition-opacity duration-150",
+            // Pending redline actions always visible; comment actions hover-reveal
+            isRedline && redline?.status === "pending"
+              ? "opacity-100"
+              : "opacity-0 group-hover:opacity-100",
+          )}
+        >
+          {isRedline && redline?.status === "pending" ? (
+            <>
+              {onAcceptRedline && (
+                <button
+                  onClick={() => onAcceptRedline(item.id)}
+                  aria-label="Accept suggestion"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_145)] hover:text-[oklch(0.35_0.12_145)] transition-colors duration-150"
+                >
+                  <Check size={14} strokeWidth={2.5} />
+                </button>
+              )}
+              {onRejectRedline && (
+                <button
+                  onClick={() => onRejectRedline(item.id)}
+                  aria-label="Reject suggestion"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-[oklch(0.40_0.14_25)] transition-colors duration-150"
+                >
+                  <X size={14} strokeWidth={2.5} />
+                </button>
+              )}
+            </>
+          ) : !isRedline ? (
+            <>
+              {onResolveComment && (
+                <button
+                  onClick={() => onResolveComment(item.id, true)}
+                  aria-label="Resolve comment"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--toolbar-btn-active)] hover:text-primary transition-colors duration-150"
+                >
+                  <Check size={14} strokeWidth={2.5} />
+                </button>
+              )}
+              {onDeleteComment && (
+                <button
+                  onClick={() => onDeleteComment(item.id)}
+                  aria-label="Delete comment"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-destructive transition-colors duration-150"
+                >
+                  <Trash2 size={13} strokeWidth={2.5} />
+                </button>
+              )}
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Replies toggle */}
+      {replies.length > 0 && (
+        <button
+          onClick={() => setShowReplies((v) => !v)}
+          className="mt-2.5 ml-[42px] flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors duration-150"
+        >
+          {showReplies ? <ChevronUp size={12} strokeWidth={2.5} /> : <ChevronDown size={12} strokeWidth={2.5} />}
+          {replies.length} {replies.length === 1 ? "reply" : "replies"}
+        </button>
+      )}
+
+      {/* Reply thread — smooth expand */}
+      <div
+        className={cn(
+          "overflow-hidden transition-all duration-200",
+          showReplies ? "max-h-[1000px] opacity-100" : "max-h-0 opacity-0",
+        )}
+      >
+        {replies.map((reply) => (
+          <div key={reply.id} className="ml-[42px] mt-3 flex items-start gap-2">
+            <AuthorAvatar name={reply.authorDisplayName} size="sm" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-xs font-semibold text-foreground truncate">
+                  {reply.authorDisplayName}
+                </span>
+                <span className="text-[10px] text-foreground/30 tabular-nums">
+                  {formatTimestamp(reply.createdAt)}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+                {reply.body}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Reply composer — expands on focus */}
+      <div className="mt-3 ml-[42px]">
+        <div
+          className={cn(
+            "flex items-center gap-2 rounded-lg border transition-all duration-200",
+            isComposerFocused
+              ? "border-ring/50 bg-white shadow-[0_0_0_2px_oklch(0.50_0.12_145_/_0.08)]"
+              : "border-border bg-background",
+          )}
+        >
+          <input
+            value={replyText}
+            onChange={(e) => setReplyText(e.target.value)}
+            onFocus={() => setIsComposerFocused(true)}
+            onBlur={() => {
+              if (!replyText.trim()) setIsComposerFocused(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                handleReply();
+              }
+            }}
+            placeholder="Reply..."
+            className="flex-1 bg-transparent px-2.5 py-1.5 text-xs text-foreground placeholder:text-foreground/30 focus:outline-none"
+          />
+          <button
+            onClick={handleReply}
+            disabled={submitting || !replyText.trim()}
+            className={cn(
+              "mr-1.5 flex h-6 items-center rounded-md px-2.5 text-[11px] font-semibold transition-all duration-150",
+              replyText.trim()
+                ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                : "text-foreground/30 cursor-default",
+            )}
+          >
+            Reply
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

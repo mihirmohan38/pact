@@ -146,6 +146,30 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: "Unknown error" }));
         setError(`Import failed: ${body.error ?? "Unknown error"}. Continuing with blank editor.`);
+      } else {
+        // Store the Tiptap JSON in sessionStorage so the editor can apply it
+        // on first connect. The editor (ContractEditor) reads this key on the
+        // first "connected" event and calls setContent() if the doc is empty.
+        // The key is cleared by the editor after applying — no manual cleanup needed.
+        try {
+          const body = await res.json();
+          if (body.json) {
+            // Store both the Tiptap JSON and the detected font family so the
+            // editor can apply both when it opens. The font is null for docs
+            // that don't specify one (falls back to editor default Lora).
+            sessionStorage.setItem(
+              `pact-import-${contractId}`,
+              JSON.stringify({
+                json: body.json,
+                docDefaultFont: body.docDefaultFont ?? null,
+                pageSetup: body.pageSetup ?? null,
+              })
+            );
+          }
+        } catch {
+          // sessionStorage write failure (private mode / storage full) — the
+          // editor will open blank and the user can re-import from the toolbar.
+        }
       }
 
       // Navigate regardless of import success — the editor handles the content.
@@ -242,6 +266,7 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
               variant="outline"
               onClick={handleImportClick}
               disabled={!canSubmit}
+              className="border-border/80 bg-white hover:bg-muted active:scale-[0.98]"
             >
               {state.step === "importing" ? "Uploading…" : "Upload"}
             </Button>

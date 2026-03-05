@@ -1,13 +1,54 @@
+"use client";
+
 /**
  * ContractList — renders the list of contracts on the dashboard.
  *
- * Pure display component — all data passed as props from the dashboard
- * server component (avoids an HTTP round-trip on the same server).
+ * Each row has a three-dots (⋮) action menu with:
+ *   - Rename (opens a dialog with title input)
+ *   - Download .docx (fetches server-side export endpoint)
+ *   - Delete (AlertDialog confirmation → soft-delete)
+ *
+ * After rename/delete: calls router.refresh() to re-fetch server data.
  */
 
+import { useState } from "react";
 import Link from "next/link";
-import { FileText } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  FileText,
+  MoreVertical,
+  Pencil,
+  Download,
+  Trash2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import type { ContractStatus } from "@pact/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -91,6 +132,228 @@ function EmptyState() {
   );
 }
 
+// ─── Contract row action menu ─────────────────────────────────────────────────
+
+function ContractActions({ contract }: { contract: ContractRow }) {
+  const router = useRouter();
+
+  // ── Rename state ───────────────────────────────────────────────────────────
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState(contract.title);
+  const [renameLoading, setRenameLoading] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  // ── Delete state ───────────────────────────────────────────────────────────
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  // ── Download state ─────────────────────────────────────────────────────────
+  const [downloading, setDownloading] = useState(false);
+
+  // ── Rename handler ─────────────────────────────────────────────────────────
+  async function handleRename() {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError("Title cannot be empty.");
+      return;
+    }
+    if (trimmed === contract.title) {
+      setRenameOpen(false);
+      return;
+    }
+
+    setRenameLoading(true);
+    setRenameError(null);
+
+    try {
+      const res = await fetch(`/api/contracts/${contract.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Failed to rename contract.");
+      }
+      setRenameOpen(false);
+      router.refresh();
+    } catch (err) {
+      setRenameError(
+        err instanceof Error ? err.message : "Failed to rename contract."
+      );
+    } finally {
+      setRenameLoading(false);
+    }
+  }
+
+  // ── Download handler ───────────────────────────────────────────────────────
+  async function handleDownload() {
+    setDownloading(true);
+    try {
+      const res = await fetch(`/api/contracts/${contract.id}/export`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Failed to download contract.");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+
+      // Use the filename from Content-Disposition if available, else fallback.
+      const disposition = res.headers.get("Content-Disposition");
+      const filenameMatch = disposition?.match(/filename="([^"]+)"/);
+      anchor.download = filenameMatch?.[1] ?? `${contract.title}.docx`;
+
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(
+        err instanceof Error ? err.message : "Failed to download contract."
+      );
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  // ── Delete handler ─────────────────────────────────────────────────────────
+  async function handleDelete() {
+    setDeleteLoading(true);
+    try {
+      const res = await fetch(`/api/contracts/${contract.id}`, {
+        method: "DELETE",
+      });
+      if (!res.ok && res.status !== 204) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error ?? "Failed to delete contract.");
+      }
+      setDeleteOpen(false);
+      router.refresh();
+    } catch (err) {
+      alert(
+        err instanceof Error ? err.message : "Failed to delete contract."
+      );
+    } finally {
+      setDeleteLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground"
+            aria-label={`Actions for ${contract.title}`}
+          >
+            <MoreVertical className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem
+            onSelect={() => {
+              setRenameValue(contract.title);
+              setRenameError(null);
+              setRenameOpen(true);
+            }}
+          >
+            <Pencil className="size-4" />
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={handleDownload}
+            disabled={downloading}
+          >
+            <Download className="size-4" />
+            {downloading ? "Downloading…" : "Download"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => setDeleteOpen(true)}
+            className="text-destructive focus:text-destructive"
+          >
+            <Trash2 className="size-4" />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* ── Rename dialog ─────────────────────────────────────────────────── */}
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rename contract</DialogTitle>
+            <DialogDescription>
+              Enter a new title for this contract.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleRename();
+            }}
+          >
+            <div className="grid gap-2 py-4">
+              <Label htmlFor="rename-title">Title</Label>
+              <Input
+                id="rename-title"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                autoFocus
+                disabled={renameLoading}
+              />
+              {renameError && (
+                <p className="text-sm text-destructive">{renameError}</p>
+              )}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRenameOpen(false)}
+                disabled={renameLoading}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={renameLoading}>
+                {renameLoading ? "Saving…" : "Save"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Delete confirmation ───────────────────────────────────────────── */}
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete contract?</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{contract.title}&rdquo; will be permanently removed.
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteLoading}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={deleteLoading}
+            >
+              {deleteLoading ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
 // ─── ContractList ─────────────────────────────────────────────────────────────
 
 export function ContractList({ contracts }: { contracts: ContractRow[] }) {
@@ -109,13 +372,15 @@ export function ContractList({ contracts }: { contracts: ContractRow[] }) {
             <th className="px-5 py-3.5 text-right font-medium text-muted-foreground">
               Updated
             </th>
+            {/* Actions column — no header */}
+            <th className="w-10" />
           </tr>
         </thead>
         <tbody>
           {contracts.map((contract) => (
             <tr
               key={contract.id}
-              className="border-b border-border/50 transition-colors last:border-0 hover:bg-muted/40"
+              className="group/row border-b border-border/50 transition-colors last:border-0 hover:bg-muted/40"
             >
               <td className="px-5 py-3.5 font-medium text-foreground">
                 <Link
@@ -135,6 +400,9 @@ export function ContractList({ contracts }: { contracts: ContractRow[] }) {
                 <time dateTime={contract.updatedAt.toISOString()}>
                   {relativeTime(contract.updatedAt)}
                 </time>
+              </td>
+              <td className="px-2 py-3.5">
+                <ContractActions contract={contract} />
               </td>
             </tr>
           ))}

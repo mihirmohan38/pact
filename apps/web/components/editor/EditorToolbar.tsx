@@ -40,13 +40,16 @@ import {
   List,
   ListOrdered,
   Quote,
-  Upload,
-  Download,
+  MessageSquare,
   Pencil,
   Highlighter,
   ChevronDown,
   Minus,
   Plus,
+  Eye,
+  ChevronsUpDown,
+  Indent,
+  Outdent,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
@@ -65,13 +68,48 @@ import {
 import { LinkPopover } from "./LinkPopover";
 import { TEXT_COLORS, HIGHLIGHT_COLORS } from "./EditorMenuBar";
 
+// ── Line spacing options (matches Google Docs) ──────────────────────────────
+
+const LINE_SPACING_OPTIONS = [
+  { label: "Single (1.0)", value: "1" },
+  { label: "1.15", value: "1.15" },
+  { label: "1.3", value: "1.3" },
+  { label: "1.5", value: "1.5" },
+  { label: "Double (2.0)", value: "2" },
+] as const;
+
+// ── Font family options (curated for legal documents) ───────────────────────
+
+const FONT_FAMILY_OPTIONS = [
+  { label: "Lora", value: "Lora" },
+  { label: "Times New Roman", value: "Times New Roman" },
+  { label: "Georgia", value: "Georgia" },
+  { label: "Garamond", value: "Garamond" },
+  { label: "Arial", value: "Arial" },
+  { label: "Calibri", value: "Calibri" },
+  { label: "Helvetica", value: "Helvetica" },
+] as const;
+
+// ── Font size presets (in pt, matching Word/GDocs common sizes) ─────────────
+
+const FONT_SIZE_PRESETS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36] as const;
+
 // ── Props ────────────────────────────────────────────────────────────────────
+
+import type { EditorMode } from "./ContractEditor";
 
 interface EditorToolbarProps {
   editor: Editor | null;
   contractId: string;
-  onImport: (json: JSONContent) => void;
+  /** Called with the imported Tiptap JSON, detected font, and page setup. */
+  onImport: (json: JSONContent, docDefaultFont: string | null, pageSetup: { widthPx: number; heightPx: number; marginLeftPx: number; marginRightPx: number; marginTopPx: number; marginBottomPx: number } | null) => void;
   onExport: () => void;
+  /** Trigger comment creation on the current text selection. */
+  onAddComment?: () => void;
+  /** Current editor mode (editing / suggesting / viewing). */
+  editorMode?: EditorMode;
+  /** Called when the user selects a different editor mode. */
+  onModeChange?: (mode: EditorMode) => void;
 }
 
 // ── ToolbarButton ─────────────────────────────────────────────────────────────
@@ -193,6 +231,9 @@ export function EditorToolbar({
   contractId,
   onImport,
   onExport,
+  onAddComment,
+  editorMode = "editing",
+  onModeChange,
 }: EditorToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showLinkPopover, setShowLinkPopover] = useState(false);
@@ -221,8 +262,8 @@ export function EditorToolbar({
         return;
       }
 
-      const { json } = await res.json();
-      onImport(json);
+      const body = await res.json();
+      onImport(body.json, body.docDefaultFont ?? null, body.pageSetup ?? null);
     },
     [contractId, onImport]
   );
@@ -319,13 +360,66 @@ export function EditorToolbar({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Group 2b: Font size controls — decorative (GDocs style) */}
-      {/* BACKLOG: requires @tiptap/extension-font-size — wire up when added */}
+      {/* Group 2b: Font family picker */}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <button
+                aria-label="Font family"
+                className={cn(
+                  "inline-flex items-center justify-between gap-1 rounded px-2",
+                  "h-[30px] min-w-[100px] max-w-[130px] text-[13px] font-normal truncate",
+                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "transition-colors duration-100",
+                )}
+              >
+                <span className="truncate">
+                  {(editor.getAttributes("textStyle").fontFamily as string | undefined) ?? "Lora"}
+                </span>
+                <ChevronDown size={10} className="shrink-0" />
+              </button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom"><p>Font</p></TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="w-44 p-1.5">
+          {FONT_FAMILY_OPTIONS.map(({ label, value }) => (
+            <DropdownMenuItem
+              key={value}
+              onClick={() => editor.chain().focus().setFontFamily(value).run()}
+              style={{ fontFamily: value }}
+              className={
+                editor.getAttributes("textStyle").fontFamily === value
+                  ? "bg-accent"
+                  : ""
+              }
+            >
+              {label}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => editor.chain().focus().unsetFontFamily().run()}
+          >
+            Reset to default
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* Group 2c: Font size controls */}
       <div className="flex items-center">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               aria-label="Decrease font size"
+              onClick={() => {
+                const current = parseFloat(
+                  (editor.getAttributes("textStyle").fontSize as string | undefined)?.replace("pt", "") ?? "12"
+                );
+                const smaller = FONT_SIZE_PRESETS.slice().reverse().find((s) => s < current) ?? FONT_SIZE_PRESETS[0];
+                editor.chain().focus().setFontSize(`${smaller}pt`).run();
+              }}
               className="inline-flex h-[30px] w-6 items-center justify-center rounded text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors"
             >
               <Minus size={12} />
@@ -333,13 +427,42 @@ export function EditorToolbar({
           </TooltipTrigger>
           <TooltipContent side="bottom"><p>Decrease font size</p></TooltipContent>
         </Tooltip>
-        <span className="w-7 text-center text-[13px] text-foreground/70 select-none tabular-nums">
-          12
-        </span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label="Font size"
+              className="w-8 text-center text-[13px] text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] rounded h-[30px] select-none tabular-nums transition-colors"
+            >
+              {(editor.getAttributes("textStyle").fontSize as string | undefined)?.replace("pt", "") ?? "12"}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-20 p-1.5 max-h-64 overflow-y-auto">
+            {FONT_SIZE_PRESETS.map((size) => (
+              <DropdownMenuItem
+                key={size}
+                onClick={() => editor.chain().focus().setFontSize(`${size}pt`).run()}
+                className={
+                  editor.getAttributes("textStyle").fontSize === `${size}pt`
+                    ? "bg-accent"
+                    : ""
+                }
+              >
+                {size}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               aria-label="Increase font size"
+              onClick={() => {
+                const current = parseFloat(
+                  (editor.getAttributes("textStyle").fontSize as string | undefined)?.replace("pt", "") ?? "12"
+                );
+                const larger = FONT_SIZE_PRESETS.find((s) => s > current) ?? FONT_SIZE_PRESETS[FONT_SIZE_PRESETS.length - 1];
+                editor.chain().focus().setFontSize(`${larger}pt`).run();
+              }}
               className="inline-flex h-[30px] w-6 items-center justify-center rounded text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors"
             >
               <Plus size={12} />
@@ -529,6 +652,76 @@ export function EditorToolbar({
         <AlignRight size={18} />
       </ToolbarButton>
 
+      {/* Group 6b: Line spacing dropdown */}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <button
+                aria-label="Line spacing"
+                className={cn(
+                  "inline-flex items-center justify-center rounded shrink-0",
+                  "h-[30px] w-[30px]",
+                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "transition-colors duration-100",
+                )}
+              >
+                <ChevronsUpDown size={16} />
+              </button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            <p>Line spacing</p>
+          </TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="start" className="w-32 p-1.5">
+          {LINE_SPACING_OPTIONS.map(({ label, value }) => (
+            <DropdownMenuItem
+              key={value}
+              onClick={() => editor.chain().focus().setLineSpacing(value).run()}
+              className={
+                editor.getAttributes("paragraph").lineHeight === value
+                  ? "bg-accent"
+                  : ""
+              }
+            >
+              {label}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onClick={() => editor.chain().focus().setLineSpacing(null).run()}
+          >
+            Reset to default
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* Group 6c: Indent / Outdent */}
+      <ToolbarButton
+        label="Decrease indent (⇧Tab)"
+        onClick={() => {
+          const current = parseInt(editor.getAttributes("paragraph").indentLeft ?? "0", 10);
+          const newIndent = Math.max(0, current - 36);
+          editor.chain().focus().updateAttributes("paragraph", {
+            indentLeft: newIndent > 0 ? newIndent : null,
+          }).run();
+        }}
+      >
+        <Outdent size={18} />
+      </ToolbarButton>
+      <ToolbarButton
+        label="Increase indent (Tab)"
+        onClick={() => {
+          const current = parseInt(editor.getAttributes("paragraph").indentLeft ?? "0", 10);
+          editor.chain().focus().updateAttributes("paragraph", {
+            indentLeft: current + 36,
+          }).run();
+        }}
+      >
+        <Indent size={18} />
+      </ToolbarButton>
+
       <Separator orientation="vertical" className="h-4 mx-2" />
 
       {/* Group 7: Lists + Blockquote */}
@@ -554,74 +747,68 @@ export function EditorToolbar({
         <Quote size={18} />
       </ToolbarButton>
 
-      {/* Spacer — pushes import/export + editing mode to the right */}
-      <div className="flex-1" />
-
-      {/* Group 8: Import / Export — compact icon+text buttons */}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className={cn(
-              "inline-flex items-center gap-1 rounded px-2",
-              "h-[30px] text-[12px]",
-              "text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
-              "transition-colors duration-100",
-            )}
-          >
-            <Upload size={14} />
-            Import
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          <p>Import .docx — replaces editor content</p>
-        </TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            onClick={onExport}
-            className={cn(
-              "inline-flex items-center gap-1 rounded px-2",
-              "h-[30px] text-[12px]",
-              "text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
-              "transition-colors duration-100",
-            )}
-          >
-            <Download size={14} />
-            Export
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          <p>Export as .docx Word document</p>
-        </TooltipContent>
-      </Tooltip>
-
       <Separator orientation="vertical" className="h-4 mx-2" />
 
-      {/* Editing mode — static chip (GDocs style, far right of toolbar) */}
-      {/* BACKLOG: wire up Suggesting / Viewing modes when track-changes is built */}
-      <Tooltip>
-        <TooltipTrigger asChild>
+      {/* Group 8: Comment */}
+      {onAddComment && (
+        <ToolbarButton
+          label="Add comment (⌘⌥M)"
+          onClick={onAddComment}
+        >
+          <MessageSquare size={18} />
+        </ToolbarButton>
+      )}
+
+      {/* Spacer — pushes editing mode to the right */}
+      <div className="flex-1" />
+
+      {/* Editor mode dropdown — Editing / Suggesting / Viewing */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
           <button
-            aria-label="Editing mode"
+            aria-label="Editor mode"
             className={cn(
               "inline-flex items-center gap-1.5 rounded px-2.5",
               "h-[30px] text-[13px] font-medium",
               "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
               "transition-colors duration-100 border border-border/60",
+              editorMode === "suggesting" && "text-[#166534] border-[#166534]/30 bg-[#dcfce7]/50",
+              editorMode === "viewing" && "text-muted-foreground",
             )}
           >
-            <Pencil size={13} />
-            Editing
+            {editorMode === "editing" && <Pencil size={13} />}
+            {editorMode === "suggesting" && <Pencil size={13} />}
+            {editorMode === "viewing" && <Eye size={13} />}
+            {editorMode === "editing" && "Editing"}
+            {editorMode === "suggesting" && "Suggesting"}
+            {editorMode === "viewing" && "Viewing"}
             <ChevronDown size={10} />
           </button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          <p>Editing mode (Suggesting / Viewing — coming soon)</p>
-        </TooltipContent>
-      </Tooltip>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem
+            onClick={() => onModeChange?.("editing")}
+            className={cn("cursor-pointer", editorMode === "editing" && "bg-accent")}
+          >
+            <Pencil size={13} className="mr-2" />
+            Editing
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => onModeChange?.("suggesting")}
+            className={cn("cursor-pointer", editorMode === "suggesting" && "bg-accent")}
+          >
+            <Pencil size={13} className="mr-2 text-[#166534]" />
+            Suggesting
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => onModeChange?.("viewing")}
+            className={cn("cursor-pointer", editorMode === "viewing" && "bg-accent")}
+          >
+            <Eye size={13} className="mr-2" />
+            Viewing
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {/* Hidden file input — triggered programmatically by the Import button */}
       <input

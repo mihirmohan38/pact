@@ -156,21 +156,25 @@ The minimum to go live and start dogfooding:
 | Phase | Features | Status |
 |---|---|---|
 | **0** | Foundation: monorepo, auth, org model, deploy pipeline, feature flags | ✅ Done |
-| **1** | Core editor + .docx import/export, single-user editing | Not started |
-| **2** | Internal comments: anchor model, visibility, threading — **dogfood begins** | Not started |
+| **1** | Core editor + .docx import/export, single-user editing | ✅ Done |
+| **1.5** | DocxImporter (two-pass OOXML), rich formatting extensions, pagination fix | ✅ Done |
+| **1.5** | Editor redesign: Google Docs-style chrome, toolbar, menus, inline title | ✅ Done |
+| **2** | Internal comments: anchor model, visibility, threading — **dogfood begins** | 🚧 In progress |
+| **4** | Redlines + unified annotations: track changes (custom marks), accept/reject, three editor modes, unified annotation cards (comments + redlines), bulk actions, redline threads. Worker deferred to Phase 7. | 🚧 In progress |
 | **3** | Real-time collaboration: Hocuspocus, cursors, presence, WebSocket auth | Not started |
-| **4** | Redlines: tracked changes, accept/reject, party attribution | Not started |
 | **5** | Controlled sharing: external links, permission scopes, Resend email notifications | Not started |
 | **6** | Snapshots + compare, PDF export (Puppeteer), full-text contract search | Not started |
 | **7** | AI pipeline: clause classification, NegotiationRecord extraction, pgvector embeddings | Not started |
 | **8** | AI Memory UI: left panel with clause summary, risk flags, historical outcomes, suggestions | Not started |
 
 **Post Phase 8 (future):**
+- Worker service (pg-boss) + NegotiationRecord extraction pipeline (deferred from Phase 4 to Phase 7 — resolution data stored in `redlines` table until then)
 - Full obligations engine
 - Automated playbook enforcement
 - Cross-contract analytics dashboards
 - Fine-tuned negotiation models
 - On-prem deployment option
+- **Imported comment author matching:** When a .docx is imported with comments, look through contract collaborators / org members to match the Word author name to a Pact user. If matched, link the comment to that user and indicate "likely match" in the UI.
 
 ---
 

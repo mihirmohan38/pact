@@ -29,6 +29,34 @@
       "when": 1772515453494,
       "tag": "0003_confused_molly_hayes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1772683189768,
+      "tag": "0004_add_comment_display_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1772684171625,
+      "tag": "0005_enable_comments_all_orgs",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1772688767654,
+      "tag": "0006_nasty_sharon_ventura",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1772688900000,
+      "tag": "0007_enable_redlines_all_orgs",
+      "breakpoints": true
     }
   ]
 }

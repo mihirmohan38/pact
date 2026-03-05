@@ -1,10 +1,12 @@
 import {
+  boolean,
   index,
   pgTable,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 import { contracts } from "./contracts";
 import type { CommentVisibility } from "@pact/types";
 
@@ -57,6 +59,12 @@ export const comments = pgTable(
     // Only set when visibility = 'group'. Determines which group can see this comment.
     groupId: uuid("group_id").references(() => commentGroups.id),
     authorId: text("author_id").notNull(),
+    // Display name for the comment author. For Pact users this is populated
+    // from their profile; for imported .docx comments it's the Word author name.
+    authorDisplayName: text("author_display_name").notNull(),
+    // True when this comment was imported from a .docx file (not created in Pact).
+    // Imported comments may not have a matching Pact user account.
+    isImported: boolean("is_imported").notNull().default(false),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     resolvedBy: text("resolved_by"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -80,9 +88,25 @@ export const commentThreads = pgTable("comment_threads", {
     .notNull()
     .references(() => comments.id, { onDelete: "cascade" }),
   authorId: text("author_id").notNull(),
+  // Display name for the reply author. Same semantics as comments.authorDisplayName.
+  authorDisplayName: text("author_display_name").notNull(),
   body: text("body").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
   editedAt: timestamp("edited_at", { withTimezone: true }),
 });
+
+// ─── Relations ────────────────────────────────────────────────────────────────
+// Drizzle relations enable the `with: { threads }` query API on comments.
+
+export const commentsRelations = relations(comments, ({ many }) => ({
+  threads: many(commentThreads),
+}));
+
+export const commentThreadsRelations = relations(commentThreads, ({ one }) => ({
+  comment: one(comments, {
+    fields: [commentThreads.commentId],
+    references: [comments.id],
+  }),
+}));

@@ -10,6 +10,7 @@
  * - No social icons, no newsletter, no extra decoration
  */
 
+import Image from "next/image";
 import Link from "next/link";
 
 export function LandingFooter() {
@@ -20,11 +21,8 @@ export function LandingFooter() {
 
           {/* Wordmark + tagline */}
           <div>
-            <Link
-              href="/"
-              className="font-serif text-xl font-semibold italic text-primary"
-            >
-              Pact
+            <Link href="/" className="inline-flex items-center">
+              <Image src="/logo-black.png" alt="Pact" width={56} height={23} className="h-[23px] w-auto" />
             </Link>
             <p className="mt-2 font-sans text-sm text-muted-foreground">
               Contract negotiation with institutional memory.

@@ -21,6 +21,7 @@
  */
 
 import type { ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 
 export default function AuthLayout({ children }: { children: ReactNode }) {
@@ -59,13 +60,10 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        {/* Top — wordmark */}
+        {/* Top — logo */}
         <div className="relative px-14 pt-14">
-          <Link
-            href="/"
-            className="font-serif text-2xl font-semibold italic text-primary-foreground"
-          >
-            Pact
+          <Link href="/" className="inline-flex items-center">
+            <Image src="/logo-white.png" alt="Pact" width={67} height={26} className="h-[26px] w-auto" priority />
           </Link>
         </div>
 
@@ -95,11 +93,8 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         <div className="animate-fade-in-up w-full max-w-[360px]">
 
           {/* Mobile-only logo */}
-          <Link
-            href="/"
-            className="mb-10 block font-serif text-xl font-semibold italic text-primary lg:hidden"
-          >
-            Pact
+          <Link href="/" className="mb-10 inline-flex items-center lg:hidden">
+            <Image src="/logo-black.png" alt="Pact" width={56} height={23} className="h-[23px] w-auto" priority />
           </Link>
 
           {children}
