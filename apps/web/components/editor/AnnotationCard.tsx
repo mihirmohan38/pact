@@ -15,7 +15,7 @@
  */
 
 import { useState, useRef, useEffect } from "react";
-import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare } from "lucide-react";
+import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Comment } from "./hooks/useComments";
 import type { Redline } from "./hooks/useRedlines";
@@ -151,6 +151,7 @@ interface AnnotationCardProps {
   // Redline actions
   onAcceptRedline?: (redlineId: string) => Promise<void>;
   onRejectRedline?: (redlineId: string) => Promise<void>;
+  onWithdrawRedline?: (redlineId: string) => Promise<void>;
   onReplyRedline?: (redlineId: string, body: string) => Promise<void>;
 }
 
@@ -165,6 +166,7 @@ export function AnnotationCard({
   onReplyComment,
   onAcceptRedline,
   onRejectRedline,
+  onWithdrawRedline,
   onReplyRedline,
 }: AnnotationCardProps) {
   const [showReplies, setShowReplies] = useState(false);
@@ -228,6 +230,12 @@ export function AnnotationCard({
 
   const isRedline = item.type === "redline";
   const redline = item.redline;
+  const availableActions = redline?.availableActions ?? [];
+  const canAccept = availableActions.includes("accept");
+  const canReject = availableActions.includes("reject");
+  const canWithdraw = availableActions.includes("withdraw");
+  // Show redline action buttons if this user has any available action.
+  const hasRedlineActions = canAccept || canReject || canWithdraw;
 
   return (
     <div
@@ -286,6 +294,12 @@ export function AnnotationCard({
               <p className="mt-1 text-[13px] text-muted-foreground leading-relaxed">
                 &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
               </p>
+              {/* Status label — shown when the redline is pending review */}
+              {redline.statusLabel && (
+                <p className="mt-1.5 text-[11px] font-medium text-foreground/40 italic">
+                  {redline.statusLabel}
+                </p>
+              )}
             </div>
           ) : (
             <p className="mt-1 text-[13px] text-muted-foreground leading-[1.6]">
@@ -294,19 +308,19 @@ export function AnnotationCard({
           )}
         </div>
 
-        {/* Action buttons — revealed on hover for comments, always visible for pending redlines */}
+        {/* Action buttons — revealed on hover for comments, always visible when actions exist */}
         <div
           className={cn(
             "flex shrink-0 items-center gap-0.5 transition-opacity duration-150",
-            // Pending redline actions always visible; comment actions hover-reveal
-            isRedline && redline?.status === "pending"
+            // Show redline actions immediately when available; comment actions hover-reveal
+            isRedline && hasRedlineActions
               ? "opacity-100"
               : "opacity-0 group-hover:opacity-100",
           )}
         >
-          {isRedline && redline?.status === "pending" ? (
+          {isRedline ? (
             <>
-              {onAcceptRedline && (
+              {canAccept && onAcceptRedline && (
                 <button
                   onClick={() => onAcceptRedline(item.id)}
                   aria-label="Accept suggestion"
@@ -315,7 +329,7 @@ export function AnnotationCard({
                   <Check size={14} strokeWidth={2.5} />
                 </button>
               )}
-              {onRejectRedline && (
+              {canReject && onRejectRedline && (
                 <button
                   onClick={() => onRejectRedline(item.id)}
                   aria-label="Reject suggestion"
@@ -324,8 +338,18 @@ export function AnnotationCard({
                   <X size={14} strokeWidth={2.5} />
                 </button>
               )}
+              {canWithdraw && onWithdrawRedline && (
+                <button
+                  onClick={() => onWithdrawRedline(item.id)}
+                  aria-label="Withdraw suggestion"
+                  title="Withdraw your suggestion"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors duration-150"
+                >
+                  <Undo2 size={13} strokeWidth={2.5} />
+                </button>
+              )}
             </>
-          ) : !isRedline ? (
+          ) : (
             <>
               {onResolveComment && (
                 <button
@@ -346,7 +370,7 @@ export function AnnotationCard({
                 </button>
               )}
             </>
-          ) : null}
+          )}
         </div>
       </div>
 

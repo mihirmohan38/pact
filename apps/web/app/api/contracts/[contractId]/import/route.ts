@@ -4,26 +4,10 @@
  * Accepts a .docx file upload (multipart/form-data, field name: "file") and
  * converts it to a Tiptap JSON document via DocxImporter.
  *
- * DocxImporter runs a two-pass conversion:
- *   Pass 1 — OOXML extraction: reads docProps/core.xml (metadata) and
- *             word/document.xml (per-paragraph formatting) directly from the
- *             .docx ZIP archive.
- *   Pass 2 — mammoth: converts the document body to semantic HTML, then
- *             generateJSON converts that to Tiptap JSON.
- *   Post    — formatting attrs (textAlign, lineHeight, spacingBefore,
- *             spacingAfter, fontSize) are injected into the JSON by paragraph
- *             index, matching OOXML paragraphs to Tiptap nodes.
- *
+ * DocxImporter builds Tiptap JSON directly from OOXML (no intermediate HTML).
  * The JSON is returned to the client — the editor calls
  * `editor.commands.setContent(json)` to load it, and Hocuspocus persists
  * the resulting Yjs state automatically on the next sync.
- *
- * mammoth is server-only (Node.js Buffer API). It is never imported in
- * client components. html-docx-js-typescript is client-only (export path).
- *
- * Future phases: this route will be extended to return comments[] and
- * trackChanges[] from DocxImporter once Phase 2 ingestion is built.
- * See tdd.md § Docx Ingestion for the full roadmap.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { db, comments, commentThreads, redlines } from "@pact/db";
@@ -39,7 +23,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
-  const { session, contract } = result;
+  const { context } = result;
 
   // Parse the multipart form and extract the file field.
   let formData: FormData;
@@ -81,7 +65,8 @@ export async function POST(request: NextRequest, { params }: Params) {
   let importResult: Awaited<ReturnType<DocxImporter["import"]>>;
   try {
     importResult = await importer.import(buffer);
-  } catch {
+  } catch (err) {
+    console.error("[import] DocxImporter.import() failed:", err);
     return NextResponse.json(
       { error: "Failed to parse .docx file" },
       { status: 422 }
@@ -89,8 +74,8 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   const log = createChildLogger({
-    orgId: contract.orgId,
-    userId: session.user.id,
+    orgId: context.contract.orgId,
+    userId: context.session.user.id,
   });
   log.info({ event: LOG_EVENTS.CONTRACT_IMPORTED, contractId });
 
@@ -105,7 +90,7 @@ export async function POST(request: NextRequest, { params }: Params) {
               contractId,
               anchorMarkId: imported.anchorMarkId,
               visibility: "internal",
-              authorId: session.user.id, // imported comments are owned by the uploader
+              authorId: context.session.user.id, // imported comments are owned by the uploader
               authorDisplayName: imported.authorName,
               isImported: true,
               ...(imported.createdAt ? { createdAt: imported.createdAt } : {}),
@@ -114,7 +99,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
           await tx.insert(commentThreads).values({
             commentId: comment!.id,
-            authorId: session.user.id,
+            authorId: context.session.user.id,
             authorDisplayName: imported.authorName,
             body: imported.body,
             ...(imported.createdAt ? { createdAt: imported.createdAt } : {}),
@@ -141,7 +126,7 @@ export async function POST(request: NextRequest, { params }: Params) {
             contractId,
             markId: imported.redlineId,
             changeType: imported.changeType,
-            authorId: session.user.id,
+            authorId: context.session.user.id,
             authorDisplayName: imported.authorName,
             party: "counterparty", // imported redlines are from the external document
             status: "pending",

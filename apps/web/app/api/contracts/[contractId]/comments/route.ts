@@ -7,14 +7,16 @@
  * which isn't available server-side). The client re-sorts by mark position.
  *
  * Visibility filtering:
- *   Phase 2 is internal-only, so all comments are visibility='internal'.
- *   The SQL filter is already in place for Phase 5 (external sharing) —
- *   external users will only see visibility='external' comments.
+ *   External sessions (counterparties) only ever see visibility='external' comments.
+ *   Internal sessions (org members) see all comments regardless of visibility.
+ *   This is enforced at the SQL layer — not a UI toggle — so internal comment
+ *   count, IDs, and bodies are NEVER returned to counterparties.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { db, comments, commentThreads, auditLogs } from "@pact/db";
-import { eq, asc } from "drizzle-orm";
+import { eq, and, asc } from "drizzle-orm";
 import { CreateCommentSchema } from "@pact/types";
+import type { CommentVisibility } from "@pact/types";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
 
@@ -26,12 +28,19 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
 
-  // Fetch all comments for this contract with their thread replies.
-  // Phase 2: internal-only, so no visibility filter needed yet.
-  // Phase 5 will add: AND (visibility = 'external') for external users.
+  // External sessions only see external-visibility comments.
+  // Internal comment count, IDs, and bodies are NEVER returned to counterparties.
+  // This is enforced at SQL level — not a UI toggle.
+  const visibilityFilter = context.isExternal
+    ? eq(comments.visibility, "external")
+    : undefined;
+
   const allComments = await db.query.comments.findMany({
-    where: eq(comments.contractId, contractId),
+    where: visibilityFilter
+      ? and(eq(comments.contractId, contractId), visibilityFilter)
+      : eq(comments.contractId, contractId),
     orderBy: [asc(comments.createdAt)],
     with: {
       threads: {
@@ -49,6 +58,15 @@ export async function POST(request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
+
+  // Viewers cannot post comments — they have read-only access.
+  if (context.role === "viewer") {
+    return NextResponse.json(
+      { error: "Viewers cannot post comments" },
+      { status: 403 }
+    );
+  }
 
   const body = await request.json();
   const parsed = CreateCommentSchema.safeParse(body);
@@ -59,21 +77,24 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  const { session, contract } = result;
   const { anchorMarkId, visibility, body: commentBody } = parsed.data;
   const groupId = parsed.data.groupId;
 
   const log = createChildLogger({
     contractId,
-    userId: session.user.id,
-    orgId: contract.orgId,
+    userId: context.session.user.id,
+    orgId: context.contract.orgId,
   });
 
-  // Phase 2: force internal visibility. External comments come in Phase 5.
-  const effectiveVisibility = "internal" as const;
+  // External sessions always post external-visibility comments regardless of body.
+  // Internal users can choose visibility freely (passed in body, already validated).
+  const effectiveVisibility: CommentVisibility = context.isExternal
+    ? "external"
+    : (visibility ?? "internal");
 
   // Derive display name — session.user.name may be null for some auth providers.
-  const displayName = session.user.name || session.user.email || "Unknown";
+  const displayName =
+    context.session.user.name || context.session.user.email || "Unknown";
 
   // Insert comment + first thread entry in a transaction.
   const newComment = await db.transaction(async (tx) => {
@@ -83,7 +104,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         contractId,
         anchorMarkId,
         visibility: effectiveVisibility,
-        authorId: session.user.id,
+        authorId: context.session.user.id,
         authorDisplayName: displayName,
         ...(groupId !== undefined ? { groupId } : {}),
       })
@@ -92,7 +113,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     // The initial comment body is stored as the first thread entry.
     await tx.insert(commentThreads).values({
       commentId: comment!.id,
-      authorId: session.user.id,
+      authorId: context.session.user.id,
       authorDisplayName: displayName,
       body: commentBody,
     });
@@ -103,8 +124,8 @@ export async function POST(request: NextRequest, { params }: Params) {
   // Audit log (non-blocking — failure doesn't fail the request).
   try {
     await db.insert(auditLogs).values({
-      orgId: contract.orgId,
-      userId: session.user.id,
+      orgId: context.contract.orgId,
+      userId: context.session.user.id,
       action: LOG_EVENTS.COMMENT_CREATED,
       resourceType: "comment",
       resourceId: newComment.id,

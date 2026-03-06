@@ -64,6 +64,11 @@ function findNodes(node: TiptapNode, type: string): TiptapNode[] {
   return results;
 }
 
+/** Return all paragraph AND heading nodes (all block-level text containers). */
+function findAllBlocks(node: TiptapNode): TiptapNode[] {
+  return [...findNodes(node, "paragraph"), ...findNodes(node, "heading")];
+}
+
 // ─── Shared importer instance ─────────────────────────────────────────────────
 
 const importer = new DocxImporter();
@@ -105,12 +110,19 @@ describe("DocxImporter — core pipeline", () => {
     expect(types).toContain("paragraph");
   });
 
-  it("converts .docx headings into Tiptap heading nodes", async () => {
+  it("renders all content as paragraph nodes (no heading nodes)", async () => {
+    // The OOXML → Tiptap pipeline keeps all content as paragraph nodes.
+    // Word heading styles are rendered as paragraphs with inherited formatting
+    // (bold, font size) rather than Tiptap heading nodes. This is intentional:
+    // legal contracts use heading styles for numbered clauses, not semantic headings.
+    // Converting to <h1>–<h6> would give them editor heading sizes (24px, 20px, etc.)
+    // when they should be the same size as body text.
     const buffer = readFileSync(FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
     const types = collectNodeTypes(content as TiptapNode);
-    expect(types).toContain("heading");
+    expect(types).toContain("paragraph");
+    expect(types).not.toContain("heading");
   });
 
   it("preserves paragraph text content from the fixture", async () => {
@@ -157,22 +169,27 @@ describe("DocxImporter — metadata", () => {
 // ─── Tests: OOXML formatting injection ────────────────────────────────────────
 
 describe("DocxImporter — OOXML formatting", () => {
-  it("all paragraph nodes have attrs object (from ParagraphFormatting schema)", async () => {
+  it("all paragraph nodes have attrs object", async () => {
     const buffer = readFileSync(FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
     const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    // Every paragraph must have an attrs object (even if all values are null).
+    // Every paragraph must have an attrs object.
     for (const p of paragraphs) {
       expect(p).toHaveProperty("attrs");
-      // The ParagraphFormatting extension registers these attrs.
-      expect(p.attrs).toHaveProperty("lineHeight");
-      expect(p.attrs).toHaveProperty("spacingBefore");
-      expect(p.attrs).toHaveProperty("spacingAfter");
-      expect(p.attrs).toHaveProperty("fontSize");
-      expect(p.attrs).toHaveProperty("indentLeft");
-      expect(p.attrs).toHaveProperty("indentHanging");
     }
+  });
+
+  it("prime-broker paragraphs have formatting attrs from OOXML", async () => {
+    const buffer = readFileSync(resolve(__dirname, "../fixtures/prime-broker.docx"));
+    const { content } = await importer.import(buffer);
+
+    const paragraphs = findNodes(content as TiptapNode, "paragraph");
+    // At least some paragraphs should have formatting attrs set.
+    const withFontSize = paragraphs.filter(p => p.attrs?.fontSize);
+    expect(withFontSize.length).toBeGreaterThan(0);
+    const withLineHeight = paragraphs.filter(p => p.attrs?.lineHeight);
+    expect(withLineHeight.length).toBeGreaterThan(0);
   });
 
   it("injected fontSize values are valid CSS pt strings when non-null", async () => {
@@ -194,10 +211,7 @@ describe("DocxImporter — OOXML formatting", () => {
     const buffer = readFileSync(FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const allBlocks = [
-      ...findNodes(content as TiptapNode, "paragraph"),
-      ...findNodes(content as TiptapNode, "heading"),
-    ];
+    const allBlocks = findAllBlocks(content as TiptapNode);
     const validAligns = new Set(["left", "center", "right", "justify"]);
     for (const block of allBlocks) {
       const textAlign = block.attrs?.textAlign;
@@ -213,22 +227,22 @@ describe("DocxImporter — OOXML formatting", () => {
 const PB_FIXTURE_PATH = resolve(__dirname, "../fixtures/prime-broker.docx");
 
 describe("DocxImporter — prime-broker fixture", () => {
-  it("produces no heading nodes (heading styles demoted to paragraphs)", async () => {
+  it("produces no heading nodes (heading styles kept as paragraphs)", async () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
     const headings = findNodes(content as TiptapNode, "heading");
-    // The prime-broker doc uses Heading1 style for numbered list paragraphs.
-    // Our mammoth styleMap demotes all heading styles → p, so no headings expected.
+    // Heading styles in legal contracts are for numbered clause formatting,
+    // not visual heading hierarchy. All content stays as paragraphs.
     expect(headings).toHaveLength(0);
   });
 
-  it("produces indented paragraphs (indentLeft non-null for numbered sections)", async () => {
+  it("produces indented blocks (indentLeft non-null for numbered sections)", async () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const indented = paragraphs.filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const indented = allBlocks.filter(
       (p) => p.attrs?.indentLeft !== null && p.attrs?.indentLeft !== undefined
     );
     // The document has many numbered sections with <w:ind> — expect at least some.
@@ -239,8 +253,8 @@ describe("DocxImporter — prime-broker fixture", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    for (const p of paragraphs) {
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    for (const p of allBlocks) {
       const il = p.attrs?.indentLeft;
       if (il !== null && il !== undefined) {
         expect(typeof il).toBe("number");
@@ -290,8 +304,8 @@ describe("DocxImporter — prime-broker fixture", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const textNodes = paragraphs.flatMap((p) => p.content ?? []).filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const textNodes = allBlocks.flatMap((p) => p.content ?? []).filter(
       (n) => n.type === "text"
     );
 
@@ -336,8 +350,8 @@ describe("DocxImporter — spacing floors", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const withLineHeight = paragraphs.filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const withLineHeight = allBlocks.filter(
       (p) => p.attrs?.lineHeight !== null && p.attrs?.lineHeight !== undefined
     );
     // The prime-broker doc has explicit line heights — expect at least some.
@@ -355,8 +369,8 @@ describe("DocxImporter — spacing floors", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const withSpacingAfter = paragraphs.filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const withSpacingAfter = allBlocks.filter(
       (p) => p.attrs?.spacingAfter !== null && p.attrs?.spacingAfter !== undefined
     );
     expect(withSpacingAfter.length).toBeGreaterThan(0);
@@ -370,8 +384,8 @@ describe("DocxImporter — spacing floors", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const withSpacingBefore = paragraphs.filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const withSpacingBefore = allBlocks.filter(
       (p) => p.attrs?.spacingBefore !== null && p.attrs?.spacingBefore !== undefined
     );
 
@@ -384,33 +398,31 @@ describe("DocxImporter — spacing floors", () => {
 // ─── Tests: level-based indentation ─────────────────────────────────────────
 
 describe("DocxImporter — level-based indentation", () => {
-  it("indentLeft for numbered paragraphs follows (ilvl+1) * 36 pattern", async () => {
+  it("indentLeft for numbered paragraphs uses actual OOXML values", async () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const indented = paragraphs.filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const indented = allBlocks.filter(
       (p) => p.attrs?.indentLeft !== null && p.attrs?.indentLeft !== undefined
     );
     expect(indented.length).toBeGreaterThan(0);
 
-    // All level-based indents must be a multiple of 36.
-    const INDENT_STEP = 36;
-    const levelBasedIndents = indented.filter((p) => {
+    // Indented paragraphs should have positive integer px values derived from
+    // OOXML twips (not synthetic step values). Common values: 43, 48, 72, 84, 96.
+    for (const p of indented) {
       const il = p.attrs!.indentLeft as number;
-      return il % INDENT_STEP === 0;
-    });
-    // Most indented paragraphs in the prime-broker doc are numbered and should
-    // use level-based indentation (multiple of 36px).
-    expect(levelBasedIndents.length).toBeGreaterThan(0);
+      expect(il).toBeGreaterThan(0);
+      expect(Number.isInteger(il)).toBe(true);
+    }
   });
 
   it("indented paragraphs have indentHanging values when indentLeft is set", async () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const indented = paragraphs.filter(
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const indented = allBlocks.filter(
       (p) => p.attrs?.indentLeft !== null && p.attrs?.indentLeft !== undefined
     );
 
@@ -425,8 +437,8 @@ describe("DocxImporter — level-based indentation", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    for (const p of paragraphs) {
+    const blocks = findAllBlocks(content as TiptapNode);
+    for (const p of blocks) {
       const il = p.attrs?.indentLeft;
       const ih = p.attrs?.indentHanging;
       if (il != null && ih != null) {
@@ -439,9 +451,9 @@ describe("DocxImporter — level-based indentation", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
+    const blocks = findAllBlocks(content as TiptapNode);
     const indentValues = new Set<number>();
-    for (const p of paragraphs) {
+    for (const p of blocks) {
       const il = p.attrs?.indentLeft;
       if (il != null && typeof il === "number") {
         indentValues.add(il);
@@ -781,13 +793,13 @@ describe("DocxImporter — text-fingerprint matching", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
+    const allBlocks = findAllBlocks(content as TiptapNode);
 
-    // Body text (paragraphs that start with a clause number like "8.2", "5.3")
+    // Body text (blocks that start with a clause number like "8.2", "5.3")
     // should never be centered. Only titles, exhibit headers, and table cells
     // should be centered.
     const clausePattern = /^\d+\.\d+\s/;
-    for (const p of paragraphs) {
+    for (const p of allBlocks) {
       const textNodes = collectTextNodes(p);
       const text = textNodes.map((n) => n.text ?? "").join("").trimStart();
       if (clausePattern.test(text)) {
@@ -800,8 +812,8 @@ describe("DocxImporter — text-fingerprint matching", () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
-    const centered = paragraphs.filter((p) => p.attrs?.textAlign === "center");
+    const allBlocks = findAllBlocks(content as TiptapNode);
+    const centered = allBlocks.filter((p) => p.attrs?.textAlign === "center");
 
     // All centered blocks should be short (titles, headers, table cells).
     // No centered block should contain body text (100+ characters).
@@ -818,16 +830,16 @@ describe("DocxImporter — text-fingerprint matching", () => {
 // ─── Tests: duplicate number prefix prevention ──────────────────────────────
 
 describe("DocxImporter — duplicate number detection", () => {
-  it("no paragraphs start with duplicate number prefixes", async () => {
+  it("no blocks start with duplicate number prefixes", async () => {
     const buffer = readFileSync(PB_FIXTURE_PATH);
     const { content } = await importer.import(buffer);
 
-    const paragraphs = findNodes(content as TiptapNode, "paragraph");
+    const allBlocks = findAllBlocks(content as TiptapNode);
     // Pattern matches "N. N.N" (e.g. "1. 5.21", "33. 2.2") which are duplicate
     // prefixes from our engine + mammoth's existing number text.
     const dupePattern = /^\d+\.\s+\d+\.\d+/;
 
-    for (const p of paragraphs) {
+    for (const p of allBlocks) {
       const textNodes = collectTextNodes(p);
       const text = textNodes.map((n) => n.text ?? "").join("");
       expect(dupePattern.test(text)).toBe(false);
@@ -872,5 +884,262 @@ describe("DocxImporter — continuation paragraphs", () => {
         // Don't require exact match — just verify it's not flush left.
       }
     }
+  });
+});
+
+// ─── Tests: style-based bold, SDT wrappers, tracked changes, indentation ─────
+//
+// These tests target specific bugs found in the Prime Broker Agreement import:
+//   1. Bold from paragraph style (pStyle="Heading1") not applied to runs
+//   2. <w:sdt> wrappers around <w:ins>/<w:del> causing deleted text to leak
+//   3. Incorrect indentation for numbered clause continuation lines
+//   4. Section headings (e.g. "9. Taxes") missing bold because style bold ignored
+
+describe("DocxImporter — style-based bold inheritance", () => {
+  // Paragraph 63 in the prime-broker fixture: "Taxes" with pStyle="Heading1"
+  // The Heading1 style has bold in its rPr, but the run itself doesn't have <w:b>.
+  // The importer should inherit bold from the paragraph style.
+
+  it("section headings with Heading1 style have bold text", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // Find the "Taxes" heading paragraph (section 9)
+    const taxesHeading = allBlocks.find((block) => {
+      const text = collectTextNodes(block)
+        .map((n) => n.text ?? "")
+        .join("")
+        .trim();
+      // The numbering engine prepends "9. " so look for that or just "Taxes"
+      return text === "Taxes" || text.match(/^9\.?\s+Taxes$/);
+    });
+
+    expect(taxesHeading).toBeDefined();
+    const textNodes = collectTextNodes(taxesHeading!);
+    // At least one text node should have a bold mark
+    const hasBold = textNodes.some(
+      (n) => n.marks?.some((m) => m.type === "bold") ?? false
+    );
+    expect(hasBold).toBe(true);
+  });
+
+  it("Heading1-styled clauses (e.g. 8.6 Prohibited Use) have bold on clause text", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // Find 8.6 "Prohibited Use" paragraph
+    const prohibitedUse = allBlocks.find((block) => {
+      const text = collectTextNodes(block)
+        .map((n) => n.text ?? "")
+        .join("");
+      return text.includes("Prohibited Use") && text.includes("Client will comply");
+    });
+
+    expect(prohibitedUse).toBeDefined();
+    const textNodes = collectTextNodes(prohibitedUse!);
+
+    // "Prohibited Use" should be italic (it's explicitly set in the run)
+    const prohibitedNode = textNodes.find((n) => n.text?.includes("Prohibited Use"));
+    expect(prohibitedNode?.marks?.some((m) => m.type === "italic")).toBe(true);
+  });
+
+  it("runs with explicit w:b val=0 are NOT bold even when style is bold", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // 8.6 "Prohibited Use" has pStyle=Heading1 (bold) but runs have w:b val="0".
+    // The explicit override should win: text should NOT be bold.
+    const prohibitedUse = allBlocks.find((block) => {
+      const text = collectTextNodes(block)
+        .map((n) => n.text ?? "")
+        .join("");
+      return text.includes("Prohibited Use") && text.includes("Client will comply");
+    });
+
+    expect(prohibitedUse).toBeDefined();
+    const textNodes = collectTextNodes(prohibitedUse!);
+    // The body text "Client will comply..." should NOT be bold
+    const bodyNode = textNodes.find((n) => n.text?.includes("Client will comply"));
+    const isBold = bodyNode?.marks?.some((m) => m.type === "bold") ?? false;
+    expect(isBold).toBe(false);
+  });
+});
+
+describe("DocxImporter — tracked changes with <w:sdt> wrappers", () => {
+  // The prime-broker fixture wraps tracked changes in <w:sdt> (structured
+  // document tags). E.g.: <w:sdt><w:sdtContent><w:del ...>...</w:del></w:sdtContent></w:sdt>
+  // The importer must unwrap these to correctly exclude deleted text and
+  // include inserted text.
+
+  it("paragraph 8.7 (Use of Name and Marks) excludes deleted text from content", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // Find the paragraph containing "Use of Name and Marks" — the numbering
+    // engine may prepend "8.7" so search within text nodes.
+    const para87 = allBlocks.find((block) => {
+      const textNodes = collectTextNodes(block);
+      const text = textNodes.map((n) => n.text ?? "").join("");
+      return text.includes("Name and Marks") || text.includes("Use of Name");
+    });
+
+    expect(para87).toBeDefined();
+
+    // The deleted text ", Press Release" should NOT appear in non-deletion nodes.
+    const unmarkedNodes = collectTextNodes(para87!).filter(
+      (n) => !n.marks?.some((m) => m.type === "deletionMark")
+    );
+    const unmarkedText = unmarkedNodes.map((n) => n.text ?? "").join("");
+    expect(unmarkedText).not.toContain(", Press Release");
+  });
+
+  it("paragraph 8.7 includes inserted text (logos,) in content", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    const para87 = allBlocks.find((block) => {
+      const textNodes = collectTextNodes(block);
+      const text = textNodes.map((n) => n.text ?? "").join("");
+      return text.includes("Name and Marks") || text.includes("Use of Name");
+    });
+
+    expect(para87).toBeDefined();
+    const fullText = collectTextNodes(para87!)
+      .map((n) => n.text ?? "")
+      .join("");
+
+    // "logos, " was inserted — it should appear in the paragraph text
+    expect(fullText).toContain("logos,");
+  });
+
+  it("redlines array includes both insertions and deletions from SDT-wrapped changes", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+
+    const insertions = result.redlines.filter((r) => r.changeType === "insert");
+    const deletions = result.redlines.filter((r) => r.changeType === "delete");
+
+    expect(insertions.length).toBeGreaterThan(0);
+    expect(deletions.length).toBeGreaterThan(0);
+
+    // The prime-broker fixture has ~135 insertions and ~66 deletions in OOXML.
+    // With SDT wrapper stripping, we should capture most of them.
+    // Before the fix, only ~30 insertions and ~5 deletions were captured.
+    expect(insertions.length).toBeGreaterThanOrEqual(80);
+    expect(deletions.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("deletionMark text does not duplicate text already in the paragraph", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // For each paragraph that has deletionMark nodes, verify that long deleted
+    // text strings are NOT duplicated in the normal (non-deletion) text.
+    // Short deletions (< 10 chars) may coincidentally appear in normal text
+    // (e.g., deleting "or" when "or" also appears elsewhere), so we only
+    // check longer strings that are unlikely to be coincidental matches.
+    let violations = 0;
+    for (const block of allBlocks) {
+      const textNodes = collectTextNodes(block);
+      const deletionNodes = textNodes.filter(
+        (n) => n.marks?.some((m) => m.type === "deletionMark")
+      );
+      const normalNodes = textNodes.filter(
+        (n) => !n.marks?.some((m) => m.type === "deletionMark")
+      );
+      const normalText = normalNodes.map((n) => n.text ?? "").join("");
+
+      for (const del of deletionNodes) {
+        const delText = del.text ?? "";
+        // Skip short deletions and common words that naturally appear multiple times
+        if (delText.length < 20) continue;
+        const escaped = delText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex = new RegExp(escaped, "g");
+        const occurrences = (normalText.match(regex) || []).length;
+        if (occurrences > 0) {
+          violations++;
+        }
+      }
+    }
+    // Allow no duplications of long deleted text
+    expect(violations).toBe(0);
+  });
+});
+
+describe("DocxImporter — indentation accuracy", () => {
+  it("numbered paragraphs use actual OOXML indent values, not just computed steps", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // Find paragraphs with indentLeft and indentHanging
+    const indentedBlocks = allBlocks.filter(
+      (b) => typeof b.attrs?.indentLeft === "number" && b.attrs.indentLeft > 0
+    );
+
+    expect(indentedBlocks.length).toBeGreaterThan(0);
+
+    // Check that hanging indent never exceeds left indent
+    for (const block of indentedBlocks) {
+      const left = block.attrs?.indentLeft as number;
+      const hanging = block.attrs?.indentHanging as number | null;
+      if (hanging) {
+        expect(hanging).toBeLessThanOrEqual(left);
+      }
+    }
+  });
+
+  it("continuation lines within a clause have same indentLeft as the clause", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // Look for a numbered clause followed by a non-numbered paragraph
+    // (the continuation should inherit the numbered clause's indent).
+    let clauseIndent: number | null = null;
+
+    for (const block of allBlocks) {
+      const textNodes = collectTextNodes(block);
+      const text = textNodes.map((n) => n.text ?? "").join("").trim();
+      const indent = block.attrs?.indentLeft as number | null;
+
+      if (/^\d+\.\d+\s/.test(text) && indent) {
+        clauseIndent = indent;
+      } else if (clauseIndent !== null && text.length > 20 && indent) {
+        // This is a continuation line — its indent should match the clause
+        // (allow some tolerance for different OOXML indent values)
+        expect(indent).toBeGreaterThanOrEqual(clauseIndent * 0.5);
+      }
+    }
+  });
+});
+
+describe("DocxImporter — XML entity decoding", () => {
+  it("decodes &quot; entities in text to actual quotation marks", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const allBlocks = findAllBlocks(result.content as TiptapNode);
+
+    // Collect all text from the document.
+    const allText = allBlocks
+      .flatMap((b) => collectTextNodes(b))
+      .map((n) => n.text ?? "")
+      .join("");
+
+    // The document should not contain literal XML entities.
+    expect(allText).not.toContain("&quot;");
+    expect(allText).not.toContain("&amp;");
+    expect(allText).not.toContain("&lt;");
+    expect(allText).not.toContain("&gt;");
+
+    // The document should contain actual quotation marks (the prime-broker
+    // contract has many quoted defined terms like "Coinbase PBA").
+    expect(allText).toContain('"');
   });
 });

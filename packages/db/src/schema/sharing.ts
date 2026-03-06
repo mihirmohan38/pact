@@ -31,4 +31,8 @@ export const externalLinks = pgTable("external_links", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
+  // Optional display name for this link — shown in the Share dialog so
+  // org members can tell links apart (e.g. "Shared with Acme Corp").
+  // null = no label set (link was created before this column was added).
+  label: text("label"),
 });

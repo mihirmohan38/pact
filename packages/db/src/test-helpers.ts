@@ -12,6 +12,7 @@ const ALL_TABLES = [
   "comment_group_members",
   "comments",
   "redlines",
+  "invite_tokens",
   "contract_accesses",
   "contracts",
   "invitation",

@@ -24,6 +24,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { Editor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
 import {
@@ -101,6 +102,10 @@ import type { EditorMode } from "./ContractEditor";
 interface EditorToolbarProps {
   editor: Editor | null;
   contractId: string;
+  /** Current document-level font family (from DB). */
+  docFont: string;
+  /** Called when the user changes the document-level font. */
+  onFontFamilyChange: (font: string) => void;
   /** Called with the imported Tiptap JSON, detected font, and page setup. */
   onImport: (json: JSONContent, docDefaultFont: string | null, pageSetup: { widthPx: number; heightPx: number; marginLeftPx: number; marginRightPx: number; marginTopPx: number; marginBottomPx: number } | null) => void;
   onExport: () => void;
@@ -229,6 +234,8 @@ function ColourSwatchButton({
 export function EditorToolbar({
   editor,
   contractId,
+  docFont,
+  onFontFamilyChange,
   onImport,
   onExport,
   onAddComment,
@@ -375,7 +382,7 @@ export function EditorToolbar({
                 )}
               >
                 <span className="truncate">
-                  {(editor.getAttributes("textStyle").fontFamily as string | undefined) ?? "Lora"}
+                  {docFont}
                 </span>
                 <ChevronDown size={10} className="shrink-0" />
               </button>
@@ -387,23 +394,16 @@ export function EditorToolbar({
           {FONT_FAMILY_OPTIONS.map(({ label, value }) => (
             <DropdownMenuItem
               key={value}
-              onClick={() => editor.chain().focus().setFontFamily(value).run()}
+              onClick={() => {
+                onFontFamilyChange(value);
+                toast("Font applied across the document for consistent formatting");
+              }}
               style={{ fontFamily: value }}
-              className={
-                editor.getAttributes("textStyle").fontFamily === value
-                  ? "bg-accent"
-                  : ""
-              }
+              className={docFont === value ? "bg-accent" : ""}
             >
               {label}
             </DropdownMenuItem>
           ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => editor.chain().focus().unsetFontFamily().run()}
-          >
-            Reset to default
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 

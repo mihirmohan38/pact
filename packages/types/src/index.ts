@@ -65,7 +65,7 @@ export type RedlineChangeType = (typeof REDLINE_CHANGE_TYPES)[number];
 export const REDLINE_PARTIES = ["internal", "counterparty"] as const;
 export type RedlineParty = (typeof REDLINE_PARTIES)[number];
 
-export const REDLINE_STATUSES = ["pending", "accepted", "rejected"] as const;
+export const REDLINE_STATUSES = ["pending", "accepted", "rejected", "withdrawn"] as const;
 export type RedlineStatus = (typeof REDLINE_STATUSES)[number];
 
 // ─── Snapshot ─────────────────────────────────────────────────────────────────
@@ -106,6 +106,7 @@ export const UpdateContractSchema = z.object({
   title: z.string().min(1).max(500).optional(),
   contractType: z.string().max(100).optional(),
   status: z.enum(CONTRACT_STATUSES).optional(),
+  fontFamily: z.string().min(1).max(100).optional(),
 });
 
 export const CreateCommentSchema = z.object({
@@ -115,21 +116,23 @@ export const CreateCommentSchema = z.object({
   body: z.string().min(1),
 });
 
+// NOTE: party is intentionally omitted — it is derived server-side from
+// ContractAccessContext.party. The client must never send party directly.
+// TODO(Phase 5): update useRedlines.ts to remove party from createRedline call
 export const CreateRedlineSchema = z.object({
   markId: z.string().uuid(),
   changeType: z.enum(REDLINE_CHANGE_TYPES),
-  party: z.enum(REDLINE_PARTIES),
   originalText: z.string().optional(),
   proposedText: z.string().min(1),
 });
 
 export const ResolveRedlineSchema = z.object({
-  status: z.enum(["accepted", "rejected"]),
+  status: z.enum(["accepted", "rejected", "withdrawn"]),
 });
 
-/** PATCH body for extending a deletion run — updates originalText/proposedText. */
+/** PATCH body for extending a deletion/insertion run — updates text fields. */
 export const UpdateRedlineTextSchema = z.object({
-  originalText: z.string(),
+  originalText: z.string().optional(),
   proposedText: z.string(),
 });
 
@@ -141,4 +144,52 @@ export const CreateShareLinkSchema = z.object({
 export const CreateSnapshotSchema = z.object({
   name: z.string().min(1).max(255),
   snapshotType: z.enum(SNAPSHOT_TYPES).default("manual"),
+});
+
+// ─── Contract Share Roles ─────────────────────────────────────────────────────
+// Per-contract role for invited users (both internal team and counterparties).
+// Editor is blocked for external users — enforced at the API layer.
+export const CONTRACT_SHARE_ROLES = ["viewer", "commenter", "reviewer", "editor"] as const;
+export type ContractShareRole = (typeof CONTRACT_SHARE_ROLES)[number];
+
+// ─── Contract Access Context ──────────────────────────────────────────────────
+// Returned by resolveContractAccess() — replaces the old { session, contract } tuple.
+// Every API route receives this after auth + access resolution.
+export type ContractAccessContext = {
+  session: {
+    user: { id: string; name: string | null; email: string; [key: string]: unknown }
+    [key: string]: unknown
+  }
+  contract: {
+    id: string
+    orgId: string
+    title: string
+    createdBy: string
+    [key: string]: unknown
+  }
+  isExternal: boolean               // true = counterparty, false = org member
+  role: ContractShareRole | null    // null = org member (full access, no role restriction)
+  party: "internal" | "counterparty"
+}
+
+// ─── Sharing Schemas ──────────────────────────────────────────────────────────
+
+// Used by POST /api/contracts/[contractId]/share/invite to validate the request body.
+// Each invitee carries their own role and party assignment.
+// expiresAt is optional — null means access persists until manually revoked.
+export const InviteSchema = z.object({
+  invitees: z.array(z.object({
+    email: z.string().email(),
+    role: z.enum(CONTRACT_SHARE_ROLES),
+    isExternal: z.boolean(),
+    expiresAt: z.string().datetime().optional(),
+  })).min(1),
+});
+
+// Used by PATCH /api/contracts/[contractId]/share/access/[accessId]
+// to update role and/or expiry on an existing invite row.
+// null expiresAt explicitly clears the expiry (access persists indefinitely).
+export const UpdateAccessSchema = z.object({
+  role: z.enum(CONTRACT_SHARE_ROLES).optional(),
+  expiresAt: z.string().datetime().nullable().optional(),
 });

@@ -57,6 +57,20 @@
       "when": 1772688900000,
       "tag": "0007_enable_redlines_all_orgs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1772776800000,
+      "tag": "0008_add_contract_font_family",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1772830280426,
+      "tag": "0009_known_mojo",
+      "breakpoints": true
     }
   ]
 }

@@ -33,7 +33,6 @@ export function LandingFooter() {
           <nav className="flex flex-wrap gap-x-10 gap-y-3">
             {[
               { label: "Features", href: "#features" },
-              { label: "How it works", href: "#how-it-works" },
               { label: "FAQ", href: "#faq" },
             ].map(({ label, href }) => (
               <a

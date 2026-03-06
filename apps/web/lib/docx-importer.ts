@@ -1,89 +1,45 @@
 /**
  * DocxImporter — server-only utility for importing .docx files into Pact.
  *
- * ── Architecture: two-pass conversion ────────────────────────────────────────
+ * ── Architecture: direct OOXML → Tiptap JSON conversion ─────────────────────
  *
- * Pass 1: OOXML extraction (via JSZip + lightweight regex parsing)
- *   - docProps/core.xml  → DocxMetadata (author, dates)
- *   - word/document.xml  → per-paragraph formatting map
- *                          (alignment, font size, line height, spacing)
+ * Single-pass: OOXML extraction and content building (via JSZip + regex parsing)
+ *   - docProps/core.xml            → DocxMetadata (author, dates)
+ *   - word/styles.xml              → DocDefaults (font size, line height, alignment)
+ *   - word/numbering.xml           → list definitions (abstractNums, numIdMap)
+ *   - word/_rels/document.xml.rels → hyperlink target URLs
+ *   - word/document.xml            → Tiptap JSON built directly from OOXML elements
  *
- * Pass 2: Content conversion (via mammoth)
- *   - word/document.xml  → semantic HTML (headings, paragraphs, lists,
- *                          bold, italic, underline via custom styleMap)
- *   → generateJSON       → Tiptap JSON document node
+ * The conversion walks the document body, handling top-level paragraphs and
+ * tables. For each <w:p>, it extracts paragraph properties (alignment, spacing,
+ * font, indentation, numbering) and inline run properties (bold, italic,
+ * underline, strike, font family/size, hyperlinks). These are assembled directly
+ * into Tiptap JSONContent nodes — no intermediate HTML step.
  *
- * Post-process: walk Tiptap JSON paragraph/heading nodes in order and inject
- *   OOXML formatting attrs (textAlign, lineHeight, spacingBefore, spacingAfter,
- *   fontSize) by positional index. The index approach works because mammoth
- *   preserves paragraph order exactly.
+ * Post-process: comment marks and tracked changes (redlines) are injected into
+ * the Tiptap JSON using character-offset-based splitting for precise anchoring.
  *
  * ── Return type ──────────────────────────────────────────────────────────────
  *
  *   ImportResult {
- *     content  : JSONContent    — Tiptap JSON, ready for editor.commands.setContent()
- *     metadata : DocxMetadata   — author, dates extracted from docProps/core.xml
+ *     content       : JSONContent       — Tiptap JSON, ready for setContent()
+ *     metadata      : DocxMetadata      — author, dates from docProps/core.xml
+ *     comments      : ImportedComment[] — comments from word/comments.xml
+ *     redlines      : ImportedRedline[] — tracked changes from w:ins/w:del
+ *     pageSetup     : PageSetup | null  — page dimensions from sectPr
+ *     docDefaultFont: string | null     — dominant font family
  *   }
  *
- * ── Future phases (Phase 2) ───────────────────────────────────────────────────
- * This file is the extension point for richer OOXML ingestion:
- *
- *   Phase 2A — Comment ingestion (word/comments.xml):
- *     Extract comment threads with authors, creation dates, and resolved state.
- *     Map comment references in document.xml (w:commentReference) to text anchors.
- *     Return CommentThread[] in ImportResult for insertion into the `comments` table.
- *     Wire with existing comment anchor mark system (Phase 2 editor feature).
- *
- *   Phase 2B — Track changes (word/document.xml revisions):
- *     Parse <w:ins> (insertions) and <w:del> (deletions) elements inline in
- *     the document body. Each carries w:author and w:date attributes.
- *     Map to @manuscripts/track-changes-plugin marks in the Tiptap document.
- *     Return TrackChange[] in ImportResult for the `redlines` table.
- *
- *   Phase 2C — Revision history:
- *     Parse word/revisions/ or docProps/app.xml for version metadata.
- *     Create Pact snapshots for each revision point.
- *
- *   Phase 2D — Per-run font sizes and font families:
- *     Currently this file extracts paragraph-level font size (dominant size).
- *     Phase 2D will extract per-run <w:sz> and <w:rFonts> for inline
- *     FontSize and FontFamily marks on text runs within paragraphs.
- *
- * ── Paragraph index matching ──────────────────────────────────────────────────
- * mammoth preserves the order of <w:p> elements exactly. Our OOXML parser
- * also iterates <w:p> elements in order. So paragraph[i] in OOXML corresponds
- * to paragraph[i] in the Tiptap JSON output. We apply formatting by index.
- *
- * Edge cases where the index can drift:
- *   - Tables: <w:tc> cells contain <w:p> elements. mammoth typically renders
- *     table cells as separate paragraphs too, so the index stays aligned.
- *     We guard with `if (fmtMap.size > 0)` before injecting.
- *   - Textboxes (w:txbxContent): mammoth skips these; our regex also skips
- *     them because we only match top-level <w:p> patterns. Index stays aligned.
- *   - Empty paragraphs: both mammoth and our regex count them. No drift.
- *
- * If counts diverge (e.g. complex tables), we silently apply formatting only
- * to paragraphs where we have a match and skip the rest — no crash.
+ * ── Paragraph index alignment ────────────────────────────────────────────────
+ * Since we build Tiptap JSON directly from OOXML (no intermediary library),
+ * paragraph indices are perfectly aligned between the document XML and the
+ * Tiptap output. Each <w:p> produces exactly one Tiptap paragraph node.
+ * Comment ranges and tracked changes reference paragraphs by the same index.
  */
 
 import { randomUUID } from "crypto";
-import mammoth from "mammoth";
-import { generateJSON } from "@tiptap/html";
-import StarterKit from "@tiptap/starter-kit";
-import Underline from "@tiptap/extension-underline";
-import TextAlign from "@tiptap/extension-text-align";
-import { TextStyle } from "@tiptap/extension-text-style";
-import Color from "@tiptap/extension-color";
-import Highlight from "@tiptap/extension-highlight";
 import type { JSONContent } from "@tiptap/react";
 import JSZip from "jszip";
-import { Page } from "@/components/editor/extensions/Page";
-import { ParagraphFormatting } from "@/components/editor/extensions/ParagraphFormatting";
-import { FontSize } from "@/components/editor/extensions/FontSize";
-import { FontFamily } from "@/components/editor/extensions/FontFamily";
-import { CommentMark } from "@/components/editor/extensions/CommentMark";
-import { InsertionMark } from "@/components/editor/extensions/InsertionMark";
-import { DeletionMark } from "@/components/editor/extensions/DeletionMark";
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
@@ -230,17 +186,101 @@ interface ParagraphFormat {
    */
   ilvl: number | null;
   /**
-   * Per-run font data extracted from <w:rFonts w:ascii="..."/> in each <w:r>.
-   * Each entry is { text, fontFamily } where text is from <w:t> and fontFamily
-   * from the run's rPr. null fontFamily means use paragraph/document default.
+   * OOXML paragraph style ID from <w:pStyle w:val="..."/>.
+   * Used to detect heading styles (Heading1–Heading6) and emit Tiptap heading nodes.
+   * null when the paragraph has no explicit style.
    */
-  runs: Array<{ text: string; fontFamily: string | null }>;
+  pStyleId: string | null;
   /**
-   * Plain text content of the paragraph — concatenated text from all <w:t> elements.
-   * Used for text-fingerprint matching between OOXML paragraphs and Tiptap blocks
-   * (since mammoth may drop paragraphs, causing index drift).
+   * Per-run data extracted from each <w:r> (text run) in the paragraph.
+   * Includes text content, inline formatting marks, font info, and hyperlink URL.
+   * Used by buildTiptapContent() to construct Tiptap text nodes with marks.
    */
-  plainText: string;
+  runs: Array<{
+    text: string;
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    strike: boolean;
+    fontFamily: string | null;
+    fontSize: string | null;
+    /** Hyperlink URL if this run is inside a <w:hyperlink> element. */
+    linkHref: string | null;
+  }>;
+}
+
+// ─── Style-based formatting resolution ────────────────────────────────────────
+
+/**
+ * Map from OOXML style ID (e.g. "Heading1") to the style's run properties.
+ * Used to resolve inherited formatting (bold, italic) when a run doesn't
+ * specify its own <w:rPr> properties — the paragraph style's rPr applies.
+ */
+interface StyleRunProps {
+  bold: boolean;
+  italic: boolean;
+}
+
+/** Map from style ID → resolved run properties. */
+type StylePropsMap = Map<string, StyleRunProps>;
+
+/**
+ * Parse styles.xml to build a map of style ID → run properties (bold, italic).
+ * Only extracts properties that affect text rendering in the editor.
+ */
+function parseStylesRunProps(stylesXml: string): StylePropsMap {
+  const map = new Map<string, StyleRunProps>();
+  const styleRegex = /<w:style[^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g;
+  let m: RegExpExecArray | null;
+
+  while ((m = styleRegex.exec(stylesXml)) !== null) {
+    const styleId = m[1]!;
+    const body = m[2]!;
+
+    // Look for rPr inside the style (NOT inside pPr — style-level rPr)
+    const rPrMatch = body.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/);
+    if (!rPrMatch) {
+      map.set(styleId, { bold: false, italic: false });
+      continue;
+    }
+    const rPr = rPrMatch[1]!;
+
+    // Bold: <w:b/> or <w:b w:val="1"/> (present and not false)
+    const bold = /<w:b[\s/>]/.test(rPr) && !/<w:b\s+w:val="(false|0)"/.test(rPr);
+    const italic = /<w:i[\s/>]/.test(rPr) && !/<w:i\s+w:val="(false|0)"/.test(rPr);
+
+    map.set(styleId, { bold, italic });
+  }
+
+  return map;
+}
+
+/**
+ * Strip <w:sdt> (structured document tag) wrapper elements from XML,
+ * keeping only the inner <w:sdtContent>...</w:sdtContent> content.
+ *
+ * Many OOXML editors (Google Docs, Word) wrap tracked changes and other
+ * structured content in <w:sdt> tags. These interfere with our regex-based
+ * parsing of <w:ins>, <w:del>, and <w:r> elements because the tracked
+ * change elements are nested inside <w:sdtContent> rather than being
+ * direct children of <w:p>.
+ *
+ * This function removes the outer <w:sdt>...</w:sdtPr>...</w:sdtContent>
+ * wrappers, promoting the inner content to the same level as the rest of
+ * the paragraph XML. This lets our existing regex patterns match tracked
+ * changes regardless of whether they were SDT-wrapped.
+ */
+function stripSdtWrappers(xml: string): string {
+  // Replace <w:sdt>...<w:sdtContent> with just the content, and </w:sdtContent></w:sdt> with nothing.
+  // We use a two-step approach:
+  //   1. Remove <w:sdt>...<w:sdtContent> (the opening wrapper + properties)
+  //   2. Remove </w:sdtContent></w:sdt> (the closing wrapper)
+  let result = xml;
+  // Step 1: Replace <w:sdt><w:sdtPr>...</w:sdtPr><w:sdtContent> with empty string
+  result = result.replace(/<w:sdt>\s*<w:sdtPr>[\s\S]*?<\/w:sdtPr>\s*<w:sdtContent>/g, "");
+  // Step 2: Replace </w:sdtContent></w:sdt> with empty string
+  result = result.replace(/<\/w:sdtContent>\s*<\/w:sdt>/g, "");
+  return result;
 }
 
 // ─── OOXML numbering types ────────────────────────────────────────────────────
@@ -281,7 +321,7 @@ interface NumberingData {
  * Document-level defaults extracted from word/styles.xml <w:docDefaults>.
  * Applied as fallback values for paragraphs that do not have explicit formatting.
  * This ensures the editor reflects the source document's baseline typography
- * instead of the editor's own CSS defaults (16px, 1.75 line-height, left-align).
+ * instead of the editor's own CSS defaults.
  */
 interface DocDefaults {
   /** Default font-size CSS string, e.g. "12pt". */
@@ -309,6 +349,23 @@ function twipsToPx(twips: number): number {
  */
 function halfPointsToPt(halfPoints: number): string {
   return `${halfPoints / 2}pt`;
+}
+
+/**
+ * Decode XML entities in text content.
+ * OOXML text can contain standard XML entities (&amp; &lt; &gt; &quot; &apos;)
+ * and numeric character references (&#xNN; &#NNN;). These must be decoded
+ * to produce the correct plain-text output.
+ */
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)))
+    .replace(/&amp;/g, "&"); // Must be last — &amp;quot; → &quot; → " if done early
 }
 
 /**
@@ -343,7 +400,8 @@ function extractXmlText(xml: string, localName: string): string | null {
   // Match both namespaced (<dc:creator>) and plain (<creator>) tags.
   const pattern = new RegExp(`<[^>]*:?${localName}[^>]*>([^<]*)<`, "i");
   const match = xml.match(pattern);
-  return match?.[1]?.trim() || null;
+  const raw = match?.[1]?.trim() || null;
+  return raw ? decodeXmlEntities(raw) : null;
 }
 
 /**
@@ -373,10 +431,9 @@ function parseCoreXml(xml: string): DocxMetadata {
  *
  * These defaults are the "ground floor" for every paragraph that does not
  * specify its own formatting. Word applies them before named styles and
- * per-paragraph overrides. We use them as fallback values in injectFormatting
- * so that paragraphs without explicit attrs still reflect the source document's
- * base typography (e.g. 12pt Times New Roman at 1.15 line-height) rather than
- * the editor's CSS defaults (16px Lora at 1.75 line-height).
+ * per-paragraph overrides. We use them as fallback values when building
+ * Tiptap nodes so paragraphs without explicit attrs still reflect the source
+ * document's base typography rather than the editor's CSS defaults.
  */
 function parseStylesXml(xml: string): DocDefaults {
   const docDefaultsMatch = xml.match(/<w:docDefaults>([\s\S]*?)<\/w:docDefaults>/);
@@ -654,33 +711,21 @@ function extractDominantFont(stylesXml: string, documentXml: string): string | n
 }
 
 /**
- * Parse word/document.xml and return a Map from paragraph index (0-based)
- * to its ParagraphFormat.
- *
- * Parsing strategy: split on </w:p> to extract individual paragraph XML
- * strings, then use regex to extract the pPr (paragraph properties) block
- * from each. This avoids a full DOM parser dependency while being accurate
- * enough for the specific OOXML patterns we care about.
- *
- * We use a non-greedy regex `<w:p[ >][\s\S]*?</w:p>` to match paragraphs.
- * This includes paragraphs inside table cells (w:tc), which is correct —
- * mammoth renders table cell paragraphs in the output too, so the index
- * mapping stays aligned.
+ * Parse word/_rels/document.xml.rels and return a map from relationship ID
+ * to target URL. Used to resolve <w:hyperlink r:id="rId5"/> to actual URLs.
  */
-function parseDocumentXml(xml: string): Map<number, ParagraphFormat> {
-  const map = new Map<number, ParagraphFormat>();
-
-  // Match individual paragraph elements in document order.
-  // The pattern handles self-closing attributes and multi-line content.
-  const paragraphRegex = /<w:p[ >][\s\S]*?<\/w:p>/g;
+function parseRels(relsXml: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const relRegex = /<Relationship\s[^>]*\/>/g;
   let match: RegExpExecArray | null;
-  let idx = 0;
 
-  while ((match = paragraphRegex.exec(xml)) !== null) {
-    const pXml = match[0];
-    const fmt = extractParagraphFormat(pXml);
-    map.set(idx, fmt);
-    idx++;
+  while ((match = relRegex.exec(relsXml)) !== null) {
+    const relXml = match[0];
+    const idMatch = relXml.match(/Id="([^"]+)"/);
+    const targetMatch = relXml.match(/Target="([^"]+)"/);
+    if (idMatch && targetMatch) {
+      map.set(idMatch[1]!, targetMatch[1]!);
+    }
   }
 
   return map;
@@ -688,11 +733,30 @@ function parseDocumentXml(xml: string): Map<number, ParagraphFormat> {
 
 /**
  * Extract ParagraphFormat from a single <w:p>...</w:p> XML string.
+ *
+ * @param pXml     Raw paragraph XML (may contain <w:sdt> wrappers).
+ * @param relsMap  Hyperlink relationship map (rId → URL).
+ * @param styleProps  Style-based run properties map (styleId → { bold, italic }).
  */
-function extractParagraphFormat(pXml: string): ParagraphFormat {
+function extractParagraphFormat(
+  pXml: string,
+  relsMap?: Map<string, string>,
+  styleProps?: StylePropsMap
+): ParagraphFormat {
+  // Strip SDT wrappers so <w:ins>/<w:del> inside <w:sdtContent> are exposed
+  // at the top level for our tracked-change-aware regex to match.
+  const cleanXml = stripSdtWrappers(pXml);
+
   // Extract the paragraph properties block <w:pPr>...</w:pPr>.
-  const pPrMatch = pXml.match(/<w:pPr>([\s\S]*?)<\/w:pPr>/);
+  const pPrMatch = cleanXml.match(/<w:pPr>([\s\S]*?)<\/w:pPr>/);
   const pPrXml = pPrMatch?.[1] ?? "";
+
+  // ── Paragraph style (<w:pStyle w:val="Heading1"/>) ────────────────────
+  // Used to resolve inherited formatting (bold, italic) from the style.
+  const pStyleMatch = pPrXml.match(/<w:pStyle w:val="([^"]+)"/);
+  const pStyleId = pStyleMatch?.[1] ?? null;
+  const styleBold = pStyleId ? (styleProps?.get(pStyleId)?.bold ?? false) : false;
+  const styleItalic = pStyleId ? (styleProps?.get(pStyleId)?.italic ?? false) : false;
 
   // ── Alignment (<w:jc w:val="center"/>) ─────────────────────────────────
   const jcMatch = pPrXml.match(/<w:jc[^/]*w:val="([^"]+)"/);
@@ -727,7 +791,7 @@ function extractParagraphFormat(pXml: string): ParagraphFormat {
 
   // If not in pPr rPr, fall back to the first run's <w:sz> in the paragraph.
   const firstRunSzMatch = !szMatch
-    ? pXml.match(/<w:rPr>[\s\S]*?<w:sz[^/]*w:val="(\d+)"/)
+    ? cleanXml.match(/<w:rPr>[\s\S]*?<w:sz[^/]*w:val="(\d+)"/)
     : null;
 
   const halfPoints = parseInt(
@@ -765,43 +829,138 @@ function extractParagraphFormat(pXml: string): ParagraphFormat {
   const numId = numIdRaw !== null && numIdRaw > 0 ? numIdRaw : null;
   const ilvl = numId !== null ? (ilvlRaw ?? 0) : null;
 
-  // ── Per-run font extraction ──────────────────────────────────────────────
-  // Extract text and font-family from each <w:r> (text run) in the paragraph.
-  // This enables per-run font fidelity on import.
-  const runs: Array<{ text: string; fontFamily: string | null }> = [];
-  const runRegex = /<w:r[ >][\s\S]*?<\/w:r>/g;
-  let runMatch: RegExpExecArray | null;
-  while ((runMatch = runRegex.exec(pXml)) !== null) {
-    const runXml = runMatch[0];
-    // Extract text from all <w:t> elements in this run.
-    const textParts: string[] = [];
-    const tRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
-    let tMatch: RegExpExecArray | null;
-    while ((tMatch = tRegex.exec(runXml)) !== null) {
-      textParts.push(tMatch[1] ?? "");
+  // ── Per-run extraction with inline marks and hyperlink support ────────────
+  // Extract text, inline formatting, font, and hyperlink data from each run.
+  // Handles standalone <w:r>, runs inside <w:hyperlink>, and tracked changes.
+  //
+  // Tracked changes: <w:ins> wraps accepted insertions (include in normal text),
+  // <w:del> wraps deleted text (exclude — injectTrackedChanges() adds it later).
+  const runs: ParagraphFormat["runs"] = [];
+
+  // Match tracked change wrappers, hyperlinks, and standalone runs in document
+  // order. Earlier alternations consume inner <w:r> elements so they don't
+  // re-match as standalone runs.
+  //   Group 1: "ins" or "del" (tracked change type)
+  //   Group 2: inner XML of tracked change
+  //   Group 3: hyperlink attributes
+  //   Group 4: hyperlink inner XML
+  //   Fallback: standalone <w:r>
+  const elementRegex =
+    /<w:(ins|del)\s[^>]*>([\s\S]*?)<\/w:\1>|<w:hyperlink\s([^>]*)>([\s\S]*?)<\/w:hyperlink>|<w:r[ >][\s\S]*?<\/w:r>/g;
+  let elMatch: RegExpExecArray | null;
+
+  while ((elMatch = elementRegex.exec(cleanXml)) !== null) {
+    if (elMatch[1] !== undefined) {
+      // Tracked change wrapper.
+      if (elMatch[1] === "ins") {
+        // Insertion: text is part of the accepted flow — extract runs normally.
+        extractRunsFromXml(elMatch[2] ?? "", runs, null, styleBold, styleItalic);
+      }
+      // Deletion: skip — deleted text is NOT in the accepted flow.
+      // injectTrackedChanges() will inject it later with DeletionMark.
+    } else if (elMatch[3] !== undefined) {
+      // Hyperlink wrapper — extract link URL, then process inner runs.
+      const hlAttrs = elMatch[3];
+      const hlInner = elMatch[4] ?? "";
+
+      let linkHref: string | null = null;
+      const rIdMatch = hlAttrs.match(/r:id="([^"]+)"/);
+      if (rIdMatch && relsMap) {
+        linkHref = relsMap.get(rIdMatch[1]!) ?? null;
+      }
+      if (!linkHref) {
+        const anchorMatch = hlAttrs.match(/w:anchor="([^"]+)"/);
+        if (anchorMatch) linkHref = `#${anchorMatch[1]}`;
+      }
+
+      extractRunsFromXml(hlInner, runs, linkHref, styleBold, styleItalic);
+    } else {
+      // Standalone run (not inside a tracked change or hyperlink).
+      extractRunsFromXml(elMatch[0], runs, null, styleBold, styleItalic);
     }
-    const text = textParts.join("");
-    if (!text) continue;
-
-    // Extract font family from run properties <w:rPr><w:rFonts w:ascii="..."/>
-    const rPrMatch = runXml.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/);
-    const rPrXml = rPrMatch?.[1] ?? "";
-    const fontMatch = rPrXml.match(/w:ascii="([^"]+)"/);
-    let fontFamily: string | null = fontMatch?.[1] ?? null;
-    // Skip theme-relative references ("+mj-lt", "+mn-lt").
-    if (fontFamily?.startsWith("+")) fontFamily = null;
-
-    runs.push({ text, fontFamily });
   }
-
-  // ── Plain text (for text-fingerprint matching) ────────────────────────────
-  const plainText = runs.map((r) => r.text).join("");
 
   return {
     textAlign, lineHeight, spacingBefore, spacingAfter, fontSize,
     indentLeft: indLeft, indentHanging: indHanging,
-    numId, ilvl, runs, plainText,
+    numId, ilvl, pStyleId, runs,
   };
+}
+
+/**
+ * Extract runs from an XML fragment and push them to the `runs` array.
+ * Handles <w:r> elements with inline formatting marks (bold, italic,
+ * underline, strike), per-run font size, font family, and tab characters.
+ *
+ * @param xml          XML string containing <w:r> elements.
+ * @param runs         Target array to push extracted runs to.
+ * @param linkHref     Hyperlink URL if runs are inside a <w:hyperlink>, null otherwise.
+ * @param styleBold    Whether the paragraph's style has bold (inherited default).
+ * @param styleItalic  Whether the paragraph's style has italic (inherited default).
+ */
+function extractRunsFromXml(
+  xml: string,
+  runs: ParagraphFormat["runs"],
+  linkHref: string | null,
+  styleBold: boolean = false,
+  styleItalic: boolean = false
+): void {
+  const runRegex = /<w:r[ >][\s\S]*?<\/w:r>/g;
+  let runMatch: RegExpExecArray | null;
+
+  while ((runMatch = runRegex.exec(xml)) !== null) {
+    const runXml = runMatch[0];
+
+    // Extract text from <w:t> elements.
+    const textParts: string[] = [];
+    const tRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
+    let tMatch: RegExpExecArray | null;
+    while ((tMatch = tRegex.exec(runXml)) !== null) {
+      textParts.push(decodeXmlEntities(tMatch[1] ?? ""));
+    }
+
+    // Handle <w:tab/> as tab character.
+    if (/<w:tab\s*\/>/.test(runXml)) {
+      textParts.push("\t");
+    }
+
+    // Handle <w:br/> (line break, not page break) as newline.
+    if (/<w:br\s*\/>/.test(runXml) && !/<w:br\s+w:type="page"/.test(runXml)) {
+      textParts.push("\n");
+    }
+
+    const text = textParts.join("");
+    if (!text) continue;
+
+    // Extract run properties from <w:rPr>.
+    const rPrMatch = runXml.match(/<w:rPr>([\s\S]*?)<\/w:rPr>/);
+    const rPrXml = rPrMatch?.[1] ?? "";
+
+    // Inline marks: <w:b/>, <w:i/>, <w:u/>, <w:strike/>.
+    // Each can be present as a self-closing tag (enabled) or with w:val="false"/"0" (disabled).
+    // When not specified in the run, inherit from the paragraph style.
+    // When explicitly set to val="0" or val="false", override the style (NOT bold/italic).
+    const bPresent = /<w:b[\s/>]/.test(rPrXml);
+    const bExplicitOff = /<w:b\s+w:val="(false|0)"/.test(rPrXml);
+    const bold = bPresent ? !bExplicitOff : styleBold;
+
+    const iPresent = /<w:i[\s/>]/.test(rPrXml);
+    const iExplicitOff = /<w:i\s+w:val="(false|0)"/.test(rPrXml);
+    const italic = iPresent ? !iExplicitOff : styleItalic;
+    const underline = /<w:u\s/.test(rPrXml) && !/<w:u\s+w:val="none"/.test(rPrXml);
+    const strike = /<w:strike[\s/>]/.test(rPrXml) && !/<w:strike\s+w:val="(false|0)"/.test(rPrXml);
+
+    // Per-run font size from <w:sz w:val="24"/> (half-points → pt).
+    const runSzMatch = rPrXml.match(/<w:sz[^/]*w:val="(\d+)"/);
+    const runFontSize = runSzMatch ? halfPointsToPt(parseInt(runSzMatch[1]!, 10)) : null;
+
+    // Font family from <w:rFonts w:ascii="Times New Roman"/>.
+    const fontMatch = rPrXml.match(/w:ascii="([^"]+)"/);
+    let fontFamily: string | null = fontMatch?.[1] ?? null;
+    if (fontFamily?.startsWith("+")) fontFamily = null;
+
+    runs.push({ text, bold, italic, underline, strike, fontFamily, fontSize: runFontSize, linkHref });
+  }
 }
 
 // ─── Tiptap JSON post-processor ───────────────────────────────────────────────
@@ -827,393 +986,405 @@ function collectBlockNodes(node: JSONContent): JSONContent[] {
   return results;
 }
 
+// ─── Numbering state for buildTiptapContent ──────────────────────────────────
+
+/** Mutable state threaded through paragraph building for list numbering. */
+interface NumberingState {
+  /** Counter state: key "numId:ilvl" → current counter value. */
+  counters: Map<string, number>;
+  /** Track the deepest ilvl seen per numId so we know when to reset sub-levels. */
+  lastIlvl: Map<number, number>;
+  /** Context indent level for continuation paragraphs (non-numbered between numbered). */
+  contextIndentLeft: number | null;
+}
+
+/** Pixels per indent level for numbered paragraphs. */
+const INDENT_STEP = 36;
+
+// ─── Direct OOXML → Tiptap JSON builder ──────────────────────────────────────
+
 /**
- * Inject OOXML paragraph formatting and list numbers into the Tiptap JSON.
- * Mutates the JSON in place. Processes block nodes in document order so the
- * list counter state machine can track and increment correctly.
+ * Build Tiptap JSONContent directly from OOXML document.xml.
  *
- * ── Text-fingerprint matching ────────────────────────────────────────────
- * mammoth may drop paragraphs (empty ones, textbox content, etc.), causing
- * the OOXML paragraph index to drift from the Tiptap block index. A pure
- * index-based approach (block[i] ← ooxml[i]) produces wrong formatting.
+ * Walks the document body, processing top-level paragraphs and tables.
+ * For each <w:p>, extracts formatting and runs via extractParagraphFormat(),
+ * then builds a Tiptap paragraph node with proper attributes and text nodes.
  *
- * Instead, we match by text: for each Tiptap block, scan forward through
- * the OOXML paragraph list to find the first paragraph whose plainText
- * matches the block's text content. This tolerates dropped paragraphs.
+ * Tables (<w:tbl>) are handled recursively: rows → cells → paragraphs.
  *
- * Formatting priority (highest wins):
- *   1. Explicit per-paragraph OOXML value (fmt.xxx !== null)
- *   2. Document default from styles.xml docDefaults (docDefaults.xxx !== null)
- *   3. Editor CSS baseline (not set here — handled by globals.css)
- *
- * ── Continuation paragraphs ──────────────────────────────────────────────
- * Non-numbered paragraphs between numbered paragraphs at the same indent
- * level inherit the context indent. This handles "body text under clause 4.2"
- * patterns common in legal contracts.
- *
- * ── Duplicate number detection ───────────────────────────────────────────
- * Some documents have number text baked into the paragraph runs (not auto-
- * generated by numbering.xml). mammoth outputs this text, and our engine
- * would prepend another number on top. We detect this by checking if the
- * block's existing text already starts with a number-like pattern and skip
- * prepending when it does.
- *
- * List numbering:
- *   Paragraphs with a numId/ilvl pair get a computed number text prepended
- *   as the first child text node (e.g. "1. ", "1.1 ", "(a) "). Counter state
- *   is maintained per (numId, ilvl); deeper levels are reset when a shallower
- *   level is encountered (e.g. "1.1" resets when we next encounter "2.").
+ * Returns the complete document wrapped in a single page node, ready for
+ * the pagination extension to split into multiple pages on first render.
  */
-function injectFormatting(
-  json: JSONContent,
-  fmtMap: Map<number, ParagraphFormat>,
-  docDefaults: DocDefaults,
-  numbering: NumberingData
-): void {
-  const blocks = collectBlockNodes(json);
+/**
+ * Normalize indentation for numbered paragraphs.
+ *
+ * Google Docs (and some Word editors) introduce tiny per-paragraph indent
+ * overrides that differ by 1-2px from the majority at the same numbering
+ * level. This creates a visible "slant" in the left margin.
+ *
+ * Strategy: for each `numId:ilvl` pair, find the most common (mode)
+ * indentLeft and indentHanging values, then apply them uniformly.
+ */
+function normalizeIndents(formats: ParagraphFormat[]): void {
+  // Collect all indent values per numId:ilvl key.
+  const leftCounts = new Map<string, Map<number, number>>();
+  const hangCounts = new Map<string, Map<number, number>>();
 
-  // ── Build text-fingerprint matching ────────────────────────────────────
-  // Create ordered list of OOXML paragraphs with their text fingerprints.
-  const ooxmlEntries = [...fmtMap.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([oIdx, fmt]) => ({ oIdx, fmt, text: fmt.plainText.trim() }));
+  for (const fmt of formats) {
+    if (fmt.numId === null || fmt.ilvl === null) continue;
+    const key = `${fmt.numId}:${fmt.ilvl}`;
 
-  // Match each Tiptap block to an OOXML paragraph by forward-scanning text.
-  // This handles paragraph count drift (mammoth drops/merges paragraphs).
-  const blockFmts: Array<ParagraphFormat | null> = [];
-  let scanPos = 0;
-
-  for (const block of blocks) {
-    const blockText = extractBlockText(block).trim();
-
-    if (!blockText) {
-      blockFmts.push(null);
-      continue;
+    if (fmt.indentLeft !== null) {
+      const counts = leftCounts.get(key) ?? new Map<number, number>();
+      counts.set(fmt.indentLeft, (counts.get(fmt.indentLeft) ?? 0) + 1);
+      leftCounts.set(key, counts);
     }
-
-    // Use first 40 chars as fingerprint for matching.
-    const fingerprint = blockText.slice(0, 40);
-    let matched: ParagraphFormat | null = null;
-
-    // Scan forward from current position (handles order preservation).
-    for (let j = scanPos; j < ooxmlEntries.length; j++) {
-      const entry = ooxmlEntries[j]!;
-      if (!entry.text) continue;
-      const oFingerprint = entry.text.slice(0, 40);
-
-      if (fingerprint === oFingerprint || fingerprint.startsWith(oFingerprint) || oFingerprint.startsWith(fingerprint)) {
-        matched = entry.fmt;
-        scanPos = j + 1;
-        break;
-      }
+    if (fmt.indentHanging !== null) {
+      const counts = hangCounts.get(key) ?? new Map<number, number>();
+      counts.set(fmt.indentHanging, (counts.get(fmt.indentHanging) ?? 0) + 1);
+      hangCounts.set(key, counts);
     }
-
-    blockFmts.push(matched);
   }
 
-  // Counter state: key "numId:ilvl" → current counter value.
-  // Initialised lazily per numId/ilvl pair on first encounter.
-  const counters = new Map<string, number>();
-  // Track the deepest ilvl seen per numId so we know when to reset sub-levels.
-  const lastIlvl = new Map<number, number>();
-
-  // Track the "context" indent level for continuation paragraphs.
-  // When a non-numbered paragraph sits between numbered ones, it should
-  // inherit the surrounding indent level.
-  let contextIndentLeft: number | null = null;
-
-  blocks.forEach((block, idx) => {
-    const fmt = blockFmts[idx] ?? null;
-
-    block.attrs = block.attrs ?? {};
-
-    // Per-paragraph explicit value → docDefault fallback → leave null (CSS wins).
-    block.attrs.textAlign =
-      fmt?.textAlign ?? docDefaults.textAlign ?? block.attrs.textAlign ?? null;
-
-    // Line height: apply a minimum floor so imported docs never look cramped.
-    // OOXML 1.15 (common in legal docs) is too tight in browser rendering.
-    // Floor of 1.3 preserves relative differences while ensuring readability.
-    const rawLineHeight =
-      fmt?.lineHeight ?? docDefaults.lineHeight ?? block.attrs.lineHeight ?? null;
-    if (rawLineHeight !== null) {
-      const numericLh = parseFloat(rawLineHeight);
-      block.attrs.lineHeight = isNaN(numericLh)
-        ? rawLineHeight
-        : String(Math.max(numericLh, 1.3));
+  // Find mode (most common value) for each key.
+  function mode(counts: Map<number, number>): number | null {
+    let best: number | null = null;
+    let bestCount = 0;
+    for (const [val, count] of counts) {
+      if (count > bestCount) { best = val; bestCount = count; }
     }
+    return best;
+  }
 
-    block.attrs.fontSize =
-      fmt?.fontSize ?? docDefaults.fontSize ?? block.attrs.fontSize ?? null;
+  const modeLeft = new Map<string, number>();
+  const modeHang = new Map<string, number>();
+  for (const [key, counts] of leftCounts) {
+    const m = mode(counts);
+    if (m !== null) modeLeft.set(key, m);
+  }
+  for (const [key, counts] of hangCounts) {
+    const m = mode(counts);
+    if (m !== null) modeHang.set(key, m);
+  }
 
-    // Spacing: apply smart minimum floors so paragraphs always have breathing room.
-    // OOXML spacingAfter=0 (common in legal docs) produces wall-of-text rendering.
-    // Floor of 4px ensures minimal visual separation between paragraphs.
-    if (fmt?.spacingBefore != null) {
-      block.attrs.spacingBefore = Math.max(fmt.spacingBefore, 2);
+  // Apply normalized values — only when the original is "close" to the mode.
+  // A tolerance of 10px catches the 1-2px drift from Google Docs rounding
+  // while preserving intentional outliers (e.g. paragraph 8.8 at 96px vs mode 43px).
+  const TOLERANCE = 10;
+  for (const fmt of formats) {
+    if (fmt.numId === null || fmt.ilvl === null) continue;
+    const key = `${fmt.numId}:${fmt.ilvl}`;
+    const normalLeft = modeLeft.get(key);
+    if (normalLeft !== undefined && fmt.indentLeft !== null && Math.abs(fmt.indentLeft - normalLeft) <= TOLERANCE) {
+      fmt.indentLeft = normalLeft;
     }
-    if (fmt?.spacingAfter != null) {
-      block.attrs.spacingAfter = Math.max(fmt.spacingAfter, 4);
+    const normalHang = modeHang.get(key);
+    if (normalHang !== undefined && fmt.indentHanging !== null && Math.abs(fmt.indentHanging - normalHang) <= TOLERANCE) {
+      fmt.indentHanging = normalHang;
     }
+  }
 
-    // ── List numbering data (needed by indentation below) ──────────────────
-    const { numId, ilvl } = fmt ?? { numId: null, ilvl: null };
+  // ── Phase 2: Align number start positions across levels ──────────────
+  // In legal contracts, section numbers (6., 7.) and sub-clause numbers
+  // (6.1, 6.2) should start at the same left position. OOXML often has
+  // different indent values per level, causing a visible "slant" where
+  // sub-clause numbers are shifted right relative to section numbers.
+  //
+  // For each numId, find the minimum "numStart" position (indentLeft -
+  // indentHanging) across all levels, then adjust indentHanging so all
+  // levels' numbers start at that position.
+  const numStartByNumId = new Map<number, number>();
+  for (const fmt of formats) {
+    if (fmt.numId === null || fmt.ilvl === null) continue;
+    if (fmt.indentLeft === null || fmt.indentHanging === null) continue;
+    const numStart = fmt.indentLeft - fmt.indentHanging;
+    const existing = numStartByNumId.get(fmt.numId);
+    if (existing === undefined || numStart < existing) {
+      numStartByNumId.set(fmt.numId, numStart);
+    }
+  }
 
-    // Indentation: use level-based indentation for numbered paragraphs.
-    // Raw OOXML twips produce nearly identical pixel values across indent levels
-    // (e.g., ilvl=0 → 48px, ilvl=1 → 43px — only 5px difference). Instead, we
-    // compute indent as (ilvl + 1) × INDENT_STEP to guarantee visual hierarchy.
-    // Non-numbered paragraphs keep their OOXML indent if explicit.
-    const INDENT_STEP = 36; // px per indent level
-    if (numId !== null && ilvl !== null) {
-      // Numbered paragraph: level-based indent with hanging indent for the label.
-      // ilvl=0 → 36px, ilvl=1 → 72px, ilvl=2 → 108px, etc.
-      block.attrs.indentLeft = (ilvl + 1) * INDENT_STEP;
-      // Hanging indent: the full indent step creates the standard legal document
-      // layout where the number sits at the left margin and body text wraps at
-      // the indent position. This avoids the jarring "sudden indent on line 2".
-      block.attrs.indentHanging = (ilvl + 1) * INDENT_STEP;
+  for (const fmt of formats) {
+    if (fmt.numId === null || fmt.ilvl === null) continue;
+    if (fmt.indentLeft === null || fmt.indentHanging === null) continue;
+    const targetStart = numStartByNumId.get(fmt.numId);
+    if (targetStart === undefined) continue;
+    const currentStart = fmt.indentLeft - fmt.indentHanging;
+    if (currentStart !== targetStart) {
+      // Increase hanging indent to push the number start position left.
+      fmt.indentHanging = fmt.indentLeft - targetStart;
+    }
+  }
+}
 
-      // Update context indent for continuation paragraphs.
-      contextIndentLeft = (ilvl + 1) * INDENT_STEP;
+function buildTiptapContent(
+  documentXml: string,
+  docDefaults: DocDefaults,
+  numbering: NumberingData,
+  relsMap: Map<string, string>,
+  styleProps?: StylePropsMap
+): JSONContent {
+  // Match <w:body> with or without attributes (e.g. mc:Ignorable="w14 w15").
+  const bodyMatch = documentXml.match(/<w:body[^>]*>([\s\S]*)<\/w:body>/);
+  const bodyXml = bodyMatch?.[1] ?? documentXml;
+
+  // ── Pass 1: Extract all ParagraphFormats ─────────────────────────────────
+  const topLevelRegex = /<w:tbl[\s\S]*?<\/w:tbl>|<w:p[ >][\s\S]*?<\/w:p>/g;
+  const formats: ParagraphFormat[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = topLevelRegex.exec(bodyXml)) !== null) {
+    const xml = match[0];
+
+    if (xml.startsWith("<w:tbl")) {
+      // Flatten table into constituent paragraphs. The editor does not register
+      // Table/TableRow/TableCell extensions (Phase 2), so table nodes in the
+      // JSON would cause setContent() to throw "Unknown node type: table".
+      const cellParaRegex = /<w:p[ >][\s\S]*?<\/w:p>/g;
+      let cellMatch: RegExpExecArray | null;
+      while ((cellMatch = cellParaRegex.exec(xml)) !== null) {
+        formats.push(extractParagraphFormat(cellMatch[0], relsMap, styleProps));
+      }
     } else {
-      // Non-numbered paragraph: use OOXML indent if explicit.
-      if (fmt?.indentLeft != null) {
-        block.attrs.indentLeft = fmt.indentLeft;
-        if (fmt.indentHanging != null) block.attrs.indentHanging = fmt.indentHanging;
-      } else if (contextIndentLeft !== null) {
-        // Continuation paragraph: no explicit indent, but sits within a numbered
-        // context. Apply the context indent so it aligns with the body text of
-        // surrounding numbered clauses (e.g. body text between 4.1 and 4.2).
-        // Only apply if the block has actual text content (skip empty paragraphs).
-        const blockText = extractBlockText(block).trim();
-        if (blockText.length > 0) {
-          block.attrs.indentLeft = contextIndentLeft;
-        }
-      }
+      formats.push(extractParagraphFormat(xml, relsMap, styleProps));
     }
+  }
 
-    // Reset context indent when we hit a non-indented numbered paragraph at ilvl=0
-    // or a paragraph that's clearly a new top-level section.
-    if (numId !== null && ilvl === 0) {
-      contextIndentLeft = INDENT_STEP; // ilvl=0 context
-    }
+  // ── Normalize indents across same numbering levels ───────────────────────
+  normalizeIndents(formats);
 
-    // ── List numbering ───────────────────────────────────────────────────────
-    let didPrependNumber = false;
-    if (numId !== null && ilvl !== null) {
-      const abstractNumId = numbering.numIdMap.get(numId);
-      if (abstractNumId !== undefined) {
-        const levels = numbering.abstractNums.get(abstractNumId);
-        const levelDef = levels?.[ilvl];
+  // ── Pass 2: Build Tiptap nodes from normalized formats ───────────────────
+  const state: NumberingState = {
+    counters: new Map(),
+    lastIlvl: new Map(),
+    contextIndentLeft: null,
+  };
 
-        if (levelDef && levelDef.numFmt !== "none" && levelDef.lvlText !== "") {
-          // Reset sub-levels when returning to a shallower ilvl.
-          const prevIlvl = lastIlvl.get(numId) ?? -1;
-          if (ilvl <= prevIlvl) {
-            // Clear all counters for deeper levels on this numId.
-            for (let deeper = ilvl + 1; deeper <= prevIlvl; deeper++) {
-              counters.delete(`${numId}:${deeper}`);
-            }
-          }
-          lastIlvl.set(numId, ilvl);
+  const blocks: JSONContent[] = [];
+  for (const fmt of formats) {
+    blocks.push(buildParagraphNode(fmt, docDefaults, numbering, state));
+  }
 
-          // Increment or initialise this level's counter.
-          const counterKey = `${numId}:${ilvl}`;
-          const prev = counters.get(counterKey);
-          const next = prev !== undefined ? prev + 1 : levelDef.start;
-          counters.set(counterKey, next);
-
-          // Render the level text template (e.g. "%1." → "2.", "%1.%2" → "1.3").
-          const label = renderLvlText(
-            levelDef.lvlText, numId, ilvl, counters, numbering
-          );
-
-          if (label) {
-            // Check if mammoth already included a number prefix in the text.
-            // If the existing text starts with a number pattern (e.g. "5.21 ",
-            // "2.2 ", "(a) "), skip prepending to avoid duplicates like "1. 5.21".
-            const existingText = extractBlockText(block).trimStart();
-            const hasExistingNumber = /^[\d]+[\.\)]\s|^\([a-z]+\)\s|^[ivxlcdm]+\.\s|^\d+\.\d+\s/i.test(existingText);
-
-            if (!hasExistingNumber) {
-              // Prepend the number as a plain text node at the start of the paragraph.
-              // A trailing space separates the number from the clause body text.
-              const numberNode: JSONContent = { type: "text", text: `${label} ` };
-              block.content = [numberNode, ...(block.content ?? [])];
-              didPrependNumber = true;
-            }
-          }
-        }
-      }
-    }
-
-    // ── Per-run font injection ────────────────────────────────────────────────
-    // Apply fontFamily marks from OOXML per-run data. We walk the Tiptap text
-    // nodes and the OOXML runs in parallel using character offsets. When a run
-    // has a fontFamily that differs from the document default, we add a textStyle
-    // mark with fontFamily to the corresponding text node(s).
-    if (fmt?.runs && fmt.runs.length > 0 && block.content) {
-      // Build a character→font map from the OOXML runs.
-      const charFonts: Array<{ start: number; end: number; fontFamily: string }> = [];
-      let charOffset = 0;
-      for (const run of fmt.runs) {
-        if (run.fontFamily) {
-          charFonts.push({
-            start: charOffset,
-            end: charOffset + run.text.length,
-            fontFamily: run.fontFamily,
-          });
-        }
-        charOffset += run.text.length;
-      }
-
-      // Apply font marks to Tiptap text nodes using character offsets.
-      if (charFonts.length > 0) {
-        let tiptapOffset = 0;
-        // Skip the prepended number node if we added one.
-        const startIdx = didPrependNumber ? 1 : 0;
-        for (let i = startIdx; i < block.content.length; i++) {
-          const inline = block.content[i]!;
-          if (inline.type !== "text" || !inline.text) continue;
-
-          const nodeStart = tiptapOffset;
-          const nodeEnd = tiptapOffset + inline.text.length;
-
-          // Find the dominant font for this text node's character range.
-          const overlapping = charFonts.filter(
-            (cf) => cf.start < nodeEnd && cf.end > nodeStart
-          );
-          if (overlapping.length > 0) {
-            // Use the font that covers the most characters in this node.
-            const best = overlapping.reduce((a, b) => {
-              const aOverlap = Math.min(a.end, nodeEnd) - Math.max(a.start, nodeStart);
-              const bOverlap = Math.min(b.end, nodeEnd) - Math.max(b.start, nodeStart);
-              return bOverlap > aOverlap ? b : a;
-            });
-            inline.marks = inline.marks ?? [];
-            // Check if there's already a textStyle mark to extend.
-            const existingTextStyle = inline.marks.find(
-              (m: JSONContent) => m.type === "textStyle"
-            );
-            if (existingTextStyle) {
-              existingTextStyle.attrs = existingTextStyle.attrs ?? {};
-              existingTextStyle.attrs.fontFamily = best.fontFamily;
-            } else {
-              inline.marks.push({
-                type: "textStyle",
-                attrs: { fontFamily: best.fontFamily },
-              });
-            }
-          }
-          tiptapOffset = nodeEnd;
-        }
-      }
-    }
-  });
+  return {
+    type: "doc",
+    content: [{ type: "page", content: blocks }],
+  };
 }
 
 /**
- * Extract plain text from a Tiptap block node by concatenating all text children.
- * Used for text-fingerprint matching between OOXML and Tiptap paragraphs.
+ * Build a Tiptap paragraph node from a ParagraphFormat.
+ *
+ * Handles:
+ *   - Text content from runs (with bold/italic/underline/strike/link/font marks)
+ *   - Paragraph attributes (textAlign, lineHeight, fontSize, spacing, indent)
+ *   - List numbering (counter state machine, number prepending)
+ *   - Continuation paragraph indentation
+ *   - Duplicate number detection
  */
-function extractBlockText(block: JSONContent): string {
-  if (!block.content) return "";
-  return block.content
-    .filter((c) => c.type === "text" && c.text)
-    .map((c) => c.text!)
-    .join("");
+function buildParagraphNode(
+  fmt: ParagraphFormat,
+  docDefaults: DocDefaults,
+  numbering: NumberingData,
+  state: NumberingState
+): JSONContent {
+  // ── Build text content from runs ──────────────────────────────────────────
+  const content: JSONContent[] = [];
+
+  for (const run of fmt.runs) {
+    const marks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
+    if (run.bold) marks.push({ type: "bold" });
+    if (run.italic) marks.push({ type: "italic" });
+    if (run.underline) marks.push({ type: "underline" });
+    if (run.strike) marks.push({ type: "strike" });
+    if (run.linkHref) marks.push({ type: "link", attrs: { href: run.linkHref, target: "_blank" } });
+
+    // Font marks go on a textStyle mark (fontFamily and/or fontSize).
+    const textStyleAttrs: Record<string, string> = {};
+    if (run.fontFamily) textStyleAttrs.fontFamily = run.fontFamily;
+    if (run.fontSize) textStyleAttrs.fontSize = run.fontSize;
+    if (Object.keys(textStyleAttrs).length > 0) {
+      marks.push({ type: "textStyle", attrs: textStyleAttrs });
+    }
+
+    const node: JSONContent = { type: "text", text: run.text };
+    if (marks.length > 0) node.marks = marks;
+    content.push(node);
+  }
+
+  // ── Build paragraph attributes ────────────────────────────────────────────
+  const attrs: Record<string, unknown> = {};
+
+  // Text align: explicit → docDefault → null (CSS wins).
+  const textAlign = fmt.textAlign ?? docDefaults.textAlign ?? null;
+  if (textAlign) attrs.textAlign = textAlign;
+
+  // Line height with minimum floor (1.3) so imported docs aren't cramped.
+  const rawLineHeight = fmt.lineHeight ?? docDefaults.lineHeight ?? null;
+  if (rawLineHeight !== null) {
+    const numericLh = parseFloat(rawLineHeight);
+    attrs.lineHeight = isNaN(numericLh) ? rawLineHeight : String(Math.max(numericLh, 1.3));
+  }
+
+  // Font size: explicit → docDefault → null.
+  const fontSize = fmt.fontSize ?? docDefaults.fontSize ?? null;
+  if (fontSize) attrs.fontSize = fontSize;
+
+  // Spacing with minimum floors for readability.
+  if (fmt.spacingBefore != null) {
+    attrs.spacingBefore = Math.max(fmt.spacingBefore, 2);
+  }
+  if (fmt.spacingAfter != null) {
+    attrs.spacingAfter = Math.max(fmt.spacingAfter, 4);
+  }
+
+  // ── Indentation and numbering ─────────────────────────────────────────────
+  const { numId, ilvl } = fmt;
+
+  if (numId !== null && ilvl !== null) {
+    // Numbered paragraph: use actual OOXML indent values from <w:ind>.
+    // Falls back to level-based computed indent if OOXML values are absent.
+    const fallbackIndent = (ilvl + 1) * INDENT_STEP;
+    attrs.indentLeft = fmt.indentLeft ?? fallbackIndent;
+    if (fmt.indentHanging != null) {
+      attrs.indentHanging = fmt.indentHanging;
+    } else {
+      attrs.indentHanging = fallbackIndent;
+    }
+    state.contextIndentLeft = attrs.indentLeft as number;
+
+    // ── List numbering (counter state machine) ──────────────────────────────
+    const abstractNumId = numbering.numIdMap.get(numId);
+    if (abstractNumId !== undefined) {
+      const levels = numbering.abstractNums.get(abstractNumId);
+      const levelDef = levels?.[ilvl];
+
+      if (levelDef && levelDef.numFmt !== "none" && levelDef.lvlText !== "") {
+        // Reset sub-levels when returning to a shallower ilvl.
+        const prevIlvl = state.lastIlvl.get(numId) ?? -1;
+        if (ilvl <= prevIlvl) {
+          for (let deeper = ilvl + 1; deeper <= prevIlvl; deeper++) {
+            state.counters.delete(`${numId}:${deeper}`);
+          }
+        }
+        state.lastIlvl.set(numId, ilvl);
+
+        // Increment or initialise this level's counter.
+        const counterKey = `${numId}:${ilvl}`;
+        const prev = state.counters.get(counterKey);
+        const next = prev !== undefined ? prev + 1 : levelDef.start;
+        state.counters.set(counterKey, next);
+
+        // Render the level text template (e.g. "%1." → "2.", "%1.%2" → "1.3").
+        const label = renderLvlText(levelDef.lvlText, numId, ilvl, state.counters, numbering);
+
+        if (label) {
+          // Check for duplicate number text baked into the paragraph runs.
+          const existingText = content
+            .filter(c => c.type === "text" && c.text)
+            .map(c => c.text!)
+            .join("")
+            .trimStart();
+          const hasExistingNumber = /^[\d]+[\.\)]\s|^\([a-z]+\)\s|^[ivxlcdm]+\.\s|^\d+\.\d+\s/i.test(existingText);
+
+          if (!hasExistingNumber) {
+            content.unshift({ type: "text", text: `${label} ` });
+          }
+        }
+      }
+    }
+  } else {
+    // Non-numbered paragraph.
+    if (fmt.indentLeft != null) {
+      attrs.indentLeft = fmt.indentLeft;
+      if (fmt.indentHanging != null) attrs.indentHanging = fmt.indentHanging;
+    } else if (state.contextIndentLeft !== null) {
+      // Continuation paragraph: inherit context indent from surrounding numbered
+      // clauses (e.g. body text between 4.1 and 4.2).
+      const plainText = content
+        .filter(c => c.type === "text" && c.text)
+        .map(c => c.text!)
+        .join("")
+        .trim();
+      if (plainText.length > 0) {
+        attrs.indentLeft = state.contextIndentLeft;
+      }
+    }
+  }
+
+  // Note: OOXML "Heading1"–"Heading6" styles are NOT converted to Tiptap heading
+  // nodes. In legal contracts, heading styles are used for numbered clause
+  // formatting (bold, font size), not for visual heading hierarchy. Converting
+  // them to <h1>–<h6> would give them browser/editor heading sizes (24px, 20px,
+  // etc.) when they should be the same size as body text. The bold/italic
+  // inheritance from parseStylesRunProps() already handles the formatting.
+
+  return {
+    type: "paragraph",
+    attrs,
+    ...(content.length > 0 ? { content } : {}),
+  };
 }
 
-// ─── mammoth configuration ────────────────────────────────────────────────────
-
 /**
- * mammoth style map entries that extend the default conversion.
- *
- * "u => u"     — preserve Word underline as <u>. mammoth strips underline by
- *                default (HTML underline is often confused with links). For
- *                contracts, underline is semantic: it marks defined terms.
- *
- * "strike => s" — preserve strikethrough as <s>.
- *
- * "b => strong" — already the mammoth default; listed explicitly for clarity.
- * "i => em"     — already the mammoth default.
- *
- * Color handling: mammoth preserves <span style="color:..."> when it encounters
- * Word colour runs. No custom style map entry needed for this.
- *
- * Note: font sizes and alignments are NOT handled through mammoth style maps.
- * We extract those directly from the OOXML XML in Pass 1 and inject them
- * via injectFormatting() after generateJSON().
+ * Build a Tiptap table node from a <w:tbl>...</w:tbl> XML string.
+ * Parses rows (<w:tr>), cells (<w:tc>), and cell paragraphs (<w:p>).
  */
-const MAMMOTH_STYLE_MAP = [
-  "u => u",
-  "strike => s",
-  // ── Heading style demotion ────────────────────────────────────────────────
-  // Legal contracts frequently apply Word "Heading" named styles to numbered
-  // list paragraphs (e.g. all of "Section 1.", "1.1 This agreement…" using
-  // Heading1 style). mammoth's default maps heading styles to <h1>–<h6>, which
-  // the editor renders at 24px/20px/18px — far too large for contract body text.
-  //
-  // We demote all heading styles to <p>:
-  //   - Visual hierarchy is preserved through bold run properties (mammoth keeps
-  //     <strong>) and OOXML indentation injected in injectFormatting().
-  //   - Documents with genuine headings (specifications, proposals) will also
-  //     produce <p> elements, which is acceptable — Pact is a contract editor
-  //     where the numbered-clause structure is the primary document model.
-  //
-  // Future: if users need semantic heading structure, we can detect non-numbered
-  // Heading paragraphs (no <w:numPr>) and restore them in a later pass.
-  "p[style-name='heading 1'] => p:fresh",
-  "p[style-name='heading 2'] => p:fresh",
-  "p[style-name='heading 3'] => p:fresh",
-  "p[style-name='heading 4'] => p:fresh",
-  "p[style-name='heading 5'] => p:fresh",
-  "p[style-name='heading 6'] => p:fresh",
-];
+function buildTableNode(
+  tblXml: string,
+  docDefaults: DocDefaults,
+  numbering: NumberingData,
+  relsMap: Map<string, string>,
+  state: NumberingState
+): JSONContent {
+  const rows: JSONContent[] = [];
+  const trRegex = /<w:tr[ >][\s\S]*?<\/w:tr>/g;
+  let trMatch: RegExpExecArray | null;
 
-// ─── Extensions for generateJSON ─────────────────────────────────────────────
+  while ((trMatch = trRegex.exec(tblXml)) !== null) {
+    const trXml = trMatch[0];
+    const cells: JSONContent[] = [];
+    const tcRegex = /<w:tc[ >][\s\S]*?<\/w:tc>/g;
+    let tcMatch: RegExpExecArray | null;
 
-/**
- * The same Tiptap extensions used in ContractEditor, minus collaboration-only
- * extensions (Collaboration, Placeholder) which don't affect HTML→JSON parsing.
- *
- * IMPORTANT: this list must stay in sync with ContractEditor's extensions array.
- * When an extension is added to the editor, add it here too. Otherwise imported
- * documents will have marks/attrs that the server-side schema doesn't recognise,
- * causing silent data loss during import.
- *
- * `paragraph: false` in StarterKit disables the stock paragraph node.
- * ParagraphFormatting replaces it with our extended version that accepts
- * lineHeight, spacingBefore, spacingAfter, and fontSize attrs.
- */
-const GENERATE_JSON_EXTENSIONS = [
-  StarterKit.configure({
-    undoRedo: false,
-    // Keep StarterKit's default doc node (content: "block+").
-    // We do NOT include PagedDocument here: generateJSON produces a flat
-    // doc → [blocks] structure, and import() wraps it in a page node manually.
-    // Including PagedDocument would cause generateJSON to auto-wrap blocks in a
-    // page node, which import() then wraps again → doc > page > page (nested bug).
-    paragraph: false,
-    // Disable StarterKit's built-in underline (added in Tiptap v3) so we can
-    // register it explicitly below. This prevents the "duplicate extension" warning
-    // while keeping Underline in the schema for mammoth's "u => u" styleMap output.
-    underline: false,
-  }),
-  ParagraphFormatting,
-  Page,
-  Underline,
-  TextAlign.configure({ types: ["heading", "paragraph"] }),
-  TextStyle,
-  Color,
-  Highlight.configure({ multicolor: true }),
-  FontSize,
-  FontFamily,
-  CommentMark,
-  InsertionMark,
-  DeletionMark,
-];
+    while ((tcMatch = tcRegex.exec(trXml)) !== null) {
+      const tcXml = tcMatch[0];
+      const cellContent: JSONContent[] = [];
+      const pRegex = /<w:p[ >][\s\S]*?<\/w:p>/g;
+      let pMatch: RegExpExecArray | null;
+
+      while ((pMatch = pRegex.exec(tcXml)) !== null) {
+        const fmt = extractParagraphFormat(pMatch[0], relsMap);
+        const paraNode = buildParagraphNode(fmt, docDefaults, numbering, state);
+        cellContent.push(paraNode);
+      }
+
+      // Table cells must have at least one paragraph (Tiptap schema requirement).
+      if (cellContent.length === 0) {
+        cellContent.push({ type: "paragraph" });
+      }
+
+      // Extract colspan from <w:gridSpan> in table cell properties.
+      const tcPrMatch = tcXml.match(/<w:tcPr>([\s\S]*?)<\/w:tcPr>/);
+      const tcPrXml = tcPrMatch?.[1] ?? "";
+      const gridSpanMatch = tcPrXml.match(/<w:gridSpan\s+w:val="(\d+)"/);
+      const colSpan = gridSpanMatch ? parseInt(gridSpanMatch[1]!, 10) : 1;
+
+      const cellNode: JSONContent = {
+        type: "tableCell",
+        content: cellContent,
+      };
+      if (colSpan > 1) {
+        cellNode.attrs = { colspan: colSpan };
+      }
+
+      cells.push(cellNode);
+    }
+
+    rows.push({ type: "tableRow", content: cells });
+  }
+
+  return { type: "table", content: rows };
+}
 
 // ─── Comment parsing from OOXML ──────────────────────────────────────────────
 
@@ -1252,7 +1423,7 @@ function parseCommentsXml(xml: string): Map<string, WordComment> {
     const textRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
     let textMatch: RegExpExecArray | null;
     while ((textMatch = textRegex.exec(commentXml)) !== null) {
-      textParts.push(textMatch[1] ?? "");
+      textParts.push(decodeXmlEntities(textMatch[1] ?? ""));
     }
 
     const dateStr = dateMatch?.[1];
@@ -1290,7 +1461,7 @@ function parseCommentsExtendedXml(xml: string): Map<string, string> {
  * Character offsets are computed within the paragraph's text content (the
  * concatenation of all <w:t> elements in the paragraph). This allows precise
  * mark placement by splitting Tiptap text nodes at the exact character positions,
- * regardless of how mammoth re-segments text runs.
+ * regardless of how runs are segmented in the OOXML.
  */
 interface CommentAnchor {
   /** 0-based index of the paragraph that contains the commentRangeStart element. */
@@ -1313,7 +1484,7 @@ interface CommentAnchor {
  *      then compute the character offset within that paragraph's text where the
  *      anchor begins and ends.
  *
- * This is deterministic and doesn't depend on mammoth's text-run segmentation.
+ * This is deterministic and handles all run segmentation patterns.
  */
 function parseCommentRanges(documentXml: string): Map<string, CommentAnchor> {
   const map = new Map<string, CommentAnchor>();
@@ -1342,12 +1513,13 @@ function parseCommentRanges(documentXml: string): Map<string, CommentAnchor> {
     const tRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
     let tMatch: RegExpExecArray | null;
     while ((tMatch = tRegex.exec(pXml)) !== null) {
+      const decoded = decodeXmlEntities(tMatch[1] ?? "");
       texts.push({
         xmlPos: pXmlStart + tMatch.index,
-        text: tMatch[1] ?? "",
+        text: decoded,
         charStart: charOffset,
       });
-      charOffset += (tMatch[1] ?? "").length;
+      charOffset += decoded.length;
     }
 
     paragraphs.push({ xmlStart: pXmlStart, xmlEnd: pXmlEnd, texts, totalChars: charOffset });
@@ -1565,16 +1737,15 @@ interface TrackedChange {
  * from each, and compute character offsets within the paragraph for precise
  * mark placement.
  *
- * Key insight: mammoth strips w:ins (keeps the text as normal) and drops w:del
- * (removes the text entirely). So:
- *   - For insertions: the text IS in mammoth's output (just unmarked). We need
- *     to find it and apply InsertionMark.
- *   - For deletions: the text is NOT in mammoth's output. We need to inject it
- *     as new text nodes with DeletionMark applied.
+ * For tracked changes, we compute character offsets in the "accepted" text
+ * (insertions included as normal text, deletions excluded). This matches
+ * how buildTiptapContent() renders the document: insertions are normal text
+ * (to be marked), deletions are absent (to be injected).
  *
- * We handle this by computing character offsets in the "accepted" text
- * (text as mammoth would see it — insertions included, deletions excluded).
- * Deletions are injected at their position in the accepted flow.
+ *   - Insertions: text IS in the Tiptap output (just unmarked). We find it
+ *     and apply InsertionMark.
+ *   - Deletions: text is NOT in the Tiptap output. We inject it as new text
+ *     nodes with DeletionMark applied.
  */
 function parseTrackedChanges(documentXml: string): TrackedChange[] {
   const changes: TrackedChange[] = [];
@@ -1583,11 +1754,11 @@ function parseTrackedChanges(documentXml: string): TrackedChange[] {
   let paraIdx = 0;
 
   while ((pMatch = paragraphRegex.exec(documentXml)) !== null) {
-    const pXml = pMatch[0];
+    // Strip SDT wrappers so <w:ins>/<w:del> inside <w:sdtContent> are exposed.
+    const pXml = stripSdtWrappers(pMatch[0]);
 
     // Walk through the paragraph content sequentially, tracking character position
-    // in the "accepted" text (what mammoth sees: insertions are normal text,
-    // deletions are invisible).
+    // in the "accepted" text (insertions are normal text, deletions invisible).
     let acceptedCharPos = 0;
 
     // Find all w:ins, w:del, and plain w:r elements in order.
@@ -1609,17 +1780,18 @@ function parseTrackedChanges(documentXml: string): TrackedChange[] {
         const date = dateStr ? new Date(dateStr) : null;
 
         // Extract text from runs inside the change element.
+        // Insertions use <w:t>, deletions use <w:delText>.
         const textParts: string[] = [];
-        const tRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
+        const tRegex = /<w:(?:t|delText)[^>]*>([^<]*)<\/w:(?:t|delText)>/g;
         let tMatch: RegExpExecArray | null;
         while ((tMatch = tRegex.exec(innerXml)) !== null) {
-          textParts.push(tMatch[1] ?? "");
+          textParts.push(decodeXmlEntities(tMatch[1] ?? ""));
         }
         const text = textParts.join("");
         if (!text) continue;
 
         if (changeType === "ins") {
-          // Insertion: text is in mammoth's output at the current acceptedCharPos.
+          // Insertion: text is in the accepted flow at the current position.
           changes.push({
             type: "insert",
             author,
@@ -1632,8 +1804,8 @@ function parseTrackedChanges(documentXml: string): TrackedChange[] {
           // Insertion text IS in the accepted flow.
           acceptedCharPos += text.length;
         } else {
-          // Deletion: text is NOT in mammoth's output. Record the position where
-          // it should be injected (at the current accepted position).
+          // Deletion: text is NOT in the accepted flow. Record the position
+          // where it should be injected.
           changes.push({
             type: "delete",
             author,
@@ -1651,7 +1823,7 @@ function parseTrackedChanges(documentXml: string): TrackedChange[] {
         const tRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
         let tMatch: RegExpExecArray | null;
         while ((tMatch = tRegex.exec(elMatch[0])) !== null) {
-          textParts.push(tMatch[1] ?? "");
+          textParts.push(decodeXmlEntities(tMatch[1] ?? ""));
         }
         acceptedCharPos += textParts.join("").length;
       }
@@ -1670,7 +1842,7 @@ function parseTrackedChanges(documentXml: string): TrackedChange[] {
  * it with an insertionMark.
  *
  * Deletions: inject new text nodes with deletionMark at the specified position.
- * These text nodes contain the deleted text (which mammoth dropped).
+ * These text nodes contain the deleted text (absent from the accepted flow).
  *
  * Returns the ImportedRedline[] array for database insertion.
  */
@@ -1694,9 +1866,29 @@ function injectTrackedChanges(
     const block = blocks[paraIdx];
     if (!block?.content) continue;
 
+    // Compute the offset introduced by the numbering prefix (e.g. "8.7 ").
+    // buildParagraphNode() prepends a text node like "8.7 " for numbered
+    // paragraphs, but parseTrackedChanges() computes character offsets from
+    // the OOXML text which doesn't include this prefix. We need to shift
+    // all charStart/charEnd values by the prefix length.
+    let labelOffset = 0;
+    if (block.content.length > 0) {
+      const firstNode = block.content[0]!;
+      if (firstNode.type === "text" && firstNode.text) {
+        const match = firstNode.text.match(/^[\d]+[\.\)]+\s|^\([a-z]+\)\s|^[ivxlcdm]+\.\s|^\d+\.\d+[\.\s]/i);
+        if (match) {
+          labelOffset = match[0].length;
+        }
+      }
+    }
+
     // Sort changes by charStart descending so we process from end to start.
     // This ensures offset stability when we split/inject nodes.
-    const sorted = [...paraChanges].sort((a, b) => b.charStart - a.charStart);
+    const sorted = [...paraChanges].sort((a, b) => b.charStart - a.charStart).map(c => ({
+      ...c,
+      charStart: c.charStart + labelOffset,
+      charEnd: c.charEnd + labelOffset,
+    }));
 
     for (const change of sorted) {
       const redlineId = randomUUID();
@@ -1844,12 +2036,14 @@ export class DocxImporter {
    * @throws Error if the file cannot be parsed as a .docx.
    */
   async import(buffer: Buffer): Promise<ImportResult> {
-    // ── Pass 1A: Extract OOXML files from the ZIP archive ─────────────────
+    // ── Extract OOXML files from the ZIP archive ────────────────────────────
     let coreXml: string | null = null;
     let documentXml: string | null = null;
     let stylesXml: string | null = null;
     let commentsXml: string | null = null;
     let commentsExtXml: string | null = null;
+    let relsXml: string | null = null;
+    let numberingXml: string | null = null;
 
     try {
       const zip = await JSZip.loadAsync(buffer);
@@ -1868,94 +2062,77 @@ export class DocxImporter {
 
       const commentsExtFile = zip.file("word/commentsExtended.xml");
       if (commentsExtFile) commentsExtXml = await commentsExtFile.async("string");
+
+      const relsFile = zip.file("word/_rels/document.xml.rels");
+      if (relsFile) relsXml = await relsFile.async("string");
+
+      const numberingFile = zip.file("word/numbering.xml");
+      if (numberingFile) numberingXml = await numberingFile.async("string");
     } catch {
       // Zip extraction failed — the buffer may not be a valid .docx.
-      // mammoth will also fail below and throw a clearer error.
     }
 
-    // ── Pass 1B: Parse OOXML data ─────────────────────────────────────────
+    // ── Parse OOXML data ────────────────────────────────────────────────────
     const metadata = coreXml ? parseCoreXml(coreXml) : emptyMetadata();
-    const fmtMap = documentXml ? parseDocumentXml(documentXml) : new Map<number, ParagraphFormat>();
     const docDefaults = stylesXml ? parseStylesXml(stylesXml) : emptyDocDefaults();
     const pageSetup = documentXml ? parsePageSetup(documentXml) : null;
+    const numbering = numberingXml
+      ? parseNumberingXml(numberingXml)
+      : { abstractNums: new Map<number, LevelDef[]>(), numIdMap: new Map<number, number>() };
+    const relsMap = relsXml ? parseRels(relsXml) : new Map<string, string>();
 
-    // ── Pass 1B2: Parse list numbering definitions ─────────────────────────
-    // word/numbering.xml contains the list definitions referenced by paragraphs
-    // via <w:numPr>. We parse them here so the formatting injector can compute
-    // and prepend the correct list number to each numbered paragraph.
-    let numbering: NumberingData = { abstractNums: new Map(), numIdMap: new Map() };
-    try {
-      const numberingFile = (await JSZip.loadAsync(buffer)).file("word/numbering.xml");
-      if (numberingFile) {
-        const numberingXml = await numberingFile.async("string");
-        numbering = parseNumberingXml(numberingXml);
-      }
-    } catch {
-      // numbering.xml is absent or unreadable — numbered paragraphs will render
-      // without list number prefixes. This is acceptable for documents that have
-      // no lists (e.g. simple NDA templates).
-    }
-
-    // ── Pass 1B3: Extract dominant font ───────────────────────────────────
+    // ── Extract dominant font ────────────────────────────────────────────────
     const docDefaultFont =
       stylesXml && documentXml
         ? extractDominantFont(stylesXml, documentXml)
         : null;
 
-    // ── Pass 1C: Parse comments ───────────────────────────────────────────
+    // ── Extract body XML for paragraph-index-sensitive operations ──────────
+    // parseCommentRanges() and parseTrackedChanges() compute paragraph indices
+    // by matching <w:p> elements. These indices must align with
+    // collectBlockNodes(), which only sees paragraphs produced by
+    // buildTiptapContent() (body-only). Using the full documentXml would
+    // include header/footer paragraphs and shift all indices.
+    let bodyXml: string | null = null;
+    if (documentXml) {
+      const bodyMatch = documentXml.match(/<w:body[^>]*>([\s\S]*)<\/w:body>/);
+      bodyXml = bodyMatch?.[1] ?? documentXml;
+    }
+
+    // ── Parse comments ──────────────────────────────────────────────────────
     const wordComments = commentsXml
       ? parseCommentsXml(commentsXml)
       : new Map<string, WordComment>();
-    const commentRanges = documentXml
-      ? parseCommentRanges(documentXml)
+    const commentRanges = bodyXml
+      ? parseCommentRanges(bodyXml)
       : new Map<string, CommentAnchor>();
     const commentParenting = commentsExtXml
       ? parseCommentsExtendedXml(commentsExtXml)
       : new Map<string, string>();
 
-    // ── Pass 2: mammoth HTML conversion ───────────────────────────────────
-    const mammothResult = await mammoth.convertToHtml(
-      { buffer },
-      { styleMap: MAMMOTH_STYLE_MAP }
-    );
-    const html = mammothResult.value;
+    // ── Parse style run properties (bold, italic from named styles) ────────
+    const styleProps = stylesXml ? parseStylesRunProps(stylesXml) : new Map();
 
-    // ── generateJSON: HTML → Tiptap JSON ──────────────────────────────────
-    const raw = generateJSON(html, GENERATE_JSON_EXTENSIONS);
+    // ── Build Tiptap JSON directly from OOXML ───────────────────────────────
+    const content = documentXml
+      ? buildTiptapContent(documentXml, docDefaults, numbering, relsMap, styleProps)
+      : { type: "doc" as const, content: [{ type: "page" as const, content: [] as JSONContent[] }] };
 
-    // Wrap all top-level blocks in a single page node.
-    // The client-side pagination plugin splits it into multiple pages on
-    // first render, using actual DOM measurements for accurate split points.
-    const wrappedContent: JSONContent = {
-      type: "doc",
-      content: [{ type: "page", content: raw.content }],
-    };
+    // ── Post-process: inject comment marks ──────────────────────────────────
+    const markIdMap = injectCommentMarks(content, commentRanges, wordComments);
 
-    // ── Post-process: inject OOXML formatting attrs + list numbers ─────────
-    injectFormatting(wrappedContent, fmtMap, docDefaults, numbering);
+    // ── Post-process: inject tracked changes (redlines) ─────────────────────
+    const trackedChanges = bodyXml ? parseTrackedChanges(bodyXml) : [];
+    const importedRedlines = injectTrackedChanges(content, trackedChanges);
 
-    // ── Post-process: inject comment marks into the Tiptap JSON ───────────
-    const markIdMap = injectCommentMarks(wrappedContent, commentRanges, wordComments);
-
-    // ── Post-process: inject tracked changes (redlines) ─────────────────
-    const trackedChanges = documentXml ? parseTrackedChanges(documentXml) : [];
-    const importedRedlines = injectTrackedChanges(wrappedContent, trackedChanges);
-
-    // ── Build ImportedComment array ───────────────────────────────────────
+    // ── Build ImportedComment array ─────────────────────────────────────────
     const importedComments: ImportedComment[] = [];
     for (const [wordId, comment] of wordComments) {
       const anchorMarkId = markIdMap.get(wordId);
-      if (!anchorMarkId) continue; // Comment has no anchor range in the document — skip.
+      if (!anchorMarkId) continue;
 
-      // Check if this comment is a reply via commentsExtended parenting.
-      // Note: commentsExtended uses paraId, not comment id. For simplicity,
-      // we treat all comments as top-level in Phase 2 and handle threading
-      // via the parentWordCommentId field for the import API to process.
       let parentWordCommentId: string | null = null;
       for (const [paraId, parentParaId] of commentParenting) {
-        // This is a simplified mapping — in practice, matching paraId to
-        // comment ID requires parsing paragraph IDs from comments.xml too.
-        // For Phase 2, we skip extended threading and treat all as top-level.
         void paraId;
         void parentParaId;
       }
@@ -1972,7 +2149,7 @@ export class DocxImporter {
     }
 
     return {
-      content: wrappedContent,
+      content,
       metadata,
       comments: importedComments,
       redlines: importedRedlines,

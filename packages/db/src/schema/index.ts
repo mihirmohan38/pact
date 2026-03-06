@@ -8,6 +8,8 @@
 //   4. Run `pnpm db:migrate` to apply it
 export * from "./auth";
 export * from "./contracts"; // includes contractDocuments
+export * from "./contract-accesses"; // Phase 5: per-person invite rows
+export * from "./invite-tokens";     // Phase 5: one-time magic link tokens
 export * from "./comments";
 export * from "./redlines";
 export * from "./sharing";

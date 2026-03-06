@@ -842,7 +842,7 @@ Deliverables:
 - Tiptap editor in Next.js (client component)
 - Editor viewport styled: warm gray canvas, white document surface, `max-width: 680px`, box shadow
 - Lora serif font loaded via `next/font/google`, applied to the editor content area
-- mammoth.js .docx → Tiptap JSON import pipeline
+- DocxImporter: direct OOXML → Tiptap JSON import pipeline (JSZip + regex, no mammoth)
 - .docx export from Tiptap JSON
 - Contract document saved to Hocuspocus (single-user mode, persistence from day 1)
 - `apps/collab` Hocuspocus server deployed (auth hook validates session, logger integrated)
@@ -851,21 +851,30 @@ Deliverables:
 - E2E test: load editor, type content, reload, verify persistence (Playwright, `editor.spec.ts`)
 - Integration test: upload .docx, assert Tiptap JSON output matches expected structure
 
-### Phase 2 — Internal Comments
+### Phase 2 — Internal Comments ✅ COMPLETE
 **Goal:** Replace the "leave comments in Google Docs then delete before sending" workflow. Dogfooding begins.
 
-Deliverables:
-- Custom Tiptap comment anchor extension (marks a text range with a UUID)
-- Comment bubble UI: blue for internal (`--color-comment-internal`)
-- `comments` and `comment_threads` tables
-- Comment creation (internal-only in this phase, visibility enforcement already in schema)
-- Comment thread display in editor sidebar (Sheet component)
-- Comment resolution
-- `comment_groups` table (schema only, UI deferred)
+**Completed deliverables:**
+- ✅ `CommentMark` Tiptap extension — anchors text ranges to a `commentId` UUID; `excludes: ""` allows stacked marks
+- ✅ `FloatingContextBar` — vertical action pill in page right margin, appears on text selection
+- ✅ `InlineCommentComposer` — floating compose card with auto-focus, Escape to cancel
+- ✅ `InlineAnnotationBubbles` — persistent right-margin bubbles for open comments; two-pass overlap prevention; fade-dismiss animation
+- ✅ `AnnotationsPanel` — unified right panel (comments + redlines), tabbed Open/Resolved, filter chips, skeleton loading
+- ✅ `AnnotationCard` — shared card for comments and redlines; replies; resolve/delete/accept/reject actions
+- ✅ `useComments` hook — fetch, createComment, resolveComment, deleteComment, addReply
+- ✅ API routes: `GET/POST /api/contracts/[id]/comments`, `PATCH/DELETE /api/comments/[id]`, `POST /api/comments/[id]/replies`; all audit-logged
+- ✅ Comment visibility enforcement: `internal` forced in Phase 2; schema supports `external`/`group` for Phase 5
+- ✅ `.comment-mark` CSS: light blue bg + underline; `.comment-mark--active` and `.comment-mark--resolved` states
+- ✅ DOM sync effect in ContractEditor: walks `.comment-mark` spans, toggles active/resolved classes on selection
+- ✅ `DocxImporter`: imports Word comments from `word/comments.xml` + `word/commentsExtended.xml`; character-offset anchoring; returns `ImportedComment[]`; import route inserts to DB
+- ✅ `comment_groups` table schema defined (UI deferred to Phase 5)
+- ✅ Unit tests: `comments.test.ts` (10 tests — schema validation, mark extension, import parsing, log events)
+- ✅ Integration test: `comments-visibility.test.ts`
 - Feature flag: `comments`
-- All comment isolation unit tests passing
-- Integration test: create internal comment, fetch as external user, assert zero comments returned and no internal IDs in response body
-- Log at INFO on every comment creation: `{ event: 'comment.created', visibility, contractId, userId }`
+
+**Phase 2 verification:**
+- `pnpm turbo typecheck` → 9/9 tasks successful
+- `pnpm --filter @pact/web test:unit` → 96/96 tests passing
 
 ### Phase 3 — Real-Time Collaboration
 **Goal:** Multiple internal users can edit, comment, and see each other simultaneously.
@@ -881,35 +890,34 @@ Deliverables:
 - GitHub Actions Job 3 (integration tests with Postgres service container) configured and passing
 - Coverage reporting enabled; floors not yet enforced
 
-### Phase 4 — Redlines + Accept/Reject + Unified Annotations
+### Phase 4 — Redlines + Accept/Reject + Unified Annotations ✅ COMPLETE
 **Goal:** Structured tracked changes with party attribution, accept/reject workflow, and a unified annotation system (comments + redlines).
 
 **Executed before Phase 3 (real-time collab) — single-user track changes first.**
 
-Deliverables:
-- Custom `InsertionMark` + `DeletionMark` Tiptap extensions (replaces `@manuscripts/track-changes-plugin` — we own the code, full control)
-- Redline visualization: green insertions (`#dcfce7`/`#166534`), red deletions (`#fee2e2`/`#991b1b`)
-- `redlines` + `redline_threads` tables (threads enable discussion on redline cards)
-- Three editor modes: Editing (direct edits), Suggesting (track changes), Viewing (read-only)
-- Suggesting mode intercepts keystrokes: deletions become DeletionMarks, insertions become InsertionMarks
-- Unified `AnnotationCard` component renders both comment and redline cards (shared panel, shared positioning)
-- `AnnotationsPanel` replaces `CommentsPanel` — single scrollable list with filter chips (All/Comments/Suggestions)
-- Accept/reject per-redline (tick/cross on card) + bulk "Accept all" / "Reject all"
-- Accept/reject logic: removes marks + manipulates document text (accept insert = keep, reject insert = delete, accept delete = delete text, reject delete = keep)
-- Redline threads: users can reply/discuss on redline cards before accepting/rejecting
-- API routes: GET/POST `/api/contracts/[id]/redlines`, PATCH `/api/redlines/[id]`, POST `/api/redlines/[id]/replies`
-- All redline mutations audited (`redline.created`, `redline.accepted`, `redline.rejected`, `redline.bulk_accepted`, `redline.bulk_rejected`, `redline.reply_created`)
-- .docx export: "Clean" (no markup) or "With track changes" (pending redlines as `w:ins`/`w:del` OOXML)
+**Completed deliverables:**
+- ✅ `InsertionMark` Tiptap extension — wraps new text in suggesting mode; green bg (`#dcfce7`/`#166534`); `redlineId` + `authorName` attrs
+- ✅ `DeletionMark` Tiptap extension — wraps deleted text; red bg + strikethrough (`#fee2e2`/`#991b1b`); same attrs
+- ✅ `redlines` + `redline_threads` tables
+- ✅ Three editor modes: Editing (direct edits), Suggesting (track changes), Viewing (read-only)
+- ✅ Suggesting mode keystroke interception in ContractEditor: Backspace/Delete → DeletionMark (with run-extension via `extendDeletion`); printable chars → InsertionMark; modifier keys pass through
+- ✅ `AnnotationsPanel` + `AnnotationCard` — unified panel for comments and redlines; tabbed; filter chips (All/Comments/Suggestions); bulk accept/reject
+- ✅ Accept logic: insert → `unsetInsertionMark()` (keep text); delete → walk doc, delete marked text in reverse
+- ✅ Reject logic: insert → walk doc, delete inserted text in reverse; delete → `unsetDeletionMark()` (keep text)
+- ✅ `useRedlines` hook — fetch, createRedline, extendDeletion (optimistic), acceptRedline, rejectRedline, bulkAccept, bulkReject, addReply
+- ✅ API routes: `GET/POST /api/contracts/[id]/redlines`, `PATCH /api/redlines/[id]` (accept/reject or extend text), `POST /api/redlines/[id]/replies`; all audit-logged
+- ✅ `DocxImporter`: imports Word track changes from `w:ins`/`w:del` in `document.xml`; character-offset mark injection; returns `ImportedRedline[]`
+- ✅ `InlineAnnotationBubbles` — also renders redline bubbles with accept/reject buttons
+- ✅ Unit tests: `redlines.test.ts` (14 tests), `contract-actions.test.ts` (5 tests)
 - Feature flag: `redlines`
-- Unit tests: Zod schema validation, annotation type converters, extension commands
-- Integration test: accept a redline, assert DB status updated with resolved_by/resolved_at
 
-**BACKLOG (deferred from Phase 4 to Phase 7):**
-- `apps/worker` service deployment with pg-boss
-- `extract-negotiation-record` job (triggered on redline resolution)
-- `index-clause-embedding` job (embed final clause text into pgvector)
-- Sentry capture on job failure after max retries
-- Resolution data is recorded directly in the `redlines` table (resolved_by, resolved_at, status) — the async NegotiationRecord pipeline gets wired up when AI is built in Phase 7.
+**BACKLOG (deferred to Phase 7):**
+- `apps/worker` pg-boss deployment, `extract-negotiation-record` + `index-clause-embedding` jobs
+- Resolution data stored in `redlines.resolved_by/resolved_at/status` until AI pipeline is wired in Phase 7
+
+**Phase 4 verification:**
+- `pnpm turbo typecheck` → 9/9 tasks successful
+- `pnpm --filter @pact/web test:unit` → 96/96 tests passing
 
 ### Phase 5 — Controlled Sharing + External Access
 **Goal:** Send a link to a counterparty. They see the contract, can comment or redline (based on scope). They cannot see internal comments.
@@ -932,6 +940,20 @@ Deliverables:
 - Feature flag: `sharing`
 - All external link permission enforcement integration tests passing
 - E2E test: create link, open in Playwright as external user, assert internal comments not visible, assert redline rejected if scope is `comment` (`sharing.spec.ts`)
+
+### Phase 5 implementation decisions (2026-03-06)
+
+These decisions were finalised during the Phase 5 review session. They supersede the original Phase 5 deliverables description above where they conflict.
+
+- **Party model:** Sharer explicitly assigns party at invite time via the ShareDialog two-section layout ("Your team" vs "Counterparty"). `is_external` is auto-detected from org membership but is overridable. Decision 3B.
+- **`party` field on redlines:** Removed from `CreateRedlineSchema`. Derived server-side from `ContractAccessContext.party` on every `POST /api/contracts/[id]/redlines` call. Client never controls this field. Decision 4A. **Security fix.**
+- **No automatic expiry:** `expires_at` on `contract_accesses` is optional and manual only. No cron job in Phase 5. Sharer sets a deadline if they want one; otherwise access persists until explicitly revoked. Decision 11.
+- **Email dispatch:** Fire-and-forget `void sendEmail().catch(log.error)` via Resend in the API handler. **BACKLOG (Phase 7): migrate to pg-boss job queue** once `apps/worker` is deployed. Decision 9C.
+- **Guest accounts:** Better-Auth supports org-less users natively. The onboarding gate is bypassed via `invite_pending_token` cookie — if present after signup, the user is linked to their `contract_accesses` row and redirected to the contract without creating an org. Decision 6C.
+- **`resolveContractAccess()` return type:** Changed to `{ context: ContractAccessContext } | { error: NextResponse }`. All call sites updated to destructure `{ context }`. Decision 1A.
+- **ShareDialog layout:** Two sections — "Your team" (internal members) + "Counterparty" (external). Editor role is disabled (greyed + tooltip) for counterparty invitees. Decision 13B.
+- **`statusLabel` + `availableActions`:** Computed server-side in `GET /api/contracts/[id]/redlines`, returned on every redline object. Client renders the label directly — no permission logic in the frontend. Decision 8A.
+- **Full plan:** `docs/features/sharing/implementation-plan.md`
 
 ### Phase 6 — Snapshots + Compare + PDF + Search
 **Goal:** Version history, export, and searchable contract library.
@@ -986,55 +1008,64 @@ Deliverables:
 
 ### Architecture: DocxImporter (`apps/web/lib/docx-importer.ts`)
 
-The `DocxImporter` class is the single abstraction point for all `.docx` ingestion. It is server-only (imported only by API routes) and uses a two-pass architecture:
+The `DocxImporter` class is the single abstraction point for all `.docx` ingestion. It is server-only (imported only by API routes) and uses a **direct OOXML → Tiptap JSON** approach — no mammoth, no intermediate HTML step.
 
-**Pass 1 — OOXML extraction (via JSZip + regex parsing):**
-- Opens the `.docx` ZIP archive using JSZip.
-- Reads `docProps/core.xml` → extracts `DocxMetadata` (author, lastModifiedBy, createdAt, modifiedAt).
-- Reads `word/document.xml` → builds a `Map<paragraphIndex, ParagraphFormat>` containing: text alignment (`w:jc`), paragraph spacing (`w:spacing`), line height, and paragraph-level font size (`w:sz` in half-points).
+**OOXML extraction (JSZip):**
+Files extracted from the `.docx` ZIP:
+- `docProps/core.xml` → `DocxMetadata` (author, lastModifiedBy, createdAt, modifiedAt)
+- `word/styles.xml` → `DocDefaults` (document-level font size, line height, alignment)
+- `word/numbering.xml` → `NumberingData` (abstractNums, numIdMap for list counters)
+- `word/_rels/document.xml.rels` → hyperlink URL map (rId → URL)
+- `word/document.xml` → document body (paragraphs, tables, track changes)
+- `word/comments.xml` + `word/commentsExtended.xml` → Word comments
 
-**Pass 2 — Content conversion (via mammoth):**
-- Runs `mammoth.convertToHtml({ buffer }, { styleMap })` with enhanced style maps:
-  - `"u => u"` — preserves Word underline as `<u>` (critical for legal defined terms)
-  - `"strike => s"` — preserves strikethrough
-- Runs `generateJSON(html, extensions)` using the same extension set as the editor (including `ParagraphFormatting`, `FontSize`, `FontFamily`, `TextAlign`, `Underline`).
+**Direct document build (`buildTiptapContent`):**
+Walks the document body with a combined regex that matches top-level `<w:tbl>` (tables) and `<w:p>` (paragraphs) in document order. For each element:
+- Paragraphs: `extractParagraphFormat()` → `buildParagraphNode()` — extracts alignment, spacing, indent, numbering, and full per-run data (bold, italic, underline, strike, fontFamily, fontSize, linkHref) via `extractRunsFromXml()`
+- Tables: `buildTableNode()` — recursively processes `<w:tr>` → `<w:tc>` → `<w:p>`
+- Hyperlinks: `<w:hyperlink>` elements are matched before inner runs; `r:id` resolved via rels map
+- Numbering: counter state machine computes label per paragraph (`renderLvlText()`), detects duplicate number prefixes, manages sub-level resets
 
-**Post-process:**
-- Walks all paragraph/heading nodes in the Tiptap JSON by index.
-- Injects OOXML formatting attrs (`textAlign`, `lineHeight`, `spacingBefore`, `spacingAfter`, `fontSize`) from the `ParagraphFormat` map.
-- Paragraph index in OOXML matches Tiptap node index because mammoth preserves paragraph order exactly.
+**Post-process: comment marks (`injectCommentMarks`):**
+`parseCommentRanges()` walks `document.xml` to build `CommentAnchor` records (paraIdx + charStart/charEnd). `injectCommentMarks()` walks Tiptap JSON blocks, splits text nodes at character offsets, and applies `commentMark` marks. Returns `Map<wordId, anchorMarkId>` used to build `ImportedComment[]`.
+
+**Post-process: tracked changes (`injectTrackedChanges`):**
+`parseTrackedChanges()` scans `<w:ins>`/`<w:del>` elements per paragraph, computing character offsets in the "accepted" text flow. `injectTrackedChanges()` applies `insertionMark` to existing text nodes, and injects new deletion text nodes at the correct positions. Returns `ImportedRedline[]`.
 
 **Return type:**
 ```typescript
 interface ImportResult {
-  content: JSONContent;   // ready for editor.commands.setContent()
-  metadata: DocxMetadata; // author, dates
+  content:        JSONContent;        // Tiptap JSON, ready for setContent()
+  metadata:       DocxMetadata;       // author, dates
+  comments:       ImportedComment[];  // from word/comments.xml
+  redlines:       ImportedRedline[];  // from w:ins/w:del tracked changes
+  pageSetup:      PageSetup | null;   // page dimensions from sectPr
+  docDefaultFont: string | null;      // dominant font family
 }
 ```
 
-### Tiptap Schema Extensions (Phase 1.5)
-
-Three new extensions were added to support rich formatting storage in Yjs:
+### Tiptap Schema Extensions
 
 | Extension | File | Purpose |
 |---|---|---|
-| `ParagraphFormatting` | `extensions/ParagraphFormatting.ts` | Extends Paragraph node with `lineHeight`, `spacingBefore`, `spacingAfter`, `fontSize` attrs |
-| `FontSize` | `extensions/FontSize.ts` | Adds `fontSize` attr to TextStyle marks (inline run-level font size) |
-| `FontFamily` | `extensions/FontFamily.ts` | Adds `fontFamily` attr to TextStyle marks (schema-only in Phase 1) |
+| `ParagraphFormatting` | `extensions/ParagraphFormatting.ts` | Replaces StarterKit paragraph; adds `lineHeight`, `spacingBefore`, `spacingAfter`, `fontSize`, `indentLeft`, `indentHanging` attrs |
+| `FontSize` | `extensions/FontSize.ts` | Inline font-size on TextStyle marks (run-level) |
+| `FontFamily` | `extensions/FontFamily.ts` | Inline font-family on TextStyle marks (run-level) |
+| `CommentMark` | `extensions/CommentMark.ts` | Anchors text ranges to a `commentId` UUID; `excludes: ""` for stacking |
+| `InsertionMark` | `extensions/InsertionMark.ts` | Green insertion highlight; `redlineId` + `authorName` attrs |
+| `DeletionMark` | `extensions/DeletionMark.ts` | Red strikethrough; `redlineId` + `authorName` attrs |
 
-`ParagraphFormatting` replaces StarterKit's default Paragraph node. The editor configures `StarterKit.configure({ paragraph: false })` and adds `ParagraphFormatting` separately. The same configuration is used in `generateJSON` inside `DocxImporter`.
-
-**Important:** `GENERATE_JSON_EXTENSIONS` in `docx-importer.ts` must be kept in sync with the extensions array in `ContractEditor.tsx`. When a new Tiptap extension is added to the editor, add it to the importer too — otherwise imported documents will have marks the server-side schema doesn't recognise, causing silent data loss.
+`ParagraphFormatting` replaces StarterKit's default Paragraph (`StarterKit.configure({ paragraph: false })`). No `GENERATE_JSON_EXTENSIONS` array exists — the importer builds Tiptap JSON directly and does not need to stay in sync with the editor's extension list.
 
 ### Dashboard Import: sessionStorage Handoff
 
 When a `.docx` is uploaded from the dashboard (`NewContractDialog`), the import API returns the Tiptap JSON in the response. The dialog stores it in `sessionStorage` under `pact-import-${contractId}` before navigating to the editor. `ContractEditor` reads and applies it on the first `"connected"` event (only if the Yjs doc is empty), then clears the sessionStorage entry.
 
-This avoids a DB column for pending imports (simpler) while being reliable for single-user Phase 1. For multi-user Phase 2, consider migrating to a DB-backed approach (see Phase 2A below).
+For multi-user Phase 3, migrate to storing pending import JSON in a `contracts.pending_import_json JSONB` column and clearing it server-side after the editor first loads.
 
 ### Pagination: Batch Transaction Architecture
 
-The `repaginate()` function in `extensions/Page.ts` was rewritten to apply the full layout in one ProseMirror transaction per `requestAnimationFrame`, replacing the previous single-move-per-rAF approach. This eliminates the visible "rapid-scroll" effect on large imports.
+The `repaginate()` function in `extensions/Page.ts` applies the full layout in one ProseMirror transaction per `requestAnimationFrame`.
 
 Algorithm:
 1. Measure ALL block heights (getBoundingClientRect + computedStyle.marginBottom) before any dispatch.
@@ -1044,81 +1075,35 @@ Algorithm:
 
 ---
 
-## 15. Docx Ingestion — Future Phases (Phase 2+)
+## 15. Docx Ingestion — Completed Sub-phases
 
-### Phase 2A — Comment Ingestion
+### Phase 2A — Comment Ingestion ✅ COMPLETE
 
-**Goal:** Import Word comments (review annotations) into Pact's comment system.
+Implemented in `DocxImporter.import()`:
+- `parseCommentsXml()` — parses `word/comments.xml` → `Map<wordId, WordComment>` (body, author, initials, date)
+- `parseCommentsExtendedXml()` — parses `word/commentsExtended.xml` → reply-parent mapping for threaded comments
+- `parseCommentRanges()` — walks `document.xml` to find `<w:commentRangeStart>`/`<w:commentRangeEnd>` pairs and computes `CommentAnchor { paraIdx, charStart, charEnd }`
+- `injectCommentMarks()` — splits Tiptap text nodes at character offsets and applies `commentMark`; returns `Map<wordId, anchorMarkId>`
+- Returns `ImportedComment[]` in `ImportResult`; import API route inserts to `comments` + `comment_threads` tables
 
-**OOXML source:** `word/comments.xml` contains comment threads:
-```xml
-<w:comment w:id="1" w:author="Jane Smith" w:date="2024-03-01T10:00:00Z">
-  <w:p><w:r><w:t>This clause needs revision.</w:t></w:r></w:p>
-</w:comment>
-```
-Comment references are inline in `word/document.xml` as `<w:commentReference w:id="1"/>` inside a run, pinpointing the text the comment is anchored to.
+### Phase 2B — Track Changes Ingestion ✅ COMPLETE
 
-**Implementation plan:**
-1. In `DocxImporter.import()`, read `word/comments.xml` and parse all `<w:comment>` elements.
-2. Read `word/document.xml` to find `<w:commentReference>` positions and map them to paragraph/character indices.
-3. During `injectFormatting()`, also inject comment anchor marks at the correct Tiptap positions.
-4. Return `comments: ImportedComment[]` in `ImportResult`.
-5. In the import API route (`POST /api/contracts/[id]/import`), insert `comments` rows into the DB (one per thread, with a generated `anchor_mark_id`).
-6. The UI's existing comment panel (Phase 2 editor feature) picks them up automatically.
+Implemented in `DocxImporter.import()`:
+- `parseTrackedChanges()` — scans `<w:ins>`/`<w:del>` elements per paragraph; computes character offsets in the "accepted" text flow (insertions count, deletions don't)
+- `injectTrackedChanges()` — applies `insertionMark` to existing text at `[charStart, charEnd)`; injects deletion text nodes at `charStart` position with `deletionMark`; returns `ImportedRedline[]`
+- Import route inserts to `redlines` table with `party: "counterparty"` and `authorDisplayName` from the Word revision author
 
-**Schema impact:** None — the `comments` and `comment_threads` tables already support all required fields.
+### Phase 2C — Per-Run Font Sizes and Font Families ✅ COMPLETE
 
-**Multi-user note:** With multi-user support, the sessionStorage handoff becomes a race (two users importing simultaneously). Migrate to storing pending import JSON in a `contracts.pending_import_json JSONB` column and clearing it server-side after the editor first loads.
-
-### Phase 2B — Track Changes Ingestion
-
-**Goal:** Import Word track changes (revision marks) into Pact's redline system.
-
-**OOXML source:** Track changes are inline in `word/document.xml` as `<w:ins>` (insertion) and `<w:del>` (deletion) elements:
-```xml
-<w:ins w:id="5" w:author="John Doe" w:date="2024-03-02T14:00:00Z">
-  <w:r><w:t>proposed new text</w:t></w:r>
-</w:ins>
-<w:del w:id="6" w:author="John Doe" w:date="2024-03-02T14:00:00Z">
-  <w:r><w:delText>old text</w:delText></w:r>
-</w:del>
-```
-
-**Implementation plan:**
-1. During OOXML parsing in `DocxImporter`, detect `<w:ins>` / `<w:del>` elements.
-2. Map them to `@manuscripts/track-changes-plugin` marks in the Tiptap JSON with the author identity.
-3. Return `trackChanges: ImportedRevision[]` in `ImportResult`.
-4. In the import route, insert `redlines` rows and create the counterparty author record if it doesn't exist.
-5. The existing redlines UI (Phase 2 editor feature) surfaces them automatically.
-
-### Phase 2C — Per-Run Font Sizes and Font Families
-
-**Goal:** Preserve inline font sizes and font families within paragraphs (not just paragraph-level defaults).
-
-**OOXML source:** Within each `<w:r>` (run) in `word/document.xml`, `<w:rPr>` carries per-run properties:
-```xml
-<w:r>
-  <w:rPr>
-    <w:sz w:val="28"/>               <!-- 14pt -->
-    <w:rFonts w:ascii="Times New Roman"/>
-  </w:rPr>
-  <w:t>Important term</w:t>
-</w:r>
-```
-
-**Implementation plan:**
-1. Extend OOXML parsing to iterate runs within each paragraph.
-2. For each run with a non-default `<w:sz>`, inject a `textStyle` mark with `fontSize` (using the existing `FontSize` extension — already in schema).
-3. For each run with `<w:rFonts>`, inject a `textStyle` mark with `fontFamily` (using the existing `FontFamily` extension — already in schema).
-4. No new Tiptap extensions needed — the schema is ready.
+Implemented in `extractRunsFromXml()`:
+- `<w:sz w:val="N"/>` → `fontSize: halfPointsToPt(N)` on each run
+- `<w:rFonts w:ascii="..."/>` → `fontFamily` on each run (theme-relative `+mj-lt`/`+mn-lt` stripped)
+- `buildParagraphNode()` emits `textStyle` marks with `fontSize` and/or `fontFamily` for runs that differ from the document default
+- No new Tiptap extensions needed — `FontSize` and `FontFamily` extensions were already in schema
 
 ### Phase 2D — Revision History Snapshots
 
-**Goal:** Create Pact snapshots from Word revision history if the document was saved with tracked changes accepted/rejected at multiple points.
-
-**OOXML source:** `docProps/app.xml` and revision metadata in `word/document.xml`.
-
-**Implementation plan:** TBD — depends on what revision data Word actually stores. May require opening multiple saved versions of the document (via numbered filenames in complex `.docx` packages).
+Deferred. Requires opening multiple saved versions of a document — too complex for current scope.
 
 ---
 

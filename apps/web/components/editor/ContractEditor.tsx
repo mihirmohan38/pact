@@ -49,6 +49,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Clock, MessageSquare, Lock, Star } from "lucide-react";
 import { signOut } from "@/lib/auth-client";
+import { ShareDialog } from "./ShareDialog";
+import { ExternalNoticeBanner } from "./ExternalNoticeBanner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -90,10 +92,23 @@ interface ContractEditorProps {
   initialTitle: string;
   /** The org ID of the contract, needed for File → Make a copy */
   orgId: string;
+  /** Document-level font family from the DB. */
+  fontFamily: string;
   /** The current user's display name (for comment author attribution). */
   userName: string;
   /** The current user's email (shown in avatar dropdown). */
   userEmail: string;
+  /**
+   * True when the current user is a counterparty/external invitee.
+   * When set, the ExternalNoticeBanner is rendered below the toolbar and
+   * the Share button is hidden (external users cannot share the contract).
+   */
+  isExternal?: boolean;
+  /**
+   * The display name of the contract's owning organisation.
+   * Required when isExternal is true — shown in the ExternalNoticeBanner.
+   */
+  orgName?: string;
 }
 
 // ─── Token refresh helper ─────────────────────────────────────────────────────
@@ -191,8 +206,11 @@ export function ContractEditor({
   collabUrl,
   initialTitle,
   orgId,
+  fontFamily: initialFontFamily,
   userName,
   userEmail,
+  isExternal = false,
+  orgName,
 }: ContractEditorProps) {
   const router = useRouter();
   const authorDisplayName = userName;
@@ -208,6 +226,8 @@ export function ContractEditor({
   const [showRuler, setShowRuler] = useState(true);
   const [showFindReplace, setShowFindReplace] = useState(false);
   const [editorMode, setEditorMode] = useState<EditorMode>("editing");
+  // Controls the ShareDialog — opened by the Share button in the header.
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   // ── Comment state ──────────────────────────────────────────────────────
   const [showCompose, setShowCompose] = useState(false);
@@ -232,8 +252,11 @@ export function ContractEditor({
     loading: redlinesLoading,
     createRedline,
     extendDeletion,
+    extendInsertion,
+    deleteRedline,
     acceptRedline: acceptRedlineApi,
     rejectRedline: rejectRedlineApi,
+    withdrawRedline: withdrawRedlineApi,
     bulkAccept,
     bulkReject,
     addReply: addRedlineReply,
@@ -435,7 +458,7 @@ export function ContractEditor({
     nextCursorPos: number;       // expected cursor pos for the next press in this run
   }
   const deletionRunRef = useRef<DeletionRun | null>(null);
-  const [importedFont, setImportedFont] = useState<string | null>(null);
+  const [docFont, setDocFont] = useState<string>(initialFontFamily);
   const [pageSetup, setPageSetup] = useState<{
     widthPx: number;
     heightPx: number;
@@ -446,21 +469,17 @@ export function ContractEditor({
   } | null>(null);
 
   // ── Font override: inject <style> imperatively to avoid hydration mismatch ──
-  // Injecting a conditional <style> tag inside JSX changes the React fiber tree
-  // structure between server and client, which shifts Radix UI's useId counters
-  // and causes hydration warnings. We use an imperative DOM approach instead:
-  // create a <style> element in document.head and clean it up on unmount.
+  // The document-level font is stored in the DB and passed as a prop.
+  // We inject it via a <style> element to override the default CSS.
   useEffect(() => {
-    if (!importedFont) return;
     const styleId = `pact-editor-font-${contractId}`;
     const el = document.createElement("style");
     el.id = styleId;
-    // Font names don't contain quotes in practice, but sanitize to be safe.
-    const safeFontName = importedFont.replace(/"/g, '\\"');
+    const safeFontName = docFont.replace(/"/g, '\\"');
     el.textContent = `.editor-page-content { font-family: "${safeFontName}", Georgia, "Times New Roman", serif; }`;
     document.head.appendChild(el);
     return () => { document.getElementById(styleId)?.remove(); };
-  }, [importedFont, contractId]);
+  }, [docFont, contractId]);
 
   // ── Page setup CSS override ──────────────────────────────────────────────
   // Apply imported page dimensions and margins from the source .docx.
@@ -488,14 +507,13 @@ export function ContractEditor({
     const pending = sessionStorage.getItem(storageKey);
     if (!pending) return;
 
-    // Guard: only apply if the document is effectively empty — one page
-    // containing a single empty paragraph. Avoids clobbering existing content.
-    const docIsEmpty =
-      editor.state.doc.childCount === 1 &&
-      editor.state.doc.firstChild?.childCount === 1 &&
-      editor.state.doc.firstChild?.firstChild?.childCount === 0;
-
-    if (!docIsEmpty) {
+    // Guard: only apply if the document is effectively empty — no meaningful
+    // text content. Avoids clobbering content that was already synced.
+    // We check textContent length rather than structural assumptions about
+    // child counts, because the initial Yjs doc structure can vary depending
+    // on Hocuspocus persistence state.
+    const docText = editor.state.doc.textContent.trim();
+    if (docText.length > 0) {
       // Document already has content (another tab or prior session synced it).
       sessionStorage.removeItem(storageKey);
       return;
@@ -521,16 +539,17 @@ export function ContractEditor({
         ? (parsed as { docDefaultFont: string | null }).docDefaultFont
         : null;
 
+      console.log("[pact-import] applying content:", json.type, "children:", json.content?.length, "first child:", json.content?.[0]?.type, "blocks:", json.content?.[0]?.content?.length);
       editor.commands.setContent(json);
-      if (font) setImportedFont(font);
+      if (font) setDocFont(font);
 
       // Apply page setup if present.
       if (isWrapped) {
         const ps = (parsed as { pageSetup?: typeof pageSetup }).pageSetup;
         if (ps) setPageSetup(ps);
       }
-    } catch {
-      // Corrupt sessionStorage entry — silently discard.
+    } catch (err) {
+      console.error("[pact-import] failed to apply content:", err);
     } finally {
       sessionStorage.removeItem(storageKey);
       importAppliedRef.current = true;
@@ -544,11 +563,43 @@ export function ContractEditor({
       if (!editor) return;
       // setContent replaces the entire document and triggers Yjs/Hocuspocus
       // to sync the new state to all connected clients (just this user in Phase 1).
-      editor.commands.setContent(json);
-      if (docDefaultFont) setImportedFont(docDefaultFont);
+      const success = editor.commands.setContent(json);
+      if (!success) {
+        console.error("[pact-import] setContent returned false — JSON may contain unregistered node types");
+      }
+      if (docDefaultFont) setDocFont(docDefaultFont);
       if (importedPageSetup) setPageSetup(importedPageSetup);
     },
     [editor]
+  );
+
+  // ── Font family change handler ──────────────────────────────────────────
+  // PATCHes the DB, strips all inline fontFamily marks, updates local state.
+  const handleFontFamilyChange = useCallback(
+    async (newFont: string) => {
+      if (!editor) return;
+
+      // 1. Persist to DB.
+      await fetch(`/api/contracts/${contractId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fontFamily: newFont }),
+      });
+
+      // 2. Strip all inline fontFamily marks from the document.
+      //    Select the entire document, unset fontFamily, then restore the cursor.
+      const { from, to } = editor.state.selection;
+      editor
+        .chain()
+        .selectAll()
+        .unsetFontFamily()
+        .setTextSelection({ from, to })
+        .run();
+
+      // 3. Update local state (triggers CSS re-injection).
+      setDocFont(newFont);
+    },
+    [editor, contractId]
   );
 
   // ── Export handler ──────────────────────────────────────────────────────
@@ -723,6 +774,47 @@ export function ContractEditor({
     }
   }, [redlinesList, handleRejectRedline]);
 
+  /**
+   * Withdraw a redline — the proposing party retracts their own suggestion.
+   * Document effect mirrors Reject: insertion text is deleted, deletion mark
+   * is removed. The DB status is set to "withdrawn" (not "rejected").
+   */
+  const handleWithdrawRedline = useCallback(
+    async (redlineId: string) => {
+      const redline = redlinesList.find((r) => r.id === redlineId);
+      if (!redline || !editor) return;
+
+      if (redline.changeType === "insert") {
+        // Withdraw insertion: delete the inserted text.
+        const { doc } = editor.state;
+        const markType = editor.state.schema.marks["insertionMark"];
+        if (markType) {
+          const ranges: { from: number; to: number }[] = [];
+          doc.descendants((node, pos) => {
+            if (!node.isText) return;
+            const mark = node.marks.find(
+              (m) => m.type === markType && m.attrs.redlineId === redline.markId
+            );
+            if (mark) {
+              ranges.push({ from: pos, to: pos + node.nodeSize });
+            }
+          });
+          const { tr } = editor.state;
+          for (let i = ranges.length - 1; i >= 0; i--) {
+            tr.delete(ranges[i]!.from, ranges[i]!.to);
+          }
+          editor.view.dispatch(tr);
+        }
+      } else if (redline.changeType === "delete") {
+        // Withdraw deletion: keep the text, remove the deletion mark.
+        editor.commands.unsetDeletionMark({ redlineId: redline.markId });
+      }
+
+      await withdrawRedlineApi(redlineId);
+    },
+    [editor, redlinesList, withdrawRedlineApi]
+  );
+
   // ── Editor mode switching ──────────────────────────────────────────────
 
   const handleModeChange = useCallback(
@@ -741,9 +833,63 @@ export function ContractEditor({
   // ── Suggesting mode: intercept keystrokes ──────────────────────────────
   // In suggesting mode, deletions become DeletionMarks and insertions
   // become InsertionMarks. We use Tiptap's handleKeyDown to intercept.
+  //
+  // Two key behaviours:
+  //   1. Insertion coalescing: consecutive typed chars reuse the same
+  //      InsertionMark + DB redline instead of creating one per char.
+  //   2. Backspace over own insertion: actually deletes the char and
+  //      shrinks the insertion redline, rather than wrapping in a DeletionMark.
+
+  // Tracks the active insertion run so consecutive keystrokes coalesce.
+  interface InsertionRun {
+    markId: string;                      // UUID stored in the Tiptap InsertionMark attr
+    dbId: string | null;                 // DB redlines.id (null while first POST is in-flight)
+    dbIdPromise: Promise<string | null>; // resolves after first POST
+    accumulatedText: string;             // all chars typed so far in this run
+  }
+  const insertionRunRef = useRef<InsertionRun | null>(null);
 
   useEffect(() => {
     if (!editor || editorMode !== "suggesting") return;
+
+    // Reset insertion run when effect re-mounts (e.g. mode switch).
+    insertionRunRef.current = null;
+
+    // ── Helpers ────────────────────────────────────────────────────────
+
+    /** Find an insertionMark on the resolved ProseMirror node, if any. */
+    const findInsertionMark = (node: ProseMirrorNode | null | undefined) => {
+      if (!node?.isText) return null;
+      const markType = editor.state.schema.marks["insertionMark"];
+      return node.marks.find((m) => m.type === markType) ?? null;
+    };
+
+    /** Find a deletionMark on the resolved ProseMirror node, if any. */
+    const findDeletionMark = (node: ProseMirrorNode | null | undefined) => {
+      if (!node?.isText) return null;
+      const markType = editor.state.schema.marks["deletionMark"];
+      return node.marks.find((m) => m.type === markType) ?? null;
+    };
+
+    /**
+     * Collect the full text span of a contiguous insertionMark with a given
+     * redlineId, starting from a known position inside it.
+     */
+    const getInsertionText = (markId: string): string => {
+      const markType = editor.state.schema.marks["insertionMark"];
+      if (!markType) return "";
+      let text = "";
+      editor.state.doc.descendants((node) => {
+        if (!node.isText) return;
+        const mark = node.marks.find(
+          (m) => m.type === markType && m.attrs.redlineId === markId
+        );
+        if (mark) text += node.text ?? "";
+      });
+      return text;
+    };
+
+    // ── Main handler ──────────────────────────────────────────────────
 
     const handleKeyDown = (_view: unknown, event: KeyboardEvent) => {
       // Don't intercept modifier combos (Ctrl+C, Cmd+Z, etc.)
@@ -751,7 +897,7 @@ export function ContractEditor({
 
       const { from, to, empty } = editor.state.selection;
 
-      // Handle Backspace/Delete — wrap selected/adjacent text in deletion mark
+      // ── Backspace / Delete ──────────────────────────────────────────
       if (event.key === "Backspace" || event.key === "Delete") {
         if (!empty) {
           // Selected text — wrap in deletion mark
@@ -771,50 +917,105 @@ export function ContractEditor({
 
           // Deselect but don't actually delete
           editor.commands.setTextSelection(to);
+          // Selection delete breaks any active insertion run.
+          insertionRunRef.current = null;
           event.preventDefault();
           return true;
         }
 
-        // No selection — handle single char deletion.
-        // Strategy: inspect the document to detect an ongoing run.
-        //   Backspace: check if the char to the RIGHT of cursor already has a
-        //              deletionMark → reuse its redlineId (same bubble).
-        //   Delete:    check if the char to the LEFT of cursor already has a
-        //              deletionMark → reuse its redlineId (same bubble).
-        // This avoids any ref/cursor-tracking and relies purely on document state.
+        // ── Backspace (no selection) ──────────────────────────────────
         if (event.key === "Backspace" && from > 0) {
           const charBefore = editor.state.doc.textBetween(from - 1, from);
           if (!charBefore) return false; // paragraph boundary
 
           const { doc, schema } = editor.state;
-          const markType = schema.marks["deletionMark"];
-          if (!markType) return false;
+          const resolved = doc.resolve(from);
+          const nodeBefore = resolved.nodeBefore;
 
-          // The char to the right of the cursor (pos `from`) — if it already
-          // carries a deletionMark, this Backspace is extending the same run.
-          const rightNode = doc.resolve(from).nodeAfter;
-          const existingMark = (rightNode?.isText ?? false)
-            ? (rightNode!.marks.find((m) => m.type === markType) ?? null)
-            : null;
+          // Check if the char we're about to delete is part of an InsertionMark.
+          // If so, actually delete it (undo our own insert) instead of creating
+          // a DeletionMark.
+          const insertMark = findInsertionMark(nodeBefore);
+          if (insertMark) {
+            const insMarkId = insertMark.attrs.redlineId as string;
 
-          const markId = existingMark
-            ? (existingMark.attrs.redlineId as string)
+            // Actually remove the character from the document.
+            const { tr } = editor.state;
+            tr.delete(from - 1, from);
+            editor.view.dispatch(tr);
+
+            // Check what's left of this insertion after deleting.
+            const remainingText = getInsertionText(insMarkId);
+
+            if (remainingText.length === 0) {
+              // Insertion is now empty — remove the mark and delete the DB redline.
+              editor.commands.unsetInsertionMark({ redlineId: insMarkId });
+              // Find the DB id for this markId.
+              const run = insertionRunRef.current;
+              if (run && run.markId === insMarkId && run.dbId) {
+                deleteRedline(run.dbId);
+              } else if (run && run.markId === insMarkId && run.dbIdPromise) {
+                run.dbIdPromise.then((id) => { if (id) deleteRedline(id); });
+              } else {
+                // The redline might not be from the active run — search redlinesList.
+                const existing = redlinesList.find((r) => r.markId === insMarkId);
+                if (existing) deleteRedline(existing.id);
+              }
+              insertionRunRef.current = null;
+            } else {
+              // Update the DB with the shrunk text.
+              const run = insertionRunRef.current;
+              if (run && run.markId === insMarkId) {
+                run.accumulatedText = remainingText;
+                if (run.dbId) {
+                  extendInsertion(run.dbId, remainingText);
+                } else {
+                  run.dbIdPromise.then((id) => {
+                    if (id) extendInsertion(id, remainingText);
+                  });
+                }
+              } else {
+                // Backspacing into an insertion that isn't the active run —
+                // look up its DB id from the redlines list.
+                const existing = redlinesList.find((r) => r.markId === insMarkId);
+                if (existing) extendInsertion(existing.id, remainingText);
+              }
+            }
+
+            event.preventDefault();
+            return true;
+          }
+
+          // Not an insertion — normal deletion mark logic.
+          const delMarkType = schema.marks["deletionMark"];
+          if (!delMarkType) return false;
+
+          // Check if the char to the right of cursor already has a deletionMark
+          // → reuse its redlineId (extending the same run).
+          const rightNode = resolved.nodeAfter;
+          const existingDelMark = findDeletionMark(rightNode);
+
+          const markId = existingDelMark
+            ? (existingDelMark.attrs.redlineId as string)
             : crypto.randomUUID();
 
           // Apply mark + move cursor in one atomic transaction.
-          const { tr } = editor.state;
-          tr.addMark(from - 1, from, markType.create({ redlineId: markId, authorName: authorDisplayName }));
-          tr.setSelection(TextSelection.create(tr.doc, from - 1));
-          editor.view.dispatch(tr);
+          const { tr: delTr } = editor.state;
+          delTr.addMark(from - 1, from, delMarkType.create({ redlineId: markId, authorName: authorDisplayName }));
+          delTr.setSelection(TextSelection.create(delTr.doc, from - 1));
+          editor.view.dispatch(delTr);
 
-          if (!existingMark) {
+          if (!existingDelMark) {
             createRedline({ markId, changeType: "delete", originalText: charBefore, proposedText: charBefore });
           }
 
+          // Backspace breaks any active insertion run.
+          insertionRunRef.current = null;
           event.preventDefault();
           return true;
         }
 
+        // ── Delete key (no selection) ─────────────────────────────────
         if (event.key === "Delete") {
           const docSize = editor.state.doc.content.size;
           if (from < docSize - 1) {
@@ -822,29 +1023,74 @@ export function ContractEditor({
             if (!charAfter) return false;
 
             const { doc, schema } = editor.state;
-            const markType = schema.marks["deletionMark"];
-            if (!markType) return false;
+            const resolved = doc.resolve(from);
+            const nodeAfter = resolved.nodeAfter;
 
-            // The char to the left of the cursor (pos `from - 1`) — if it already
-            // carries a deletionMark, this Delete is extending the same run.
-            const leftNode = doc.resolve(from).nodeBefore;
-            const existingMark = (leftNode?.isText ?? false)
-              ? (leftNode!.marks.find((m) => m.type === markType) ?? null)
-              : null;
+            // Check if the char is part of an InsertionMark → actually delete.
+            const insertMark = findInsertionMark(nodeAfter);
+            if (insertMark) {
+              const insMarkId = insertMark.attrs.redlineId as string;
 
-            const markId = existingMark
-              ? (existingMark.attrs.redlineId as string)
+              const { tr } = editor.state;
+              tr.delete(from, from + 1);
+              editor.view.dispatch(tr);
+
+              const remainingText = getInsertionText(insMarkId);
+
+              if (remainingText.length === 0) {
+                editor.commands.unsetInsertionMark({ redlineId: insMarkId });
+                const run = insertionRunRef.current;
+                if (run && run.markId === insMarkId && run.dbId) {
+                  deleteRedline(run.dbId);
+                } else if (run && run.markId === insMarkId && run.dbIdPromise) {
+                  run.dbIdPromise.then((id) => { if (id) deleteRedline(id); });
+                } else {
+                  const existing = redlinesList.find((r) => r.markId === insMarkId);
+                  if (existing) deleteRedline(existing.id);
+                }
+                insertionRunRef.current = null;
+              } else {
+                const run = insertionRunRef.current;
+                if (run && run.markId === insMarkId) {
+                  run.accumulatedText = remainingText;
+                  if (run.dbId) {
+                    extendInsertion(run.dbId, remainingText);
+                  } else {
+                    run.dbIdPromise.then((id) => {
+                      if (id) extendInsertion(id, remainingText);
+                    });
+                  }
+                } else {
+                  const existing = redlinesList.find((r) => r.markId === insMarkId);
+                  if (existing) extendInsertion(existing.id, remainingText);
+                }
+              }
+
+              event.preventDefault();
+              return true;
+            }
+
+            // Not an insertion — normal deletion mark logic.
+            const delMarkType = schema.marks["deletionMark"];
+            if (!delMarkType) return false;
+
+            const leftNode = resolved.nodeBefore;
+            const existingDelMark = findDeletionMark(leftNode);
+
+            const markId = existingDelMark
+              ? (existingDelMark.attrs.redlineId as string)
               : crypto.randomUUID();
 
-            const { tr } = editor.state;
-            tr.addMark(from, from + 1, markType.create({ redlineId: markId, authorName: authorDisplayName }));
-            tr.setSelection(TextSelection.create(tr.doc, from + 1));
-            editor.view.dispatch(tr);
+            const { tr: delTr } = editor.state;
+            delTr.addMark(from, from + 1, delMarkType.create({ redlineId: markId, authorName: authorDisplayName }));
+            delTr.setSelection(TextSelection.create(delTr.doc, from + 1));
+            editor.view.dispatch(delTr);
 
-            if (!existingMark) {
+            if (!existingDelMark) {
               createRedline({ markId, changeType: "delete", originalText: charAfter, proposedText: charAfter });
             }
 
+            insertionRunRef.current = null;
             event.preventDefault();
             return true;
           }
@@ -854,12 +1100,13 @@ export function ContractEditor({
       }
 
       // Handle Enter separately — let it go through (creates new paragraph)
-      if (event.key === "Enter") return false;
+      if (event.key === "Enter") {
+        insertionRunRef.current = null;
+        return false;
+      }
 
-      // Handle printable characters — wrap in insertion mark
+      // ── Printable characters — wrap in insertion mark ───────────────
       if (event.key.length === 1) {
-        const markId = crypto.randomUUID();
-
         // If there's a selection, first wrap it as a deletion
         if (!empty) {
           const selectedText = editor.state.doc.textBetween(from, to);
@@ -878,20 +1125,89 @@ export function ContractEditor({
 
           // Move cursor to end of selection
           editor.commands.setTextSelection(to);
+          // Selection replacement breaks any active insertion run.
+          insertionRunRef.current = null;
         }
 
-        // Insert the character with an insertion mark
-        editor.chain()
-          .focus()
-          .setInsertionMark({ redlineId: markId, authorName: authorDisplayName })
-          .insertContent(event.key)
-          .run();
+        // Check if the char immediately to the left already carries an
+        // insertionMark — if so, reuse it (coalesce into one bubble).
+        const { doc } = editor.state;
+        const resolved = doc.resolve(from);
+        const leftNode = resolved.nodeBefore;
+        const existingInsertMark = findInsertionMark(leftNode);
 
-        createRedline({
-          markId,
-          changeType: "insert",
-          proposedText: event.key,
-        });
+        if (existingInsertMark) {
+          const insMarkId = existingInsertMark.attrs.redlineId as string;
+
+          // Insert the char with the same mark.
+          editor.chain()
+            .focus()
+            .setInsertionMark({ redlineId: insMarkId, authorName: authorDisplayName })
+            .insertContent(event.key)
+            .run();
+
+          // Update the DB redline with the extended text.
+          const run = insertionRunRef.current;
+          if (run && run.markId === insMarkId) {
+            // Active run matches — use its DB id.
+            run.accumulatedText += event.key;
+            if (run.dbId) {
+              extendInsertion(run.dbId, run.accumulatedText);
+            } else {
+              run.dbIdPromise.then((id) => {
+                if (id) {
+                  run.dbId = id;
+                  extendInsertion(id, run.accumulatedText);
+                }
+              });
+            }
+          } else {
+            // We're extending an existing insertion that isn't the active run
+            // (e.g. clicked back into a previous insertion). Look up DB id.
+            const existing = redlinesList.find((r) => r.markId === insMarkId);
+            if (existing) {
+              const newText = getInsertionText(insMarkId) + event.key;
+              // Re-seat the insertion run ref so future keystrokes coalesce.
+              insertionRunRef.current = {
+                markId: insMarkId,
+                dbId: existing.id,
+                dbIdPromise: Promise.resolve(existing.id),
+                accumulatedText: newText,
+              };
+              extendInsertion(existing.id, newText);
+            }
+          }
+        } else {
+          // No adjacent insertion — start a new insertion run.
+          const markId = crypto.randomUUID();
+
+          editor.chain()
+            .focus()
+            .setInsertionMark({ redlineId: markId, authorName: authorDisplayName })
+            .insertContent(event.key)
+            .run();
+
+          const dbIdPromise = createRedline({
+            markId,
+            changeType: "insert",
+            proposedText: event.key,
+          });
+
+          insertionRunRef.current = {
+            markId,
+            dbId: null,
+            dbIdPromise,
+            accumulatedText: event.key,
+          };
+
+          // Resolve dbId eagerly so subsequent keystrokes can use it.
+          dbIdPromise.then((id) => {
+            const run = insertionRunRef.current;
+            if (run && run.markId === markId) {
+              run.dbId = id;
+            }
+          });
+        }
 
         event.preventDefault();
         return true;
@@ -922,7 +1238,7 @@ export function ContractEditor({
         }
       }
     };
-  }, [editor, editorMode, authorDisplayName, createRedline]);
+  }, [editor, editorMode, authorDisplayName, createRedline, extendInsertion, deleteRedline, redlinesList]);
 
   /** Handle comment deletion — also remove the mark from the document. */
   const handleDeleteComment = useCallback(
@@ -1114,23 +1430,23 @@ export function ContractEditor({
               <MessageSquare size={18} />
             </button>
 
-            {/* Share — primary CTA pill (GDocs-style). Copies URL for now. */}
-            {/* Phase 2: replace with a real sharing modal. */}
-            <button
-              onClick={async () => {
-                const url = window.location.href;
-                try {
-                  await navigator.clipboard.writeText(url);
-                  alert("Link copied to clipboard!");
-                } catch {
-                  window.prompt("Copy this link:", url);
-                }
-              }}
-              className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--toolbar-btn-active)] px-4 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-[var(--toolbar-btn-hover)]"
-            >
-              <Lock size={13} strokeWidth={2.5} />
-              Share
-            </button>
+            {/* Share — primary CTA pill (GDocs-style).
+             *  Opens the ShareDialog to invite team members or counterparties.
+             *  Hidden for external/counterparty users — they cannot share the contract.
+             *
+             *  Button style per DESIGN.md: editor action pill uses --toolbar-btn-active
+             *  (sage chip) as background with text-primary (dark green), NOT white.
+             *  Radius: rounded-lg (not rounded-full — labeled buttons use rounded-lg).
+             */}
+            {!isExternal && (
+              <button
+                onClick={() => setShareDialogOpen(true)}
+                className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--toolbar-btn-active)] px-4 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-[var(--toolbar-btn-hover)]"
+              >
+                <Lock size={13} strokeWidth={2.5} />
+                Share
+              </button>
+            )}
 
             {/* User avatar dropdown — sign out + email display */}
             <DropdownMenu>
@@ -1175,6 +1491,8 @@ export function ContractEditor({
         <EditorToolbar
           editor={editor}
           contractId={contractId}
+          docFont={docFont}
+          onFontFamilyChange={handleFontFamilyChange}
           onImport={handleImport}
           onExport={handleExport}
           onAddComment={handleStartComment}
@@ -1194,6 +1512,19 @@ export function ContractEditor({
         {showRuler && <EditorRuler />}
 
         </div>{/* end sticky chrome wrapper */}
+
+        {/* ── External-notice banner ────────────────────────────────────── */}
+        {/* Shown only when the current user is a counterparty/external invitee.
+         *  Rendered outside the sticky chrome wrapper so it scrolls with the
+         *  page content rather than occupying permanent chrome space.
+         *  The banner dismisses itself via localStorage on first close.
+         */}
+        {isExternal && orgName && (
+          <ExternalNoticeBanner
+            contractId={contractId}
+            orgName={orgName}
+          />
+        )}
 
         {/* ── 6. Main content: canvas + optional comments panel ─────────── */}
         <div className="flex flex-1 overflow-hidden">
@@ -1263,6 +1594,7 @@ export function ContractEditor({
               activeRedlineId={activeRedlineId}
               onAcceptRedline={handleAcceptRedline}
               onRejectRedline={handleRejectRedline}
+              onWithdrawRedline={handleWithdrawRedline}
               onReplyRedline={addRedlineReply}
               onBulkAccept={handleBulkAccept}
               onBulkReject={handleBulkReject}
@@ -1271,6 +1603,20 @@ export function ContractEditor({
         </div>
 
       </div>
+
+      {/* ── ShareDialog ──────────────────────────────────────────────────── */}
+      {/* Mounted unconditionally (hidden until open) so its fetch lifecycle
+       *  is clean and it doesn't re-mount on every open.
+       *  Only rendered for internal users — the Share button is already hidden
+       *  for external users, but this is a belt-and-suspenders guard.
+       */}
+      {!isExternal && (
+        <ShareDialog
+          contractId={contractId}
+          open={shareDialogOpen}
+          onOpenChange={setShareDialogOpen}
+        />
+      )}
     </TooltipProvider>
   );
 }

@@ -19,9 +19,37 @@ const PUBLIC_PREFIXES = [
   "/signup",
   "/api/auth",          // better-auth's own handlers (sign-in, sign-out, OAuth callbacks)
   "/api/waitlist",      // waitlist email capture — no auth needed
+  "/api/share",         // magic link resolution — token is the credential
   "/share",             // external share links — counterparties don't have accounts
   "/monitoring-tunnel", // Sentry tunnel endpoint (must be reachable without auth)
 ];
+
+// ─── Magic link rate limiter ───────────────────────────────────────────────────
+// Limits token resolution attempts to 10 per minute per IP.
+// In-memory Map is sufficient for single-instance deployments.
+//
+// BACKLOG: Replace with Redis-backed rate limiter (e.g. @upstash/ratelimit)
+// when deploying to multiple instances or Vercel Edge.
+const magicLinkRateLimiter = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_MAX = 10;
+const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
+
+function checkMagicLinkRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = magicLinkRateLimiter.get(ip);
+
+  if (!entry || now > entry.resetAt) {
+    magicLinkRateLimiter.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return true; // allowed
+  }
+
+  if (entry.count >= RATE_LIMIT_MAX) {
+    return false; // rate limited
+  }
+
+  entry.count += 1;
+  return true; // allowed
+}
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -32,6 +60,22 @@ export function middleware(request: NextRequest) {
     PUBLIC_EXACT.includes(pathname) ||
     PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))
   ) {
+    // Rate limit magic link resolution to prevent UUID brute-force.
+    // Applied after the public route check so non-magic-link public routes
+    // are unaffected.
+    if (pathname.startsWith("/api/share/invite/")) {
+      const ip =
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+        request.headers.get("x-real-ip") ??
+        "unknown";
+      if (!checkMagicLinkRateLimit(ip)) {
+        return new NextResponse("Too many requests. Please try again later.", {
+          status: 429,
+          headers: { "Retry-After": "60" },
+        });
+      }
+    }
+
     return NextResponse.next();
   }
 

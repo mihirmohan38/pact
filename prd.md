@@ -159,13 +159,15 @@ The minimum to go live and start dogfooding:
 | **1** | Core editor + .docx import/export, single-user editing | ✅ Done |
 | **1.5** | DocxImporter (two-pass OOXML), rich formatting extensions, pagination fix | ✅ Done |
 | **1.5** | Editor redesign: Google Docs-style chrome, toolbar, menus, inline title | ✅ Done |
-| **2** | Internal comments: anchor model, visibility, threading — **dogfood begins** | 🚧 In progress |
-| **4** | Redlines + unified annotations: track changes (custom marks), accept/reject, three editor modes, unified annotation cards (comments + redlines), bulk actions, redline threads. Worker deferred to Phase 7. | 🚧 In progress |
+| **2** | Internal comments: anchor model, visibility, threading — **dogfood begins** | ✅ Done |
+| **4** | Redlines + unified annotations: track changes (custom marks), accept/reject, three editor modes, unified annotation cards (comments + redlines), bulk actions, redline threads. Worker deferred to Phase 7. | ✅ Done |
 | **3** | Real-time collaboration: Hocuspocus, cursors, presence, WebSocket auth | Not started |
-| **5** | Controlled sharing: external links, permission scopes, Resend email notifications | Not started |
+| **5** | Controlled sharing: external links, permission scopes, Resend email notifications. Note: access has no automatic expiry — manual revocation only. | In progress |
 | **6** | Snapshots + compare, PDF export (Puppeteer), full-text contract search | Not started |
 | **7** | AI pipeline: clause classification, NegotiationRecord extraction, pgvector embeddings | Not started |
 | **8** | AI Memory UI: left panel with clause summary, risk flags, historical outcomes, suggestions | Not started |
+
+**Phase 5 product note:** Share access does not expire automatically. `expires_at` is available as an optional manual field — the sharer can set a deadline if they want one. Access persists until the sharer explicitly revokes it via the Share dialog. This is a deliberate simplicity decision for Phase 5; automatic expiry reminders (cron job + email) are deferred to Phase 7 when `apps/worker` is deployed.
 
 **Post Phase 8 (future):**
 - Worker service (pg-boss) + NegotiationRecord extraction pipeline (deferred from Phase 4 to Phase 7 — resolution data stored in `redlines` table until then)

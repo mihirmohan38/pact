@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, Lora } from "next/font/google";
+import { Toaster } from "sonner";
 import "./globals.css";
 
 const inter = Inter({
@@ -26,7 +27,25 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${inter.variable} ${lora.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Toaster
+          position="top-center"
+          duration={3000}
+          toastOptions={{
+            style: {
+              background: "oklch(0.87 0.04 145)",
+              color: "oklch(0.32 0.10 145)",
+              border: "none",
+              borderRadius: "24px",
+              width: "min(475px, 90vw)",
+              textAlign: "center" as const,
+              justifyContent: "center",
+              fontSize: "13px",
+            },
+          }}
+        />
+      </body>
     </html>
   );
 }

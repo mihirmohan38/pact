@@ -57,11 +57,20 @@ export const LOG_EVENTS = {
   REDLINE_BULK_REJECTED: "redline.bulk_rejected",
   REDLINE_REPLY_CREATED: "redline.reply_created",
 
-  // Sharing
+  // Sharing (external links — pre-Phase 5 anonymous token access)
   LINK_CREATED: "link.created",
   LINK_ACCESSED: "link.accessed",
   LINK_REVOKED: "link.revoked",
   LINK_EXPIRED: "link.expired",
+
+  // Sharing (Phase 5 — invite-based access control)
+  SHARE_ACCESS_GRANTED:  "share.access_granted",
+  SHARE_ACCESS_REVOKED:  "share.access_revoked",
+  SHARE_LINK_OPENED:     "share.link_opened",
+  SHARE_MAGIC_LINK_USED: "share.magic_link_used",
+
+  // Redlines — extended status
+  REDLINE_WITHDRAWN: "redline.withdrawn",
 
   // Collab (Hocuspocus WebSocket server)
   COLLAB_CONNECTED: "collab.connect",

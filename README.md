@@ -10,18 +10,84 @@ Single-source contract negotiation platform with institutional AI memory. Built 
 - **Snapshots & audit trail** — point-in-time contract snapshots with full audit log
 - **Secure sharing** — expiring, revocable external share links for counterparties
 
+---
+
+## Architecture
+
+Pact runs as three independent services that share one PostgreSQL database. Understanding this is essential before you start — it explains why `pnpm dev` starts multiple processes.
+
+```mermaid
+graph TD
+    Browser["🌐 Browser"]
+
+    subgraph "Vercel (HTTP)"
+        Web["apps/web\nNext.js 15\nFrontend + API routes"]
+    end
+
+    subgraph "Railway (WebSocket)"
+        Collab["apps/collab\nHocuspocus\nReal-time CRDT server"]
+    end
+
+    subgraph "Railway (Background)"
+        Worker["apps/worker\npg-boss consumer\nAI pipeline jobs"]
+    end
+
+    subgraph "PostgreSQL"
+        DB["Single database\n─────────────\ncontracts\ncomments\nredlines\nsessions\nnegotiation_records\nclause_embeddings (pgvector)"]
+    end
+
+    Browser -->|"HTTP/REST\n(contract data, comments, redlines)"| Web
+    Browser -->|"WebSocket\n(live edits, cursor positions)"| Collab
+    Web -->|"Drizzle ORM"| DB
+    Collab -->|"Drizzle ORM"| DB
+    Worker -->|"Drizzle ORM"| DB
+    Web -->|"pg-boss enqueue"| DB
+    Worker -->|"pg-boss dequeue"| DB
+    Worker -->|"Claude API"| Anthropic["☁️ Anthropic API\nclause classification\nnegotiation summaries\nvector embeddings"]
+    Web -->|"file upload"| R2["☁️ Cloudflare R2\n.docx storage\nPDF export"]
+```
+
+### Why two servers?
+
+| Server | Protocol | Hosting | Why separate? |
+|---|---|---|---|
+| `apps/web` | HTTP | Vercel | Serverless — request/response, no persistent connections |
+| `apps/collab` | WebSocket | Railway | Persistent connections required for real-time CRDT sync |
+
+Vercel's serverless functions shut down after each request. WebSocket connections need to stay open for the lifetime of an editing session, so Hocuspocus must run on an always-on server (Railway, Fly.io, or any VPS).
+
+### How a document edit flows
+
+```
+User types → Tiptap (browser)
+           → Yjs CRDT encodes the change
+           → WebSocket → Hocuspocus (apps/collab)
+           → Hocuspocus broadcasts to all connected editors
+           → Hocuspocus persists Yjs state to PostgreSQL
+           → Next.js API routes handle metadata (comments, redlines, contract title)
+```
+
+Comments and redlines are **not** sent through the WebSocket. Only cursor positions and raw document text changes travel through Hocuspocus. Comment bodies, visibility flags, and redline status live entirely in PostgreSQL and are fetched via the Next.js API.
+
+---
+
 ## Monorepo structure
 
 ```
-apps/
-  web/        Next.js 15 — frontend + API routes
-  collab/     Hocuspocus — WebSocket CRDT collaboration server
-  worker/     pg-boss consumer — async AI pipeline jobs
-packages/
-  db/         Drizzle ORM schema + migrations (shared by all apps)
-  types/      Shared TypeScript types and Zod schemas
-  logger/     Pino logger with structured LOG_EVENTS constants
+pact/
+├── apps/
+│   ├── web/          Next.js 15 — frontend + API routes (Vercel)
+│   ├── collab/       Hocuspocus — WebSocket CRDT server (Railway)
+│   └── worker/       pg-boss consumer — async AI pipeline (Railway)
+├── packages/
+│   ├── db/           Drizzle ORM schema + migrations (shared by all apps)
+│   ├── types/        Shared TypeScript types and Zod schemas
+│   └── logger/       Pino logger with structured LOG_EVENTS constants
+├── .env              Single env file, symlinked into each app (see below)
+└── turbo.json        Turborepo pipeline config
 ```
+
+---
 
 ## Tech stack
 
@@ -40,67 +106,229 @@ packages/
 | Testing | Vitest (unit/integration), Playwright (E2E) |
 | UI | shadcn/ui + Tailwind CSS v4 |
 
-## Prerequisites
+---
 
-- Node.js >= 20 (enforced by `.nvmrc` and `engine-strict=true`)
-- pnpm >= 10
-- PostgreSQL 16 with pgvector extension (`brew install pgvector`)
+## Local development setup
 
-## Getting started
+This section is written for someone setting up the project for the first time. Each step is spelled out in full.
+
+### Step 1 — Install system dependencies
+
+You need Node.js 20+, pnpm, and PostgreSQL with the pgvector extension.
 
 ```bash
-# 1. Install dependencies
+# Check your Node version — must be 20 or higher
+node --version
+
+# If you need to upgrade, use nvm:
+nvm install 20
+nvm use 20
+
+# Install pnpm if you don't have it
+npm install -g pnpm
+
+# Install PostgreSQL (macOS)
+brew install postgresql@16
+brew services start postgresql@16
+
+# Install pgvector extension (macOS)
+brew install pgvector
+```
+
+> **Windows/Linux:** Install PostgreSQL from https://www.postgresql.org/download and pgvector from https://github.com/pgvector/pgvector.
+
+### Step 2 — Clone and install
+
+```bash
+git clone <repo-url>
+cd pact
 pnpm install
+```
 
-# 2. First-time setup (creates .env, Postgres DBs, symlinks, applies migrations)
+### Step 3 — Create your `.env` file
+
+Copy the example and fill in values:
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and set these four required variables. Everything else is optional for local dev:
+
+```bash
+# Your local Postgres connection. Replace 'your_username' with your system username.
+# On macOS with Homebrew Postgres, it's typically your macOS username, no password.
+DATABASE_URL=postgresql://your_username@localhost:5432/pact
+DATABASE_URL_TEST=postgresql://your_username@localhost:5432/pact_test
+
+# Generate a random secret:  openssl rand -base64 32
+BETTER_AUTH_SECRET=paste-your-generated-secret-here
+
+# The URL where the Next.js app runs locally
+BETTER_AUTH_URL=http://localhost:3000
+```
+
+> **Finding your username:** Run `whoami` in your terminal.
+
+> **Postgres password:** Homebrew installs Postgres with your macOS username and no password by default. If you installed Postgres with a password, add it: `postgresql://username:password@localhost:5432/pact`.
+
+### Step 4 — Run first-time setup
+
+This script creates the databases, applies all migrations, and creates the `.env` symlinks:
+
+```bash
 pnpm dev:setup
+```
 
-# 3. Start all services
+What it does (safe to re-run — all steps are idempotent):
+1. Creates `pact` and `pact_test` Postgres databases
+2. Enables the `pgvector` extension on both
+3. Runs all Drizzle migrations
+4. Creates `.env` symlinks so each app picks up secrets automatically
+
+### Step 5 — Start everything
+
+```bash
 pnpm dev
 ```
 
-`pnpm dev:setup` is safe to re-run — all steps are idempotent.
+This starts three processes via Turborepo:
+- `apps/web` on **http://localhost:3000** (Next.js)
+- `apps/collab` on **ws://localhost:1234** (Hocuspocus WebSocket)
+- `apps/worker` in watch mode (pg-boss consumer, no port)
 
-### How environment variables work
+Open http://localhost:3000, sign up, and you should have a working app.
 
-All secrets live in a single `.env` file at the monorepo root. The setup script creates symlinks so each app picks them up natively without any dotenv workarounds:
+### Step 6 — Enable features for your org
+
+Features are gated per organisation via a `features` JSON column. After signing up and creating an org, run this in your Postgres client to unlock everything:
+
+```sql
+-- Find your org ID
+SELECT id, name FROM organization;
+
+-- Enable all features for your org
+UPDATE organization
+SET features = '{"editor": true, "comments": true, "redlines": true}'::jsonb
+WHERE id = 'paste-your-org-id-here';
+```
+
+You can run this with Drizzle Studio:
+
+```bash
+pnpm --filter @pact/db db:studio
+```
+
+---
+
+## How environment variables work
+
+All secrets live in a single `.env` at the monorepo root. `pnpm dev:setup` creates symlinks so each service picks them up natively:
 
 ```
 .env                          ← the real file (gitignored)
-apps/web/.env.local           → ../../.env  (Next.js loads this automatically)
-packages/db/.env              → ../../.env  (drizzle-kit loads this automatically)
+apps/web/.env.local           → ../../.env  (Next.js loads automatically)
+packages/db/.env              → ../../.env  (drizzle-kit loads automatically)
 ```
 
 In production (Vercel, Railway), set environment variables directly in the platform dashboard — no `.env` file needed.
 
-### Required env vars for local dev
+### All environment variables
 
-| Variable | Description |
-|---|---|
-| `DATABASE_URL` | Postgres connection string (e.g. `postgresql://mihir@localhost:5432/pact`) |
-| `DATABASE_URL_TEST` | Test DB connection string (e.g. `postgresql://mihir@localhost:5432/pact_test`) |
-| `BETTER_AUTH_SECRET` | Random secret — generate with `openssl rand -base64 32` |
-| `BETTER_AUTH_URL` | App base URL (`http://localhost:3000` for local dev) |
+| Variable | Required locally | Description |
+|---|---|---|
+| `DATABASE_URL` | ✅ | Main Postgres connection string |
+| `DATABASE_URL_TEST` | ✅ | Test DB (used by integration tests) |
+| `BETTER_AUTH_SECRET` | ✅ | Random 32-byte secret for session signing |
+| `BETTER_AUTH_URL` | ✅ | App base URL (`http://localhost:3000`) |
+| `COLLAB_SECRET` | For collab | Shared secret for web↔collab auth tokens |
+| `COLLAB_URL` | For collab | Hocuspocus URL (`ws://localhost:1234` locally) |
+| `ANTHROPIC_API_KEY` | For AI features | Claude API key |
+| `RESEND_API_KEY` | For email | Transactional email (share links, notifications) |
+| `R2_ACCOUNT_ID` | For file storage | Cloudflare R2 account |
+| `R2_ACCESS_KEY_ID` | For file storage | R2 credentials |
+| `R2_SECRET_ACCESS_KEY` | For file storage | R2 credentials |
+| `R2_BUCKET_NAME` | For file storage | R2 bucket name |
+| `SENTRY_DSN` | For error tracking | Sentry project DSN |
+| `NEXT_PUBLIC_SENTRY_DSN` | For error tracking | Client-side Sentry |
+| `AXIOM_TOKEN` | For log aggregation | Axiom ingestion token |
+| `AXIOM_DATASET` | For log aggregation | Axiom dataset name |
+| `GOOGLE_CLIENT_ID` | For Google OAuth | Google OAuth app ID |
+| `GOOGLE_CLIENT_SECRET` | For Google OAuth | Google OAuth app secret |
 
-Everything else in `.env.example` (Google OAuth, Sentry, Axiom, R2, Anthropic, Resend) is optional for local development — the server starts and auth works without them.
+---
 
 ## Development commands
 
 ```bash
-pnpm dev                  # Start all apps in watch mode
-pnpm typecheck            # TypeScript check across all packages
-pnpm build                # Production build
+# Start everything
+pnpm dev
+
+# Type checking
+pnpm typecheck                            # All packages + apps
+pnpm --filter @pact/web typecheck        # Just the web app
 
 # Testing
-pnpm --filter @pact/web test:unit         # Unit tests (no DB required)
-pnpm --filter @pact/web test:integration  # Integration tests (requires DATABASE_URL_TEST)
-pnpm --filter @pact/web test:e2e          # Playwright E2E tests
+pnpm --filter @pact/web test:unit        # Unit tests (no DB required, fast)
+pnpm --filter @pact/web test:integration # Integration tests (requires DATABASE_URL_TEST)
+pnpm --filter @pact/web test:e2e         # Playwright E2E tests
 
 # Database
-pnpm db:generate          # Generate a new Drizzle migration (run after schema changes)
-pnpm db:migrate           # Apply pending migrations
-pnpm --filter @pact/db db:studio  # Open Drizzle Studio (visual DB browser)
+pnpm db:generate          # Generate a new migration after schema changes
+pnpm db:migrate           # Apply pending migrations to DATABASE_URL
+pnpm --filter @pact/db db:studio         # Open Drizzle Studio (visual DB browser)
 ```
+
+---
+
+## Deployment
+
+### apps/web → Vercel
+
+```bash
+# Install Vercel CLI
+npm i -g vercel
+
+# Deploy
+vercel --prod
+```
+
+Set all environment variables in the Vercel project dashboard under Settings → Environment Variables.
+
+### apps/collab + apps/worker → Railway
+
+1. Create a new Railway project at https://railway.app
+2. Add a service, point it at this repository, set the root directory to `apps/collab` (or `apps/worker`)
+3. Set environment variables in the Railway dashboard:
+   - `DATABASE_URL` — your production Postgres URL
+   - `COLLAB_SECRET` — same value as in your Vercel env vars
+4. Railway auto-deploys on `git push`
+
+> **Production Postgres:** Railway provides a managed Postgres add-on. Add it to your project and it auto-injects `DATABASE_URL`. Run `pnpm db:migrate` pointing at the production URL to apply migrations before first deploy.
+
+---
+
+## Troubleshooting
+
+**`pnpm install` fails with "Unsupported engine"**
+Your Node.js version is below 20. Run `nvm install 20 && nvm use 20`, then retry.
+
+**`pnpm dev:setup` fails with "database does not exist" or connection refused**
+PostgreSQL isn't running. Run `brew services start postgresql@16` (macOS) and retry.
+
+**`pnpm dev:setup` fails with "extension pgvector does not exist"**
+pgvector isn't installed. Run `brew install pgvector`, then retry.
+
+**Editor shows "Connecting…" and never connects**
+The Hocuspocus collab server (`apps/collab`) isn't running. Make sure `pnpm dev` started all three processes, or run `pnpm --filter @pact/collab dev` in a separate terminal.
+
+**`BETTER_AUTH_SECRET` error on startup**
+You haven't filled in `.env`. Run `openssl rand -base64 32` and paste the output as `BETTER_AUTH_SECRET`.
+
+**Features are enabled but the editor/comments UI doesn't appear**
+You need to set the feature flags for your org in the database — see Step 6 above.
+
+---
 
 ## Architecture notes
 
@@ -108,19 +336,22 @@ pnpm --filter @pact/db db:studio  # Open Drizzle Studio (visual DB browser)
 Better-Auth manages sessions, users, and org memberships. The `auth` object in `apps/web/lib/auth.ts` is server-only. Client components use `apps/web/lib/auth-client.ts` which talks to `/api/auth/*` over HTTP.
 
 ### Comment visibility
-Comment visibility (`internal` | `external` | `group`) is enforced at the SQL layer — the API never returns internal comments to external users, not even as metadata. The Yjs CRDT document stores only anchor position UUIDs; all comment content lives in Postgres.
+Comment visibility (`internal` | `external` | `group`) is enforced at the SQL layer — the API never returns internal comments to external users, not even as a count. The Yjs document stores only anchor position UUIDs; all comment content lives in Postgres.
+
+### DocxImporter
+`.docx` files are parsed via direct OOXML → Tiptap JSON conversion (`apps/web/lib/docx-importer.ts`). No mammoth.js. JSZip extracts the raw XML, regex parsing walks `<w:p>` and `<w:r>` elements, and `buildTiptapContent()` constructs Tiptap JSON nodes directly. Word comments and tracked changes (redlines) are extracted and imported in the same pass.
 
 ### AI pipeline
-When a redline is resolved, a pg-boss job is enqueued in `apps/worker`. The worker calls the Claude API to:
+When a redline is resolved, a pg-boss job is enqueued. The worker (`apps/worker`) calls the Claude API to:
 1. Classify the clause type
 2. Summarise the internal discussion thread
 3. Store a `NegotiationRecord` with hashed clause text
 4. Generate and store a 1536-dim embedding in pgvector
 
-Future contracts retrieve semantically similar records via approximate nearest-neighbor search to generate traceable AI suggestions.
+Future contracts retrieve semantically similar records via approximate nearest-neighbor search to generate traceable suggestions.
 
 ### No Redis
-pg-boss handles all background job queuing via Postgres. This keeps Phase 0 infrastructure simple — no extra services to run locally or provision in prod.
+pg-boss handles all background job queuing via Postgres. No extra services to run locally or provision in prod.
 
 ### TypeScript strictness
-`exactOptionalPropertyTypes: true` is enforced across all packages. Never pass `undefined` as an explicit property value — omit the key instead.
+`exactOptionalPropertyTypes: true` is enforced across all packages. Never pass `undefined` as an explicit property value — omit the key instead. Use the spread pattern: `...(val !== undefined ? { prop: val } : {})`.

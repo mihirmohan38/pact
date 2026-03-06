@@ -24,8 +24,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
 
-  return NextResponse.json({ contract: result.contract });
+  return NextResponse.json({ contract: context.contract });
 }
 
 // ─── PATCH ────────────────────────────────────────────────────────────────────
@@ -34,6 +35,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
 
   const body = await request.json();
   const parsed = UpdateContractSchema.safeParse(body);
@@ -52,6 +54,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (parsed.data.title !== undefined) updates.title = parsed.data.title;
   if (parsed.data.contractType !== undefined) updates.contractType = parsed.data.contractType;
   if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+  if (parsed.data.fontFamily !== undefined) updates.fontFamily = parsed.data.fontFamily;
 
   const [updated] = await db
     .update(contracts)
@@ -68,10 +71,11 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
 
   const log = createChildLogger({
-    orgId: result.contract.orgId,
-    userId: result.session.user.id,
+    orgId: context.contract.orgId,
+    userId: context.session.user.id,
   });
 
   // Soft delete — sets deletedAt so the row is excluded from all queries.

@@ -51,21 +51,25 @@ describe("CreateRedlineSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("rejects invalid party", () => {
+  it("ignores party field (server-derived in Phase 5)", () => {
+    // party was removed from CreateRedlineSchema — it is now derived
+    // server-side from ContractAccessContext.party. Any party value sent
+    // by the client is silently stripped by Zod (no .strict()).
     const result = CreateRedlineSchema.safeParse({
       markId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       changeType: "insert",
-      party: "external",
+      party: "external", // unknown field — stripped, not rejected
       proposedText: "text",
     });
-    expect(result.success).toBe(false);
+    expect(result.success).toBe(true);
+    // Confirm party was stripped from parsed output
+    expect("party" in (result.data ?? {})).toBe(false);
   });
 
   it("rejects empty proposedText", () => {
     const result = CreateRedlineSchema.safeParse({
       markId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
       changeType: "insert",
-      party: "internal",
       proposedText: "",
     });
     expect(result.success).toBe(false);
@@ -168,6 +172,8 @@ describe("Annotation converters", () => {
       resolvedBy: null,
       resolvedAt: null,
       createdAt: "2026-01-02T00:00:00Z",
+      statusLabel: "Pending their review",
+      availableActions: [] as ("accept" | "reject" | "withdraw")[],
       threads: [],
     };
 
@@ -199,6 +205,8 @@ describe("Annotation converters", () => {
       resolvedBy: "user-2",
       resolvedAt: "2026-01-03T00:00:00Z",
       createdAt: "2026-01-02T00:00:00Z",
+      statusLabel: "Accepted",
+      availableActions: [] as ("accept" | "reject" | "withdraw")[],
       threads: [],
     };
 

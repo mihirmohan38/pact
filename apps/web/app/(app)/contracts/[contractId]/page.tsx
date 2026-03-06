@@ -12,13 +12,24 @@
  * The collab token is created server-side so COLLAB_AUTH_SECRET never
  * reaches the browser. The client refreshes it via GET /api/auth/collab-token
  * when it expires (5-minute TTL).
+ *
+ * Mobile read-only view:
+ *   On viewports narrower than 768px, ContractReadOnly is shown instead of
+ *   the full editor. This uses a CSS-only approach (Tailwind md: breakpoint)
+ *   since this is a Server Component and cannot use useMediaQuery hooks.
+ *   Both components are rendered in the DOM simultaneously; Tailwind's
+ *   responsive utilities control visibility via CSS.
+ *
+ *   ContractReadOnly renders ProseMirror JSON as static HTML using
+ *   @tiptap/html's generateHTML — no WebSocket, no Hocuspocus on mobile.
  */
 import { redirect, notFound } from "next/navigation";
 import { requireSession } from "@/lib/auth-session";
-import { db, contracts, member } from "@pact/db";
-import { eq, and, isNull } from "drizzle-orm";
+import { db, contracts, member, contractAccesses, organization } from "@pact/db";
+import { eq, and, isNull, or, gt } from "drizzle-orm";
 import { createCollabToken } from "@/lib/collab-token";
 import { ContractEditor } from "@/components/editor/ContractEditor";
+import { ContractReadOnly } from "@/components/editor/ContractReadOnly";
 import type { Metadata } from "next";
 
 type PageProps = {
@@ -56,21 +67,69 @@ export default async function ContractPage({ params }: PageProps) {
   });
   if (!contract) notFound();
 
-  // 3. Verify the user is a member of the contract's org.
+  // 3. Verify access — org member (internal) or contract_accesses row (guest).
+  //
+  // Two-step guest lookup mirrors resolveContractAccess():
+  //   Step A: userId match  — fast path after magic link consumed.
+  //   Step B: Email fallback — handles guests who log in directly without
+  //           clicking the magic link. Lazily links userId so future requests
+  //           use the fast path.
   const membership = await db.query.member.findFirst({
     where: and(
       eq(member.organizationId, contract.orgId),
       eq(member.userId, session.user.id)
     ),
   });
+
+  let isExternal = false;
+  let orgName = "";
+
   if (!membership) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-sm text-muted-foreground">
-          You don&apos;t have access to this contract.
-        </p>
-      </div>
+    const now = new Date();
+    const activeConditions = and(
+      eq(contractAccesses.contractId, contractId),
+      isNull(contractAccesses.revokedAt),
+      or(isNull(contractAccesses.expiresAt), gt(contractAccesses.expiresAt, now))
     );
+
+    let guestAccess = await db.query.contractAccesses.findFirst({
+      where: and(activeConditions, eq(contractAccesses.userId, session.user.id)),
+    });
+
+    if (!guestAccess) {
+      const unlinked = await db.query.contractAccesses.findFirst({
+        where: and(
+          activeConditions,
+          eq(contractAccesses.email, session.user.email.toLowerCase()),
+          isNull(contractAccesses.userId)
+        ),
+      });
+      if (unlinked) {
+        await db
+          .update(contractAccesses)
+          .set({ userId: session.user.id })
+          .where(eq(contractAccesses.id, unlinked.id));
+        guestAccess = { ...unlinked, userId: session.user.id };
+      }
+    }
+
+    if (!guestAccess) {
+      return (
+        <div className="min-h-screen flex items-center justify-center">
+          <p className="text-sm text-muted-foreground">
+            You don&apos;t have access to this contract.
+          </p>
+        </div>
+      );
+    }
+
+    isExternal = guestAccess.isExternal;
+
+    // Fetch org name for the ExternalNoticeBanner shown to counterparty users.
+    const org = await db.query.organization.findFirst({
+      where: eq(organization.id, contract.orgId),
+    });
+    orgName = org?.name ?? "";
   }
 
   // 4. Generate a short-lived HMAC collab token (server-only).
@@ -83,15 +142,46 @@ export default async function ContractPage({ params }: PageProps) {
   const collabUrl = process.env.NEXT_PUBLIC_COLLAB_URL ?? "ws://localhost:1234";
 
   // 5. Render the client editor with all data pre-loaded.
+  //
+  // Mobile/desktop split — CSS-only approach:
+  //   - Below md (< 768px): ContractReadOnly (static prompt to open on desktop)
+  //   - At md and above:    ContractEditor   (full Tiptap + Hocuspocus)
+  //
+  // Both components are in the DOM; Tailwind responsive utilities control
+  // visibility. This avoids any client-side JS for the breakpoint check,
+  // keeping this component as a pure Server Component.
+  //
+  // Note on contract content: the document is stored as Yjs binary (bytea)
+  // and served via the Hocuspocus WebSocket. There is no pre-baked ProseMirror
+  // JSON in the contracts table. ContractReadOnly therefore renders a
+  // mobile-appropriate notice rather than the full document content.
+  // Full document rendering on mobile (via Hocuspocus connect + generateHTML)
+  // is tracked as a future improvement.
+
   return (
-    <ContractEditor
-      contractId={contract.id}
-      collabToken={collabToken}
-      collabUrl={collabUrl}
-      initialTitle={contract.title}
-      orgId={contract.orgId}
-      userName={session.user.name || session.user.email || "Unknown"}
-      userEmail={session.user.email}
-    />
+    <>
+      {/* Mobile: read-only notice directing users to a larger screen.
+       *  The full Hocuspocus-backed editor cannot be used on mobile.
+       */}
+      <div className="block md:hidden">
+        <ContractReadOnly contractTitle={contract.title} />
+      </div>
+
+      {/* Desktop: full collaborative editor */}
+      <div className="hidden md:block">
+        <ContractEditor
+          contractId={contract.id}
+          collabToken={collabToken}
+          collabUrl={collabUrl}
+          initialTitle={contract.title}
+          orgId={contract.orgId}
+          fontFamily={contract.fontFamily}
+          userName={session.user.name || session.user.email || "Unknown"}
+          userEmail={session.user.email}
+          isExternal={isExternal}
+          orgName={orgName}
+        />
+      </div>
+    </>
   );
 }

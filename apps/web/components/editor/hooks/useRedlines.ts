@@ -28,12 +28,15 @@ export interface Redline {
   authorId: string | null;
   authorDisplayName: string;
   party: "internal" | "counterparty";
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "accepted" | "rejected" | "withdrawn";
   originalText: string | null;
   proposedText: string;
   resolvedBy: string | null;
   resolvedAt: string | null;
   createdAt: string;
+  // Computed server-side (Phase 5) — rendered directly in AnnotationCard.
+  statusLabel: string;
+  availableActions: ("accept" | "reject" | "withdraw")[];
   threads: RedlineThread[];
 }
 
@@ -49,8 +52,13 @@ interface UseRedlinesReturn {
   }) => Promise<string | null>;
   /** Update originalText/proposedText for a pending redline (used by deletion run extension). */
   extendDeletion: (dbId: string, originalText: string, proposedText: string) => Promise<void>;
+  /** Update proposedText for a pending insertion redline (used by insertion run coalescing). */
+  extendInsertion: (dbId: string, proposedText: string) => Promise<void>;
+  /** Delete a redline entirely (used when backspace empties an insertion). */
+  deleteRedline: (dbId: string) => Promise<void>;
   acceptRedline: (redlineId: string) => Promise<void>;
   rejectRedline: (redlineId: string) => Promise<void>;
+  withdrawRedline: (redlineId: string) => Promise<void>;
   bulkAccept: () => Promise<void>;
   bulkReject: () => Promise<void>;
   addReply: (redlineId: string, body: string) => Promise<void>;
@@ -100,7 +108,6 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
           body: JSON.stringify({
             markId: params.markId,
             changeType: params.changeType,
-            party: "internal",
             proposedText: params.proposedText,
             ...(params.originalText !== undefined
               ? { originalText: params.originalText }
@@ -137,8 +144,39 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
     []
   );
 
+  const extendInsertion = useCallback(
+    async (dbId: string, proposedText: string): Promise<void> => {
+      try {
+        await fetch(`/api/redlines/${dbId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ proposedText }),
+        });
+        // Optimistic local update — avoids a full refetch on every keystroke.
+        setRedlines((prev) =>
+          prev.map((r) => (r.id === dbId ? { ...r, proposedText } : r))
+        );
+      } catch {
+        // Silent fail — the next refetch will correct state.
+      }
+    },
+    []
+  );
+
+  const deleteRedline = useCallback(
+    async (dbId: string): Promise<void> => {
+      try {
+        await fetch(`/api/redlines/${dbId}`, { method: "DELETE" });
+        setRedlines((prev) => prev.filter((r) => r.id !== dbId));
+      } catch {
+        // Silent fail — the next refetch will correct state.
+      }
+    },
+    []
+  );
+
   const resolveRedline = useCallback(
-    async (redlineId: string, status: "accepted" | "rejected") => {
+    async (redlineId: string, status: "accepted" | "rejected" | "withdrawn") => {
       await fetch(`/api/redlines/${redlineId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -156,6 +194,11 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
 
   const rejectRedline = useCallback(
     (redlineId: string) => resolveRedline(redlineId, "rejected"),
+    [resolveRedline]
+  );
+
+  const withdrawRedline = useCallback(
+    (redlineId: string) => resolveRedline(redlineId, "withdrawn"),
     [resolveRedline]
   );
 
@@ -187,8 +230,11 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
     error,
     createRedline,
     extendDeletion,
+    extendInsertion,
+    deleteRedline,
     acceptRedline,
     rejectRedline,
+    withdrawRedline,
     bulkAccept,
     bulkReject,
     addReply,

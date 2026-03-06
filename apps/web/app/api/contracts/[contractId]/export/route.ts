@@ -34,6 +34,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
 
   // Fetch the stored Yjs binary state.
   const docRow = await db.query.contractDocuments.findFirst({
@@ -73,7 +74,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const body = new Uint8Array(buf);
 
   // Sanitize the title for the filename.
-  const safeTitle = result.contract.title
+  const safeTitle = context.contract.title
     .replace(/[^a-zA-Z0-9_\- ]/g, "")
     .trim()
     .replace(/\s+/g, "_")

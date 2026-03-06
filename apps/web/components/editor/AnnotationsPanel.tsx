@@ -45,6 +45,7 @@ interface AnnotationsPanelProps {
   activeRedlineId: string | null;
   onAcceptRedline: (redlineId: string) => Promise<void>;
   onRejectRedline: (redlineId: string) => Promise<void>;
+  onWithdrawRedline: (redlineId: string) => Promise<void>;
   onReplyRedline: (redlineId: string, body: string) => Promise<void>;
   onBulkAccept: () => Promise<void>;
   onBulkReject: () => Promise<void>;
@@ -68,6 +69,7 @@ export function AnnotationsPanel({
   activeRedlineId,
   onAcceptRedline,
   onRejectRedline,
+  onWithdrawRedline,
   onReplyRedline,
   onBulkAccept,
   onBulkReject,
@@ -307,6 +309,10 @@ export function AnnotationsPanel({
                 }}
                 onRejectRedline={(id) => {
                   withPanelDismiss(id, "redline", () => onRejectRedline(id));
+                  return Promise.resolve();
+                }}
+                onWithdrawRedline={(id) => {
+                  withPanelDismiss(id, "redline", () => onWithdrawRedline(id));
                   return Promise.resolve();
                 }}
                 onReplyRedline={onReplyRedline}

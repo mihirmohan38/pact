@@ -5,18 +5,17 @@
  * the landing page; clicking "Sign in" will require re-authentication.
  *
  * Sections (in order):
- *   LandingNav → Hero → LogoBand → Problem → Stats → Features →
- *   HowItWorks → Testimonials → FAQ → CTA → Footer
+ *   LandingNav -> Hero (demo-first) -> LogoBand -> Narrative (6 lifecycle
+ *   sections) -> FAQ -> CTA -> Footer
+ *
+ * Removed: ProblemSection, StatsSection, HowItWorksSection, TestimonialsSection
+ * (absorbed into the narrative flow or replaced with real social proof).
  */
 
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroSection } from "@/components/landing/HeroSection";
 import { LogoBand } from "@/components/landing/LogoBand";
-import { ProblemSection } from "@/components/landing/ProblemSection";
-import { StatsSection } from "@/components/landing/StatsSection";
-import { FeaturesSection } from "@/components/landing/FeaturesSection";
-import { HowItWorksSection } from "@/components/landing/HowItWorksSection";
-import { TestimonialsSection } from "@/components/landing/TestimonialsSection";
+import { NarrativeSections } from "@/components/landing/NarrativeSections";
 import { FAQSection } from "@/components/landing/FAQSection";
 import { CTASection } from "@/components/landing/CTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
@@ -28,11 +27,7 @@ export default function HomePage() {
       <main>
         <HeroSection />
         <LogoBand />
-        <ProblemSection />
-        <StatsSection />
-        <FeaturesSection />
-        <HowItWorksSection />
-        <TestimonialsSection />
+        <NarrativeSections />
         <FAQSection />
         <CTASection />
       </main>

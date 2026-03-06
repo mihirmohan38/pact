@@ -11,13 +11,29 @@
  *   even if the user already belongs to an org from a previous session.
  *   We auto-activate their first membership so returning users are never
  *   incorrectly bounced to onboarding.
+ *
+ * Guest mode (Phase 5 — Controlled Sharing):
+ *   A "guest" is a user who has been invited to one or more contracts via the
+ *   Share dialog but has never created their own org. They have contract_accesses
+ *   rows but no member rows.
+ *
+ *   Instead of redirecting guests to onboarding (which would confuse them), we
+ *   render a simplified guest dashboard:
+ *     - "Shared with you" list of contracts they can access.
+ *     - A "Create organisation" CTA card for when they want to use Pact for their
+ *       own contracts (routes to /onboarding as normal).
+ *
+ *   Security: the guest contracts query goes through contract_accesses WHERE
+ *   user_id = auth.user.id — never through org-scoped queries. Revoked rows
+ *   (revokedAt IS NOT NULL) are excluded so revoked guests can't see contracts.
  */
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth-session";
-import { db, contracts, member, session as sessionTable } from "@pact/db";
-import { eq, and, isNull } from "drizzle-orm";
+import { db, contracts, member, session as sessionTable, contractAccesses } from "@pact/db";
+import { eq, and, isNull, inArray, or } from "drizzle-orm";
 import { ContractList } from "./_components/ContractList";
 import { AppHeader } from "@/components/layout/AppHeader";
+import Link from "next/link";
 
 export const metadata = { title: "Dashboard" };
 
@@ -39,7 +55,78 @@ export default async function DashboardPage() {
     });
 
     if (!firstMembership) {
-      // Genuinely new user with no org yet → onboarding.
+      // ── Guest mode check ──────────────────────────────────────────────────
+      //
+      // No org membership found. Before bouncing to onboarding, check whether
+      // this is a guest user who has been invited to contracts via the Share
+      // dialog. Guests have contract_accesses rows but no member rows.
+      //
+      // We check for active (non-revoked) access rows only. Expired rows are
+      // included here — the contract page itself enforces expiry on every
+      // request via resolveContractAccess().
+      //
+      // Two-step lookup mirrors resolveContractAccess():
+      //   1. userId match — fast path after magic link consumed.
+      //   2. Email fallback — for invitees who logged in directly. Lazily
+      //      links userId on any unlinked rows found by email so future
+      //      visits use the fast path.
+
+      const guestAccesses = await db
+        .select({
+          id: contractAccesses.id,
+          contractId: contractAccesses.contractId,
+          userId: contractAccesses.userId,
+        })
+        .from(contractAccesses)
+        .where(
+          and(
+            or(
+              eq(contractAccesses.userId, auth.user.id),
+              and(
+                eq(contractAccesses.email, auth.user.email.toLowerCase()),
+                isNull(contractAccesses.userId)
+              )
+            ),
+            isNull(contractAccesses.revokedAt)
+          )
+        );
+
+      // Lazily link userId on any unlinked rows found via email fallback.
+      const unlinkedIds = guestAccesses
+        .filter((a) => a.userId === null)
+        .map((a) => a.id);
+      if (unlinkedIds.length > 0) {
+        await db
+          .update(contractAccesses)
+          .set({ userId: auth.user.id })
+          .where(inArray(contractAccesses.id, unlinkedIds));
+      }
+
+      if (guestAccesses.length > 0) {
+        // Guest user — fetch their accessible contracts and show guest dashboard.
+        const guestContractIds = guestAccesses.map((a) => a.contractId);
+
+        const guestContracts = await db
+          .select({
+            id: contracts.id,
+            title: contracts.title,
+            contractType: contracts.contractType,
+            status: contracts.status,
+            updatedAt: contracts.updatedAt,
+          })
+          .from(contracts)
+          .where(
+            and(
+              inArray(contracts.id, guestContractIds),
+              isNull(contracts.deletedAt)
+            )
+          )
+          .orderBy(contracts.updatedAt);
+
+        return <GuestDashboard email={auth.user.email} contracts={guestContracts} />;
+      }
+
+      // Genuinely new user with no org and no invites → onboarding.
       redirect("/onboarding");
     }
 
@@ -89,6 +176,79 @@ export default async function DashboardPage() {
           All contracts
         </h1>
         <ContractList contracts={contractRows} />
+      </main>
+    </div>
+  );
+}
+
+// ─── Guest Dashboard ──────────────────────────────────────────────────────────
+//
+// Shown to users who have been invited to contracts but have no org of their own.
+//
+// Design (per DESIGN.md):
+//   - bg-background (warm paper) as the page background.
+//   - Simple header without AppHeader (no org switcher, no "New contract" button).
+//   - "Create organisation" CTA uses a white card (bg-white border border-border
+//     shadow-sm rounded-xl) — appropriate here because the card genuinely needs
+//     a visual boundary to separate it from the contract list below.
+//   - "Create organisation" button uses primary (dark green) — it is a heavy CTA
+//     that must dominate the section. Primary is allowed for exactly this use.
+//   - ContractList is reused as-is; it renders the guest's contracts with the
+//     same table UI as the org dashboard.
+
+type GuestContractRow = {
+  id: string;
+  title: string;
+  contractType: string | null;
+  status: import("@pact/types").ContractStatus;
+  updatedAt: Date;
+};
+
+async function GuestDashboard({
+  email,
+  contracts: guestContracts,
+}: {
+  email: string;
+  contracts: GuestContractRow[];
+}) {
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Simple header — no org switcher (guest has no org) */}
+      <header className="border-b border-border bg-white px-6 py-4">
+        <div className="mx-auto flex max-w-5xl items-center justify-between">
+          <span className="font-serif text-lg font-semibold text-primary">Pact</span>
+          <span className="text-sm text-muted-foreground">{email}</span>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-6 py-10">
+        {/* "Create your organisation" CTA card.
+         *  White card on warm-paper background — appropriate because it's a
+         *  distinct call-to-action that needs to stand out from the contract list.
+         *  shadow-sm + rounded-xl per DESIGN.md card rules.
+         */}
+        <div className="mb-8 rounded-xl border border-border bg-white p-6 shadow-sm">
+          <h2 className="mb-2 text-base font-semibold text-foreground">
+            Use Pact for your own contracts
+          </h2>
+          <p className="mb-5 text-sm leading-relaxed text-muted-foreground">
+            You&apos;re currently accessing contracts shared with you. Create your
+            organisation to manage your own contracts, invite your team, and track
+            negotiations.
+          </p>
+          <Link
+            href="/onboarding"
+            className="inline-flex items-center rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Create organisation
+          </Link>
+        </div>
+
+        {/* Shared contracts list */}
+        <h1 className="mb-6 text-2xl font-semibold tracking-tight text-foreground">
+          Shared with you
+        </h1>
+        <ContractList contracts={guestContracts} />
       </main>
     </div>
   );

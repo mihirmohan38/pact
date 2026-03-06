@@ -3,10 +3,14 @@
  * POST /api/contracts/[contractId]/redlines — create a new redline
  *
  * Redlines are returned with their thread replies, ordered by creation date.
+ *
+ * GET also computes per-redline statusLabel and availableActions based on the
+ * caller's party, so the frontend renders them directly without client-side
+ * party logic. This is the canonical source of truth for what a caller can do.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, redlines, redlineThreads, auditLogs } from "@pact/db";
-import { eq, asc } from "drizzle-orm";
+import { db, redlines, redlineThreads, auditLogs, contractAccesses } from "@pact/db";
+import { eq, asc, and, isNull, count } from "drizzle-orm";
 import { CreateRedlineSchema } from "@pact/types";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
@@ -19,6 +23,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
 
   const allRedlines = await db.query.redlines.findMany({
     where: eq(redlines.contractId, contractId),
@@ -30,7 +35,62 @@ export async function GET(_request: NextRequest, { params }: Params) {
     },
   });
 
-  return NextResponse.json({ redlines: allRedlines });
+  // Check if any external users exist for this contract (affects opposite-party rules).
+  // An internal-only contract (no external access rows) allows internal users to
+  // accept/reject each other's redlines during the drafting phase.
+  const externalUsersResult = await db
+    .select({ count: count() })
+    .from(contractAccesses)
+    .where(
+      and(
+        eq(contractAccesses.contractId, contractId),
+        eq(contractAccesses.isExternal, true),
+        isNull(contractAccesses.revokedAt)
+      )
+    );
+  const hasExternalUsers = (externalUsersResult[0]?.count ?? 0) > 0;
+
+  // Compute status labels and available actions for each redline.
+  // The frontend renders these directly — no party logic in the client.
+  const redlinesWithStatus = allRedlines.map((redline) => {
+    const callerParty = context.party;
+    const isOwner =
+      context.contract.createdBy === context.session.user.id;
+    const isPending = redline.status === "pending";
+
+    let statusLabel: string;
+    if (redline.status === "accepted") statusLabel = "Accepted";
+    else if (redline.status === "rejected") statusLabel = "Rejected";
+    else if (redline.status === "withdrawn") statusLabel = "Withdrawn";
+    else if (redline.party === callerParty) statusLabel = "Pending their review";
+    else statusLabel = "Pending your review";
+
+    const availableActions: ("accept" | "reject" | "withdraw")[] = [];
+    if (isPending) {
+      // Two modes based on whether a counterparty has been invited:
+      //
+      // Draft mode (no external users): relaxed — owner or any internal user
+      //   can accept/reject freely during internal review.
+      //
+      // Negotiation mode (external users present): strict opposite-party rule —
+      //   only the party that did NOT propose the redline can accept/reject it.
+      //   Owner override is intentionally disabled here to prevent self-acceptance.
+      const canResolve = hasExternalUsers
+        ? redline.party !== callerParty
+        : isOwner || callerParty === "internal";
+      if (canResolve) {
+        availableActions.push("accept", "reject");
+      }
+      // Can withdraw own redlines regardless of mode.
+      if (redline.party === callerParty) {
+        availableActions.push("withdraw");
+      }
+    }
+
+    return { ...redline, statusLabel, availableActions };
+  });
+
+  return NextResponse.json({ redlines: redlinesWithStatus });
 }
 
 // ─── POST ─────────────────────────────────────────────────────────────────────
@@ -39,6 +99,15 @@ export async function POST(request: NextRequest, { params }: Params) {
   const { contractId } = await params;
   const result = await resolveContractAccess(contractId);
   if ("error" in result) return result.error;
+  const { context } = result;
+
+  // Viewers and commenters cannot propose redlines.
+  if (context.role === "viewer" || context.role === "commenter") {
+    return NextResponse.json(
+      { error: "Insufficient permissions to propose redlines" },
+      { status: 403 }
+    );
+  }
 
   const body = await request.json();
   const parsed = CreateRedlineSchema.safeParse(body);
@@ -49,17 +118,19 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  const { session, contract } = result;
-  const { markId, changeType, party, proposedText } = parsed.data;
+  // party is derived server-side from context — never accepted from the client.
+  const { markId, changeType, proposedText } = parsed.data;
   const originalText = parsed.data.originalText;
+  const party = context.party;
 
   const log = createChildLogger({
     contractId,
-    userId: session.user.id,
-    orgId: contract.orgId,
+    userId: context.session.user.id,
+    orgId: context.contract.orgId,
   });
 
-  const displayName = session.user.name || session.user.email || "Unknown";
+  const displayName =
+    context.session.user.name || context.session.user.email || "Unknown";
 
   const [newRedline] = await db
     .insert(redlines)
@@ -67,7 +138,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       contractId,
       markId,
       changeType,
-      authorId: session.user.id,
+      authorId: context.session.user.id,
       authorDisplayName: displayName,
       party,
       proposedText,
@@ -78,8 +149,8 @@ export async function POST(request: NextRequest, { params }: Params) {
   // Audit log (non-blocking).
   try {
     await db.insert(auditLogs).values({
-      orgId: contract.orgId,
-      userId: session.user.id,
+      orgId: context.contract.orgId,
+      userId: context.session.user.id,
       action: LOG_EVENTS.REDLINE_CREATED,
       resourceType: "redline",
       resourceId: newRedline!.id,
