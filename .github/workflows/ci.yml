@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
-    branches: [main]
+    branches: [master]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -50,7 +50,31 @@ jobs:
           name: unit-coverage
           path: apps/web/coverage/
 
-  # ── Job 3: Integration Tests (PRs only, needs Postgres) ───────────────────
+  # ── Job 3: Migrate Production DB (master push only) ─────────────────────
+  # Runs drizzle-kit migrate against Supabase using the direct connection
+  # (port 5432) because pgBouncer transaction mode breaks session-level
+  # features that migrations rely on (SET, advisory locks).
+  migrate-prod:
+    name: Migrate Production DB
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo build --filter=@pact/db
+      - run: pnpm db:migrate
+        env:
+          DATABASE_DIRECT_URL: ${{ secrets.DATABASE_DIRECT_URL }}
+
+  # ── Job 4: Integration Tests (PRs only, needs Postgres) ───────────────────
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
@@ -84,12 +108,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo test:integration
 
-  # ── Job 4: E2E Tests (merge to main only, ~10-15min) ──────────────────────
+  # ── Job 5: E2E Tests (merge to master only, ~10-15min) ─────────────────────
   e2e-tests:
     name: E2E Tests
     runs-on: ubuntu-latest
-    needs: integration-tests
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: migrate-prod
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     services:
       postgres:
         image: pgvector/pgvector:pg16

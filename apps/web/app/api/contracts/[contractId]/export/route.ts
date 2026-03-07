@@ -23,7 +23,7 @@ import * as Y from "yjs";
 import { yDocToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { generateHTML } from "@tiptap/html";
 import StarterKit from "@tiptap/starter-kit";
-import htmlDocx from "html-docx-js-typescript";
+import { asBlob } from "html-docx-js-typescript";
 import { resolveContractAccess } from "@/lib/contract-access";
 import { stripPageWrappers } from "@/lib/docx-utils";
 import { Page } from "@/components/editor/extensions/Page";
@@ -61,7 +61,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const html = stripPageWrappers(rawHtml);
 
   // Convert HTML → .docx buffer.
-  const blobOrBuffer = await htmlDocx.asBlob(
+  const blobOrBuffer = await asBlob(
     `<!DOCTYPE html><html><body>${html}</body></html>`,
     { orientation: "portrait" }
   );
