@@ -41,9 +41,11 @@
       "outputs": ["coverage/**"]
     },
     "test:unit": {
+      "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
     "test:integration": {
+      "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
     "test:e2e": {
