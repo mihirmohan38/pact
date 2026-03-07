@@ -11,7 +11,7 @@
  * - Buttons: active:scale-[0.98] transition-all for tactile press feedback
  */
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn, signOut } from "@/lib/auth-client";
 import Link from "next/link";
@@ -21,6 +21,14 @@ import { Label } from "@/components/ui/label";
 import { GoogleIcon } from "@/components/icons/GoogleIcon";
 
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get("redirect") ?? "/dashboard";
