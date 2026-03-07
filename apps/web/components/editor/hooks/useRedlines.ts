@@ -16,6 +16,8 @@ export interface RedlineThread {
   authorId: string;
   authorDisplayName: string;
   body: string;
+  visibility: "internal" | "external";
+  party: "internal" | "counterparty";
   createdAt: string;
   editedAt: string | null;
 }
@@ -61,7 +63,7 @@ interface UseRedlinesReturn {
   withdrawRedline: (redlineId: string) => Promise<void>;
   bulkAccept: () => Promise<void>;
   bulkReject: () => Promise<void>;
-  addReply: (redlineId: string, body: string) => Promise<void>;
+  addReply: (redlineId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
   refetch: () => Promise<void>;
 }
 
@@ -203,21 +205,29 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
   );
 
   const bulkAccept = useCallback(async () => {
-    const pending = redlines.filter((r) => r.status === "pending");
-    await Promise.all(pending.map((r) => resolveRedline(r.id, "accepted")));
-  }, [redlines, resolveRedline]);
+    await fetch(`/api/contracts/${contractId}/redlines/bulk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "accept" }),
+    });
+    await fetchRedlines();
+  }, [contractId, fetchRedlines]);
 
   const bulkReject = useCallback(async () => {
-    const pending = redlines.filter((r) => r.status === "pending");
-    await Promise.all(pending.map((r) => resolveRedline(r.id, "rejected")));
-  }, [redlines, resolveRedline]);
+    await fetch(`/api/contracts/${contractId}/redlines/bulk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "reject" }),
+    });
+    await fetchRedlines();
+  }, [contractId, fetchRedlines]);
 
   const addReply = useCallback(
-    async (redlineId: string, body: string) => {
+    async (redlineId: string, body: string, visibility: "internal" | "external" = "internal") => {
       await fetch(`/api/redlines/${redlineId}/replies`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, visibility }),
       });
       await fetchRedlines();
     },

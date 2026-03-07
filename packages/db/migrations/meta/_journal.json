@@ -71,6 +71,13 @@
       "when": 1772830280426,
       "tag": "0009_known_mojo",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1772839909143,
+      "tag": "0010_shiny_wind_dancer",
+      "breakpoints": true
     }
   ]
 }

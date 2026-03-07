@@ -15,7 +15,7 @@
  */
 
 import { useState, useRef, useEffect } from "react";
-import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare, Undo2 } from "lucide-react";
+import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare, Undo2, Lock, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Comment } from "./hooks/useComments";
 import type { Redline } from "./hooks/useRedlines";
@@ -134,6 +134,7 @@ interface ThreadReply {
   id: string;
   authorDisplayName: string;
   body: string;
+  visibility?: "internal" | "external";
   createdAt: string;
 }
 
@@ -144,15 +145,20 @@ interface AnnotationCardProps {
   isActive: boolean;
   /** When true, the card plays a dismiss animation (managed by parent panel). */
   isDismissing?: boolean;
+  /**
+   * When true, the visibility toggle is hidden — external users always post
+   * external replies (the API enforces it server-side).
+   */
+  isExternal?: boolean;
   // Comment actions
   onResolveComment?: (commentId: string, resolved: boolean) => Promise<void>;
   onDeleteComment?: (commentId: string) => Promise<void>;
-  onReplyComment?: (commentId: string, body: string) => Promise<void>;
+  onReplyComment?: (commentId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
   // Redline actions
   onAcceptRedline?: (redlineId: string) => Promise<void>;
   onRejectRedline?: (redlineId: string) => Promise<void>;
   onWithdrawRedline?: (redlineId: string) => Promise<void>;
-  onReplyRedline?: (redlineId: string, body: string) => Promise<void>;
+  onReplyRedline?: (redlineId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -161,6 +167,7 @@ export function AnnotationCard({
   item,
   isActive,
   isDismissing = false,
+  isExternal = false,
   onResolveComment,
   onDeleteComment,
   onReplyComment,
@@ -171,6 +178,9 @@ export function AnnotationCard({
 }: AnnotationCardProps) {
   const [showReplies, setShowReplies] = useState(false);
   const [replyText, setReplyText] = useState("");
+  const [replyVisibility, setReplyVisibility] = useState<"internal" | "external">(
+    isExternal ? "external" : "internal"
+  );
   const [submitting, setSubmitting] = useState(false);
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -190,12 +200,14 @@ export function AnnotationCard({
   const handleReply = async () => {
     if (!replyText.trim() || submitting) return;
     setSubmitting(true);
+    const vis = isExternal ? "external" : replyVisibility;
     if (item.type === "comment" && onReplyComment) {
-      await onReplyComment(item.id, replyText.trim());
+      await onReplyComment(item.id, replyText.trim(), vis);
     } else if (item.type === "redline" && onReplyRedline) {
-      await onReplyRedline(item.id, replyText.trim());
+      await onReplyRedline(item.id, replyText.trim(), vis);
     }
     setReplyText("");
+    setReplyVisibility(isExternal ? "external" : "internal");
     setSubmitting(false);
   };
 
@@ -260,7 +272,9 @@ export function AnnotationCard({
               ? redline?.changeType === "insert"
                 ? "bg-[oklch(0.55_0.18_145)]"
                 : "bg-[oklch(0.55_0.18_25)]"
-              : "bg-primary"
+              : item.comment?.visibility === "external"
+                ? "bg-[oklch(0.55_0.15_70)]"
+                : "bg-[oklch(0.55_0.15_250)]"
             : "bg-transparent",
         )}
       />
@@ -273,6 +287,19 @@ export function AnnotationCard({
             <span className="text-[13px] font-semibold text-foreground truncate">
               {item.authorDisplayName}
             </span>
+            {/* Visibility badge — comments only */}
+            {!isRedline && item.comment && (
+              <span
+                className={cn(
+                  "text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0",
+                  item.comment.visibility === "external"
+                    ? "bg-[oklch(0.95_0.04_70)] text-[oklch(0.45_0.15_70)]"
+                    : "bg-[oklch(0.95_0.04_250)] text-[oklch(0.45_0.15_250)]",
+                )}
+              >
+                {item.comment.visibility === "external" ? "Shared" : "Internal"}
+              </span>
+            )}
             <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
               {formatTimestamp(item.createdAt)}
             </span>
@@ -396,10 +423,22 @@ export function AnnotationCard({
           <div key={reply.id} className="ml-[42px] mt-3 flex items-start gap-2">
             <AuthorAvatar name={reply.authorDisplayName} size="sm" />
             <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-foreground truncate">
                   {reply.authorDisplayName}
                 </span>
+                {/* Visibility dot — blue=internal, amber=shared */}
+                {reply.visibility && (
+                  <span
+                    className={cn(
+                      "inline-block h-1.5 w-1.5 shrink-0 rounded-full",
+                      reply.visibility === "external"
+                        ? "bg-[oklch(0.55_0.15_70)]"
+                        : "bg-[oklch(0.55_0.15_250)]",
+                    )}
+                    title={reply.visibility === "external" ? "Shared" : "Internal"}
+                  />
+                )}
                 <span className="text-[10px] text-foreground/30 tabular-nums">
                   {formatTimestamp(reply.createdAt)}
                 </span>
@@ -451,6 +490,28 @@ export function AnnotationCard({
             Reply
           </button>
         </div>
+        {/* Reply visibility toggle — hidden for external users */}
+        {!isExternal && isComposerFocused && (
+          <button
+            type="button"
+            onClick={() => setReplyVisibility((v) => (v === "internal" ? "external" : "internal"))}
+            className={cn(
+              "mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors duration-150",
+              replyVisibility === "internal"
+                ? "bg-[oklch(0.95_0.04_250)] text-[oklch(0.45_0.15_250)]"
+                : "bg-[oklch(0.95_0.04_70)] text-[oklch(0.45_0.15_70)]",
+            )}
+          >
+            {replyVisibility === "internal" ? (
+              <Lock size={9} strokeWidth={2.5} />
+            ) : (
+              <Globe size={9} strokeWidth={2.5} />
+            )}
+            <span className="text-[11px] font-medium">
+              {replyVisibility === "internal" ? "Only your team" : "Shared with all parties"}
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

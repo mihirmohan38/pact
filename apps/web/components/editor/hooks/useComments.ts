@@ -16,6 +16,8 @@ export interface CommentThread {
   authorId: string;
   authorDisplayName: string;
   body: string;
+  visibility: "internal" | "external";
+  party: "internal" | "counterparty";
   createdAt: string;
   editedAt: string | null;
 }
@@ -24,7 +26,8 @@ export interface Comment {
   id: string;
   contractId: string;
   anchorMarkId: string;
-  visibility: "internal" | "external" | "group";
+  visibility: "internal" | "external";
+  party: "internal" | "counterparty";
   authorId: string;
   authorDisplayName: string;
   isImported: boolean;
@@ -39,13 +42,13 @@ interface UseCommentsReturn {
   loading: boolean;
   error: string | null;
   /** Create a new comment on a text selection. Returns the new comment ID. */
-  createComment: (anchorMarkId: string, body: string) => Promise<string | null>;
+  createComment: (anchorMarkId: string, body: string, visibility?: "internal" | "external") => Promise<string | null>;
   /** Resolve or unresolve a comment. */
   resolveComment: (commentId: string, resolved: boolean) => Promise<void>;
   /** Delete a comment. */
   deleteComment: (commentId: string) => Promise<void>;
   /** Add a reply to a comment thread. */
-  addReply: (commentId: string, body: string) => Promise<void>;
+  addReply: (commentId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
   /** Re-fetch comments from the server. */
   refetch: () => Promise<void>;
 }
@@ -80,14 +83,14 @@ export function useComments(contractId: string): UseCommentsReturn {
   }, [fetchComments]);
 
   const createComment = useCallback(
-    async (anchorMarkId: string, body: string): Promise<string | null> => {
+    async (anchorMarkId: string, body: string, visibility: "internal" | "external" = "internal"): Promise<string | null> => {
       try {
         const res = await fetch(`/api/contracts/${contractId}/comments`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             anchorMarkId,
-            visibility: "internal",
+            visibility,
             body,
           }),
         });
@@ -125,11 +128,11 @@ export function useComments(contractId: string): UseCommentsReturn {
   );
 
   const addReply = useCallback(
-    async (commentId: string, body: string) => {
+    async (commentId: string, body: string, visibility: "internal" | "external" = "internal") => {
       await fetch(`/api/comments/${commentId}/replies`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, visibility }),
       });
       await fetchComments();
     },

@@ -804,7 +804,7 @@ Suggestion responses must include `source_record_ids` — references to the Nego
 Each phase produces a deployable, usable artifact. Features within a phase are gated by the org feature flag until the phase is stable.
 
 ### Phase 0 — Foundation ✅ COMPLETE
-**Goal:** Monorepo running, auth working, basic org model, deploy pipeline live, observability from day 1.
+**Estimated: 2–3 weeks** | **Goal:** Monorepo running, auth working, basic org model, deploy pipeline live, observability from day 1.
 
 **Completed deliverables:**
 - ✅ Turborepo monorepo — `apps/web`, `apps/collab` (stub), `apps/worker` (stub), `packages/db`, `packages/types`, `packages/logger`
@@ -836,7 +836,7 @@ Each phase produces a deployable, usable artifact. Features within a phase are g
 - `pnpm --filter @pact/web test:unit` → 11/11 tests passing
 
 ### Phase 1 — Core Editor + .docx Import
-**Goal:** Single-user editing with document import/export. No real-time, no comments.
+**Estimated: 3–4 weeks** | **Goal:** Single-user editing with document import/export. No real-time, no comments.
 
 Deliverables:
 - Tiptap editor in Next.js (client component)
@@ -852,7 +852,7 @@ Deliverables:
 - Integration test: upload .docx, assert Tiptap JSON output matches expected structure
 
 ### Phase 2 — Internal Comments ✅ COMPLETE
-**Goal:** Replace the "leave comments in Google Docs then delete before sending" workflow. Dogfooding begins.
+**Estimated: 2–3 weeks** | **Goal:** Replace the "leave comments in Google Docs then delete before sending" workflow. Dogfooding begins.
 
 **Completed deliverables:**
 - ✅ `CommentMark` Tiptap extension — anchors text ranges to a `commentId` UUID; `excludes: ""` allows stacked marks
@@ -877,7 +877,7 @@ Deliverables:
 - `pnpm --filter @pact/web test:unit` → 96/96 tests passing
 
 ### Phase 3 — Real-Time Collaboration
-**Goal:** Multiple internal users can edit, comment, and see each other simultaneously.
+**Estimated: 2–3 weeks** | **Goal:** Multiple internal users can edit, comment, and see each other simultaneously.
 
 Deliverables:
 - Hocuspocus auth hook (full implementation: JWT validation, contract access check)
@@ -891,7 +891,7 @@ Deliverables:
 - Coverage reporting enabled; floors not yet enforced
 
 ### Phase 4 — Redlines + Accept/Reject + Unified Annotations ✅ COMPLETE
-**Goal:** Structured tracked changes with party attribution, accept/reject workflow, and a unified annotation system (comments + redlines).
+**Estimated: 3–4 weeks** | **Goal:** Structured tracked changes with party attribution, accept/reject workflow, and a unified annotation system (comments + redlines).
 
 **Executed before Phase 3 (real-time collab) — single-user track changes first.**
 
@@ -920,7 +920,7 @@ Deliverables:
 - `pnpm --filter @pact/web test:unit` → 96/96 tests passing
 
 ### Phase 5 — Controlled Sharing + External Access
-**Goal:** Send a link to a counterparty. They see the contract, can comment or redline (based on scope). They cannot see internal comments.
+**Estimated: 3–4 weeks** | **Goal:** Send a link to a counterparty. They see the contract, can comment or redline (based on scope). They cannot see internal comments.
 
 Deliverables:
 - `external_links` table
@@ -956,7 +956,7 @@ These decisions were finalised during the Phase 5 review session. They supersede
 - **Full plan:** `docs/features/sharing/implementation-plan.md`
 
 ### Phase 6 — Snapshots + Compare + PDF + Search
-**Goal:** Version history, export, and searchable contract library.
+**Estimated: 3–4 weeks** | **Goal:** Version history, export, and searchable contract library.
 
 Deliverables:
 - `snapshots` table
@@ -971,7 +971,7 @@ Deliverables:
 - E2E test: full-text search for contract by title keyword, assert correct result
 
 ### Phase 7 — AI Pipeline
-**Goal:** Clause classification, risk flagging, and negotiation memory extraction running in production.
+**Estimated: 3–4 weeks** | **Goal:** Clause classification, risk flagging, and negotiation memory extraction running in production.
 
 Deliverables:
 - Claude API integration fully wired in `apps/worker`
@@ -988,7 +988,7 @@ Deliverables:
 - Sentry alert configured: any AI regression test failure triggers a high-priority Sentry issue
 
 ### Phase 8 — AI Memory UI
-**Goal:** The memory engine is surfaced to users in the editor left panel with streaming responses.
+**Estimated: 2–3 weeks** | **Goal:** The memory engine is surfaced to users in the editor left panel with streaming responses.
 
 Deliverables:
 - Editor left panel (Sheet component, slides in from left on desktop):

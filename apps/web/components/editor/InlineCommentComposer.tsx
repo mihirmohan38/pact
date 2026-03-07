@@ -24,15 +24,22 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
+import { Lock, Globe } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface InlineCommentComposerProps {
   editor: Editor;
   /** Author display name shown in the card header. */
   authorName: string;
-  /** Called with the comment body text when submitted. */
-  onSubmit: (body: string) => void;
+  /** Called with the comment body text and visibility when submitted. */
+  onSubmit: (body: string, visibility: "internal" | "external") => void;
   /** Called when the user cancels — the caller removes the pending mark. */
   onCancel: () => void;
+  /**
+   * When true, the visibility toggle is hidden — external users always post
+   * external comments (the API enforces it server-side).
+   */
+  isExternal?: boolean;
 }
 
 export function InlineCommentComposer({
@@ -40,8 +47,12 @@ export function InlineCommentComposer({
   authorName,
   onSubmit,
   onCancel,
+  isExternal = false,
 }: InlineCommentComposerProps) {
   const [text, setText] = useState("");
+  const [visibility, setVisibility] = useState<"internal" | "external">(
+    isExternal ? "external" : "internal"
+  );
   const inputRef = useRef<HTMLInputElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -112,8 +123,8 @@ export function InlineCommentComposer({
   const handleSubmit = useCallback(() => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    onSubmit(trimmed);
-  }, [text, onSubmit]);
+    onSubmit(trimmed, visibility);
+  }, [text, visibility, onSubmit]);
 
   // Author initials for avatar.
   const initials = authorName
@@ -162,6 +173,29 @@ export function InlineCommentComposer({
         placeholder="Add a comment..."
         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:ring-1 focus:ring-ring"
       />
+
+      {/* Visibility toggle — hidden for external users (always external) */}
+      {!isExternal && (
+        <button
+          type="button"
+          onClick={() => setVisibility((v) => (v === "internal" ? "external" : "internal"))}
+          className={cn(
+            "mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors duration-150",
+            visibility === "internal"
+              ? "bg-[oklch(0.95_0.04_250)] text-[oklch(0.45_0.15_250)]"
+              : "bg-[oklch(0.95_0.04_70)] text-[oklch(0.45_0.15_70)]",
+          )}
+        >
+          {visibility === "internal" ? (
+            <Lock size={10} strokeWidth={2.5} />
+          ) : (
+            <Globe size={10} strokeWidth={2.5} />
+          )}
+          <span className="text-[11px] font-medium">
+            {visibility === "internal" ? "Only your team" : "Shared with all parties"}
+          </span>
+        </button>
+      )}
 
       {/* Actions */}
       <div className="mt-3 flex items-center justify-end gap-2">

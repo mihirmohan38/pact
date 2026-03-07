@@ -2,14 +2,21 @@
  * PATCH  /api/comments/[commentId] — resolve or unresolve a comment
  * DELETE /api/comments/[commentId] — delete a comment and all its thread replies
  *
- * Auth: requires session + membership in the comment's contract org.
+ * Auth: requires session + access to the comment's contract (via resolveContractAccess).
+ *
+ * Visibility enforcement:
+ *   PATCH (resolve/unresolve):
+ *     - External-visibility comments can be resolved by either party.
+ *     - Internal-visibility comments can only be resolved by the authoring party.
+ *   DELETE:
+ *     - Only the comment author can delete their own comment.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, comments, auditLogs, contracts, member } from "@pact/db";
-import { eq, and, isNull } from "drizzle-orm";
+import { db, comments, auditLogs } from "@pact/db";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
-import { requireSession } from "@/lib/auth-session";
+import { resolveContractAccess } from "@/lib/contract-access";
 
 type Params = { params: Promise<{ commentId: string }> };
 
@@ -17,48 +24,23 @@ const ResolveCommentSchema = z.object({
   resolved: z.boolean(),
 });
 
-/** Fetch comment + verify caller has access to the contract's org. */
-async function resolveCommentAccess(commentId: string) {
-  const session = await requireSession().catch(() => null);
-  if (!session) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-
-  const comment = await db.query.comments.findFirst({
-    where: eq(comments.id, commentId),
-  });
-  if (!comment) {
-    return { error: NextResponse.json({ error: "Comment not found" }, { status: 404 }) };
-  }
-
-  // Verify the contract exists and isn't deleted.
-  const contract = await db.query.contracts.findFirst({
-    where: and(eq(contracts.id, comment.contractId), isNull(contracts.deletedAt)),
-  });
-  if (!contract) {
-    return { error: NextResponse.json({ error: "Contract not found" }, { status: 404 }) };
-  }
-
-  // Verify caller is a member of the contract's org.
-  const membership = await db.query.member.findFirst({
-    where: and(
-      eq(member.organizationId, contract.orgId),
-      eq(member.userId, session.user.id)
-    ),
-  });
-  if (!membership) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-
-  return { session, comment, contract };
-}
-
 // ─── PATCH ────────────────────────────────────────────────────────────────────
 
 export async function PATCH(request: NextRequest, { params }: Params) {
   const { commentId } = await params;
-  const result = await resolveCommentAccess(commentId);
-  if ("error" in result) return result.error;
+
+  // Fetch the comment first to get contractId.
+  const comment = await db.query.comments.findFirst({
+    where: eq(comments.id, commentId),
+  });
+  if (!comment) {
+    return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+  }
+
+  // Resolve access using the shared helper.
+  const accessResult = await resolveContractAccess(comment.contractId);
+  if ("error" in accessResult) return accessResult.error;
+  const { context } = accessResult;
 
   const body = await request.json();
   const parsed = ResolveCommentSchema.safeParse(body);
@@ -69,18 +51,27 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     );
   }
 
-  const { session, comment, contract } = result;
+  // Visibility enforcement:
+  //   - External-visibility comments: either party can resolve.
+  //   - Internal-visibility comments: only the authoring party can resolve.
+  if (comment.visibility === "internal" && comment.party !== context.party) {
+    return NextResponse.json(
+      { error: "Cannot resolve another party's internal comment" },
+      { status: 403 }
+    );
+  }
+
   const log = createChildLogger({
     commentId,
-    userId: session.user.id,
-    orgId: contract.orgId,
+    userId: context.session.user.id,
+    orgId: context.contract.orgId,
   });
 
   const [updated] = await db
     .update(comments)
     .set(
       parsed.data.resolved
-        ? { resolvedAt: new Date(), resolvedBy: session.user.id }
+        ? { resolvedAt: new Date(), resolvedBy: context.session.user.id }
         : { resolvedAt: null, resolvedBy: null }
     )
     .where(eq(comments.id, commentId))
@@ -89,8 +80,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   // Audit log (non-blocking).
   try {
     await db.insert(auditLogs).values({
-      orgId: contract.orgId,
-      userId: session.user.id,
+      orgId: context.contract.orgId,
+      userId: context.session.user.id,
       action: LOG_EVENTS.COMMENT_RESOLVED,
       resourceType: "comment",
       resourceId: commentId,
@@ -112,14 +103,32 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
 export async function DELETE(_request: NextRequest, { params }: Params) {
   const { commentId } = await params;
-  const result = await resolveCommentAccess(commentId);
-  if ("error" in result) return result.error;
 
-  const { session, comment, contract } = result;
+  // Fetch the comment first to get contractId.
+  const comment = await db.query.comments.findFirst({
+    where: eq(comments.id, commentId),
+  });
+  if (!comment) {
+    return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+  }
+
+  // Resolve access using the shared helper.
+  const accessResult = await resolveContractAccess(comment.contractId);
+  if ("error" in accessResult) return accessResult.error;
+  const { context } = accessResult;
+
+  // Only the comment author can delete their own comment.
+  if (comment.authorId !== context.session.user.id) {
+    return NextResponse.json(
+      { error: "Only the comment author can delete this comment" },
+      { status: 403 }
+    );
+  }
+
   const log = createChildLogger({
     commentId,
-    userId: session.user.id,
-    orgId: contract.orgId,
+    userId: context.session.user.id,
+    orgId: context.contract.orgId,
   });
 
   // Cascade delete handles thread replies (FK onDelete: cascade).
@@ -128,8 +137,8 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   // Audit log (non-blocking).
   try {
     await db.insert(auditLogs).values({
-      orgId: contract.orgId,
-      userId: session.user.id,
+      orgId: context.contract.orgId,
+      userId: context.session.user.id,
       action: LOG_EVENTS.COMMENT_DELETED,
       resourceType: "comment",
       resourceId: commentId,

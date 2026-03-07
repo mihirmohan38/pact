@@ -37,13 +37,26 @@ export type OrgRole = (typeof ORG_ROLES)[number];
 export const CONTRACT_ROLES = ["owner", "editor", "commenter", "viewer"] as const;
 export type ContractRole = (typeof CONTRACT_ROLES)[number];
 
-// ─── Comment Visibility ───────────────────────────────────────────────────────
-// Controls who can see a comment. Enforced at the SQL/API layer, not the UI.
-//   internal — only org members (never sent to counterparties)
-//   external — visible to org members AND counterparties via share links
-//   group    — only members of the named comment group (e.g. "Legal team only")
+// ─── Comment / Thread Visibility ──────────────────────────────────────────────
+// Controls who can see a comment or thread reply. Enforced at the SQL/API layer.
+//
+// Party-scoped model (Phase 5):
+//   internal — visible only to the author's own party. Org members see org-only
+//              notes; counterparty members see counterparty-only notes. The other
+//              party NEVER receives these rows — not even metadata.
+//   external — visible to BOTH parties (shared discussion).
+//   group    — only members of the named comment group (Phase 2 schema, UI deferred).
+//
+// The `party` column on comments/threads records which party authored the item.
+// The API filter logic: return rows where visibility='external' OR
+//   (visibility='internal' AND party=callerParty).
 export const COMMENT_VISIBILITY = ["internal", "external", "group"] as const;
 export type CommentVisibility = (typeof COMMENT_VISIBILITY)[number];
+
+// Thread reply visibility — same semantics as comment visibility but without
+// the 'group' option (group-scoped thread replies are not supported in v1).
+export const THREAD_VISIBILITY = ["internal", "external"] as const;
+export type ThreadVisibility = (typeof THREAD_VISIBILITY)[number];
 
 // ─── Contract Status ──────────────────────────────────────────────────────────
 // Lifecycle states a contract moves through from creation to execution.
@@ -114,6 +127,18 @@ export const CreateCommentSchema = z.object({
   visibility: z.enum(COMMENT_VISIBILITY),
   groupId: z.string().uuid().optional(), // required when visibility = 'group'
   body: z.string().min(1),
+});
+
+// Thread reply creation — visibility defaults to 'internal' (party-only) if omitted.
+export const CreateThreadReplySchema = z.object({
+  body: z.string().min(1),
+  visibility: z.enum(THREAD_VISIBILITY).default("internal"),
+});
+
+// Bulk redline operations — single request instead of N parallel PATCHes.
+export const BulkRedlineActionSchema = z.object({
+  action: z.enum(["accept", "reject"]),
+  redlineIds: z.array(z.string().uuid()).min(1).optional(), // omit = all pending
 });
 
 // NOTE: party is intentionally omitted — it is derived server-side from

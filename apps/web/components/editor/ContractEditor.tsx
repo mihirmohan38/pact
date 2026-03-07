@@ -658,9 +658,9 @@ export function ContractEditor({
 
   /** Called when the inline compose card is submitted. */
   const handleSubmitNewComment = useCallback(
-    async (body: string) => {
+    async (body: string, visibility: "internal" | "external") => {
       if (!pendingAnchorRef.current) return;
-      const commentId = await createComment(pendingAnchorRef.current, body);
+      const commentId = await createComment(pendingAnchorRef.current, body, visibility);
       pendingAnchorRef.current = null;
       setShowCompose(false);
       if (commentId) {
@@ -1555,6 +1555,7 @@ export function ContractEditor({
                 authorName={authorDisplayName}
                 onSubmit={handleSubmitNewComment}
                 onCancel={handleCancelCompose}
+                isExternal={isExternal}
               />
             )}
 
@@ -1583,6 +1584,7 @@ export function ContractEditor({
           {showComments && (
             <AnnotationsPanel
               onClose={() => setShowComments(false)}
+              isExternal={isExternal}
               comments={commentsList}
               commentsLoading={commentsLoading}
               activeCommentId={activeCommentId}

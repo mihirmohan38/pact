@@ -32,13 +32,18 @@ import type { AnnotationItem } from "./AnnotationCard";
 
 interface AnnotationsPanelProps {
   onClose: () => void;
+  /**
+   * When true, visibility toggles are hidden — external users always post
+   * external replies (the API enforces it server-side).
+   */
+  isExternal?: boolean;
   // Comment data + actions
   comments: Comment[];
   commentsLoading: boolean;
   activeCommentId: string | null;
   onResolveComment: (commentId: string, resolved: boolean) => Promise<void>;
   onDeleteComment: (commentId: string) => Promise<void>;
-  onReplyComment: (commentId: string, body: string) => Promise<void>;
+  onReplyComment: (commentId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
   // Redline data + actions
   redlines: Redline[];
   redlinesLoading: boolean;
@@ -46,7 +51,7 @@ interface AnnotationsPanelProps {
   onAcceptRedline: (redlineId: string) => Promise<void>;
   onRejectRedline: (redlineId: string) => Promise<void>;
   onWithdrawRedline: (redlineId: string) => Promise<void>;
-  onReplyRedline: (redlineId: string, body: string) => Promise<void>;
+  onReplyRedline: (redlineId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
   onBulkAccept: () => Promise<void>;
   onBulkReject: () => Promise<void>;
 }
@@ -58,6 +63,7 @@ type Filter = "all" | "comments" | "suggestions";
 
 export function AnnotationsPanel({
   onClose,
+  isExternal = false,
   comments,
   commentsLoading,
   activeCommentId,
@@ -294,6 +300,7 @@ export function AnnotationsPanel({
                   (item.type === "redline" && item.id === activeRedlineId)
                 }
                 isDismissing={dismissingIds.has(item.id)}
+                isExternal={isExternal}
                 onResolveComment={(id, resolved) => {
                   withPanelDismiss(id, "comment", () => onResolveComment(id, resolved));
                   return Promise.resolve();

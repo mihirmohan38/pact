@@ -11,6 +11,7 @@ import type {
   RedlineChangeType,
   RedlineParty,
   RedlineStatus,
+  ThreadVisibility,
 } from "@pact/types";
 
 // A redline tracks a proposed change to specific text in the document.
@@ -69,6 +70,10 @@ export const redlines = pgTable(
 
 // Replies on a redline card. Same pattern as commentThreads but for redlines.
 // This lets users discuss a proposed change before accepting/rejecting it.
+//
+// Each reply has its own visibility + party — a redline thread can mix
+// party-internal discussion ("should we accept this?") with shared replies
+// ("we need clarification on scope").
 export const redlineThreads = pgTable("redline_threads", {
   id: uuid("id").primaryKey().defaultRandom(),
   redlineId: uuid("redline_id")
@@ -77,6 +82,16 @@ export const redlineThreads = pgTable("redline_threads", {
   authorId: text("author_id").notNull(),
   authorDisplayName: text("author_display_name").notNull(),
   body: text("body").notNull(),
+  // Party-scoped visibility for this individual reply.
+  visibility: text("visibility")
+    .notNull()
+    .default("internal")
+    .$type<ThreadVisibility>(),
+  // Which party authored this reply. Derived server-side.
+  party: text("party")
+    .notNull()
+    .default("internal")
+    .$type<RedlineParty>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

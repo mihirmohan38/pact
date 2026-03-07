@@ -202,8 +202,11 @@ function CommentBubble({
     <div
       data-bubble-id={bubbleId}
       className={cn(
-        "absolute z-20 w-[312px] rounded-xl border border-border bg-white px-3 py-2.5 shadow-sm cursor-pointer",
+        "absolute z-20 w-[312px] rounded-xl border border-border px-3 py-2.5 shadow-sm cursor-pointer",
         "transition-all duration-200",
+        comment.visibility === "external"
+          ? "bg-[oklch(0.99_0.01_70)]"
+          : "bg-[oklch(0.99_0.01_250)]",
         isActive && "ring-1 ring-ring shadow-md",
         isDismissing && "bubble-dismiss",
       )}

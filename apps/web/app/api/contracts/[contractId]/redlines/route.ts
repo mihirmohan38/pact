@@ -4,13 +4,18 @@
  *
  * Redlines are returned with their thread replies, ordered by creation date.
  *
+ * Redlines themselves are visible to both parties (no visibility filtering on
+ * the redline rows). Thread replies, however, are party-scoped: each reply has
+ * its own visibility + party, and the API filters them so the caller only sees
+ * external replies from anyone + internal replies from their own party.
+ *
  * GET also computes per-redline statusLabel and availableActions based on the
  * caller's party, so the frontend renders them directly without client-side
  * party logic. This is the canonical source of truth for what a caller can do.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { db, redlines, redlineThreads, auditLogs, contractAccesses } from "@pact/db";
-import { eq, asc, and, isNull, count } from "drizzle-orm";
+import { eq, asc, and, isNull, count, or, inArray } from "drizzle-orm";
 import { CreateRedlineSchema } from "@pact/types";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
@@ -25,15 +30,48 @@ export async function GET(_request: NextRequest, { params }: Params) {
   if ("error" in result) return result.error;
   const { context } = result;
 
+  const callerParty = context.party;
+
+  // Redlines themselves are visible to both parties — no visibility filter.
   const allRedlines = await db.query.redlines.findMany({
     where: eq(redlines.contractId, contractId),
     orderBy: [asc(redlines.createdAt)],
-    with: {
-      threads: {
-        orderBy: [asc(redlineThreads.createdAt)],
-      },
-    },
   });
+
+  // Fetch thread replies separately with party-scoped visibility filter.
+  // We can't use `with: { threads }` because we need a WHERE clause on
+  // the threads table to enforce visibility.
+  const redlineIds = allRedlines.map((r) => r.id);
+
+  // Thread replies are fetched separately (not via eager-load) so we can apply
+  // the party-scoped visibility WHERE filter at the SQL level.
+  type ThreadRow = typeof redlineThreads.$inferSelect;
+  const threadsByRedlineId: Record<string, ThreadRow[]> = {};
+
+  if (redlineIds.length > 0) {
+    const threadVisibilityFilter = or(
+      eq(redlineThreads.visibility, "external"),
+      and(eq(redlineThreads.visibility, "internal"), eq(redlineThreads.party, callerParty))
+    );
+
+    const filteredThreads = await db
+      .select()
+      .from(redlineThreads)
+      .where(
+        and(
+          inArray(redlineThreads.redlineId, redlineIds),
+          threadVisibilityFilter
+        )
+      )
+      .orderBy(asc(redlineThreads.createdAt));
+
+    // Group threads by redlineId.
+    for (const thread of filteredThreads) {
+      const bucket = threadsByRedlineId[thread.redlineId] ?? [];
+      bucket.push(thread);
+      threadsByRedlineId[thread.redlineId] = bucket;
+    }
+  }
 
   // Check if any external users exist for this contract (affects opposite-party rules).
   // An internal-only contract (no external access rows) allows internal users to
@@ -53,7 +91,6 @@ export async function GET(_request: NextRequest, { params }: Params) {
   // Compute status labels and available actions for each redline.
   // The frontend renders these directly — no party logic in the client.
   const redlinesWithStatus = allRedlines.map((redline) => {
-    const callerParty = context.party;
     const isOwner =
       context.contract.createdBy === context.session.user.id;
     const isPending = redline.status === "pending";
@@ -87,7 +124,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
       }
     }
 
-    return { ...redline, statusLabel, availableActions };
+    return {
+      ...redline,
+      threads: threadsByRedlineId[redline.id] ?? [],
+      statusLabel,
+      availableActions,
+    };
   });
 
   return NextResponse.json({ redlines: redlinesWithStatus });
