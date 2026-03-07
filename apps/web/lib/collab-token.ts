@@ -22,6 +22,14 @@ export interface CollabTokenPayload {
   userId: string;
   orgId: string;
   contractId: string;
+  /** Whether the user is an external/counterparty user (from contract_accesses). */
+  isExternal: boolean;
+  /** Party affiliation: "internal" or "counterparty". Used by the write guard. */
+  party: string;
+  /** Contract-level role: "viewer" | "commenter" | "reviewer" | "editor" | null (org member = full access). */
+  role: string | null;
+  /** Display name for cursor/presence awareness. */
+  displayName: string;
   /** Issued-at: Unix timestamp in seconds */
   iat: number;
   /** Expiry: Unix timestamp in seconds */
@@ -64,7 +72,7 @@ const TOKEN_TTL_SECONDS = 5 * 60;
  * // → "eyJ1c2VyS..."  (pass to HocuspocusProvider as `token`)
  */
 export function createCollabToken(
-  payload: Omit<CollabTokenPayload, "iat" | "exp">
+  payload: Omit<CollabTokenPayload, "iat" | "exp">,
 ): string {
   const secret = getSecret();
   const now = Math.floor(Date.now() / 1000);

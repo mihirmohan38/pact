@@ -34,6 +34,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Collaboration from "@tiptap/extension-collaboration";
+import { yCursorPlugin } from "@tiptap/y-tiptap";
+import { Extension } from "@tiptap/core";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import TextAlign from "@tiptap/extension-text-align";
@@ -81,6 +83,32 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { stripPageWrappers } from "@/lib/docx-utils";
 
+// ─── Cursor colors ────────────────────────────────────────────────────────────
+
+/**
+ * Deterministic cursor color palette — 8 distinct, high-contrast colors.
+ * Each collaborator gets a stable color based on their userId hash.
+ */
+const CURSOR_COLORS = [
+  "#3b82f6", // blue
+  "#8b5cf6", // violet
+  "#ec4899", // pink
+  "#f97316", // orange
+  "#14b8a6", // teal
+  "#eab308", // yellow
+  "#6366f1", // indigo
+  "#10b981", // emerald
+] as const;
+
+function getCursorColor(userId: string): string {
+  let hash = 0;
+  for (let i = 0; i < userId.length; i++) {
+    hash = (hash << 5) - hash + userId.charCodeAt(i);
+    hash |= 0; // Convert to 32bit integer
+  }
+  return CURSOR_COLORS[Math.abs(hash) % CURSOR_COLORS.length] ?? "#3b82f6";
+}
+
 // ─── Editor mode ──────────────────────────────────────────────────────────────
 
 export type EditorMode = "editing" | "suggesting" | "viewing";
@@ -94,6 +122,8 @@ interface ContractEditorProps {
   orgId: string;
   /** Document-level font family from the DB. */
   fontFamily: string;
+  /** The current user's ID (used for deterministic cursor color). */
+  userId: string;
   /** The current user's display name (for comment author attribution). */
   userName: string;
   /** The current user's email (shown in avatar dropdown). */
@@ -207,6 +237,7 @@ export function ContractEditor({
   initialTitle,
   orgId,
   fontFamily: initialFontFamily,
+  userId,
   userName,
   userEmail,
   isExternal = false,
@@ -228,6 +259,15 @@ export function ContractEditor({
   const [editorMode, setEditorMode] = useState<EditorMode>("editing");
   // Controls the ShareDialog — opened by the Share button in the header.
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+
+  // ── Presence state ──────────────────────────────────────────────────────
+  // Tracks other connected collaborators for the header avatar row.
+  interface Collaborator {
+    clientId: number;
+    name: string;
+    color: string;
+  }
+  const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
 
   // ── Comment state ──────────────────────────────────────────────────────
   const [showCompose, setShowCompose] = useState(false);
@@ -263,19 +303,29 @@ export function ContractEditor({
   } = useRedlines(contractId);
 
   // ── Provider refs ─────────────────────────────────────────────────────────
+  //
+  // The Y.Doc and HocuspocusProvider are created inside initProvider() which
+  // is called from useEffect. This pattern is Strict Mode-safe: cleanup
+  // destroys old instances, and re-mount calls initProvider() to create fresh
+  // ones. Event handlers (onStatus, etc.) live inside the constructor so
+  // setState calls happen naturally when the provider fires events.
+  //
+  // useEditor watches ydocRef.current via its deps array. On the first render
+  // (before the effect runs) ydocRef.current is null, so useEditor creates a
+  // temporary editor with a throwaway Y.Doc. When the effect sets the real
+  // Y.Doc and a setState triggers a re-render, useEditor sees the dep change
+  // and re-creates the editor with the real doc + provider.
 
-  // Stable Yjs doc and provider refs so we can clean up on unmount.
   const ydocRef = useRef<Y.Doc | null>(null);
   const providerRef = useRef<HocuspocusProvider | null>(null);
   const tokenRef = useRef<string>(collabToken);
-
-  // We keep track of retry count so we can show the error state if the server
-  // is genuinely unreachable (not just a transient disconnect).
   const retryCountRef = useRef(0);
 
   const initProvider = useCallback(() => {
     // Clean up any existing provider before creating a new one.
     providerRef.current?.destroy();
+    ydocRef.current?.destroy();
+
     ydocRef.current = new Y.Doc();
 
     const provider = new HocuspocusProvider({
@@ -330,6 +380,41 @@ export function ContractEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ── Presence awareness subscription ─────────────────────────────────────
+  // Subscribes to Hocuspocus awareness updates to render collaborator avatars
+  // in the header. Filters out the local user (own clientId).
+  // Re-subscribes when status changes so we pick up the fresh provider after
+  // Strict Mode cleanup/re-mount or reconnection.
+  useEffect(() => {
+    const provider = providerRef.current;
+    const awareness = provider?.awareness;
+    if (!awareness) return;
+
+    const aw = awareness; // narrowed non-null reference for the closure
+    function updateCollaborators() {
+      const states = aw.getStates();
+      const others: Collaborator[] = [];
+      states.forEach((state, clientId) => {
+        if (clientId === aw.clientID) return; // skip self
+        if (state.user?.name) {
+          others.push({
+            clientId,
+            name: state.user.name,
+            color: state.user.color ?? "#888",
+          });
+        }
+      });
+      setCollaborators(others);
+    }
+
+    awareness.on("change", updateCollaborators);
+    updateCollaborators(); // initial state
+
+    return () => {
+      awareness.off("change", updateCollaborators);
+    };
+  }, [status]); // re-subscribe when provider status changes
+
   // ── Editor setup ────────────────────────────────────────────────────────
 
   const editor = useEditor(
@@ -360,9 +445,35 @@ export function ContractEditor({
         // before Yjs tries to load saved content.
         PagedDocument,
         // Binds Tiptap's document to the shared Yjs document.
+        // On the first render (before the effect creates the real doc),
+        // ydocRef.current is null — use a throwaway Y.Doc as a placeholder.
+        // useEditor re-creates when ydocRef.current changes (see deps below).
         Collaboration.configure({
           document: ydocRef.current ?? new Y.Doc(),
         }),
+        // Renders remote collaborators' cursors and selections.
+        // Renders remote collaborators' cursors and selections.
+        // Uses yCursorPlugin from @tiptap/y-tiptap (same package that Collaboration
+        // v3 uses for its sync plugin) so the plugin keys match. The old
+        // @tiptap/extension-collaboration-cursor depends on y-prosemirror which
+        // has a different ySyncPluginKey, causing a crash.
+        // Only included when the provider is available (after initProvider runs).
+        ...(providerRef.current?.awareness
+          ? [
+              Extension.create({
+                name: "collaborationCursor",
+                addProseMirrorPlugins() {
+                  // Set local user info on the awareness instance so other
+                  // clients can render our cursor name + color.
+                  providerRef.current!.awareness!.setLocalStateField("user", {
+                    name: userName,
+                    color: getCursorColor(userId),
+                  });
+                  return [yCursorPlugin(providerRef.current!.awareness!)];
+                },
+              }),
+            ]
+          : []),
         Placeholder.configure({
           placeholder: "Start writing your contract…",
         }),
@@ -428,7 +539,10 @@ export function ContractEditor({
         }
       },
     },
-    // Re-create the editor if the Yjs doc changes (retry scenario).
+    // Re-create the editor when the Yjs doc changes (e.g. after initProvider
+    // runs in useEffect or on retry). ydocRef.current starts as null; the
+    // first setStatus call from the provider triggers a re-render, at which
+    // point ydocRef.current holds the real Y.Doc and useEditor re-creates.
     [ydocRef.current]
   );
 
@@ -1430,6 +1544,27 @@ export function ContractEditor({
               <MessageSquare size={18} />
             </button>
 
+            {/* Collaborator presence avatars — show other connected users */}
+            {collaborators.length > 0 && (
+              <div className="ml-1 flex items-center -space-x-1.5" aria-label="Connected collaborators">
+                {collaborators.slice(0, 5).map((c) => (
+                  <div
+                    key={c.clientId}
+                    title={c.name}
+                    className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-[10px] font-semibold text-white"
+                    style={{ backgroundColor: c.color }}
+                  >
+                    {c.name[0]?.toUpperCase() ?? "?"}
+                  </div>
+                ))}
+                {collaborators.length > 5 && (
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-muted text-[10px] font-semibold text-muted-foreground">
+                    +{collaborators.length - 5}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Share — primary CTA pill (GDocs-style).
              *  Opens the ShareDialog to invite team members or counterparties.
              *  Hidden for external/counterparty users — they cannot share the contract.
@@ -1570,14 +1705,19 @@ export function ContractEditor({
                 if (type === "comment") {
                   setActiveCommentId(id);
                   setActiveRedlineId(null);
-                } else {
+                } else if (type === "redline") {
                   setActiveRedlineId(id);
                   setActiveCommentId(null);
+                } else {
+                  setActiveCommentId(null);
+                  setActiveRedlineId(null);
                 }
               }}
               onResolveComment={resolveComment}
+              onReplyComment={addReply}
               onAcceptRedline={handleAcceptRedline}
               onRejectRedline={handleRejectRedline}
+              onReplyRedline={addRedlineReply}
             />
           </div>
 

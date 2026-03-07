@@ -17,6 +17,14 @@ export interface CollabTokenPayload {
   userId: string;
   orgId: string;
   contractId: string;
+  /** Whether the user is an external/counterparty user (from contract_accesses). */
+  isExternal: boolean;
+  /** Party affiliation: "internal" or "counterparty". Used by the write guard. */
+  party: string;
+  /** Contract-level role: "viewer" | "commenter" | "reviewer" | "editor" | null (org member = full access). */
+  role: string | null;
+  /** Display name for cursor/presence awareness. */
+  displayName: string;
   /** Issued-at: Unix timestamp in seconds */
   iat: number;
   /** Expiry: Unix timestamp in seconds */

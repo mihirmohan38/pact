@@ -8,53 +8,35 @@
  * but if the WebSocket disconnects and the token has expired, HocuspocusProvider
  * can call this route to get a fresh one.
  *
- * Why a separate route instead of always using server-component tokens?
- * - Server components run once at page load. If the connection drops after
- *   5 minutes, the embedded token is stale.
- * - This route lets the client silently refresh without a full page reload.
+ * Uses resolveContractAccess() to support both org members and guests with
+ * active contract_accesses rows. The token payload includes isExternal and
+ * party so the collab server can enforce the write guard.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth-session";
-import { db, contracts, member } from "@pact/db";
-import { eq, and, isNull } from "drizzle-orm";
+import { resolveContractAccess } from "@/lib/contract-access";
 import { createCollabToken } from "@/lib/collab-token";
 
 export async function GET(request: NextRequest) {
-  const session = await requireSession().catch(() => null);
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   const contractId = request.nextUrl.searchParams.get("contractId");
   if (!contractId) {
     return NextResponse.json(
       { error: "contractId query parameter is required" },
-      { status: 400 }
+      { status: 400 },
     );
   }
 
-  // Verify the contract exists and the caller is a member of its org.
-  const contract = await db.query.contracts.findFirst({
-    where: and(eq(contracts.id, contractId), isNull(contracts.deletedAt)),
-  });
-  if (!contract) {
-    return NextResponse.json({ error: "Contract not found" }, { status: 404 });
-  }
-
-  const membership = await db.query.member.findFirst({
-    where: and(
-      eq(member.organizationId, contract.orgId),
-      eq(member.userId, session.user.id)
-    ),
-  });
-  if (!membership) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const result = await resolveContractAccess(contractId);
+  if ("error" in result) return result.error;
+  const { context } = result;
 
   const token = createCollabToken({
-    userId: session.user.id,
-    orgId: contract.orgId,
+    userId: context.session.user.id,
+    orgId: context.contract.orgId,
     contractId,
+    isExternal: context.isExternal,
+    party: context.party,
+    role: context.role,
+    displayName: context.session.user.name || context.session.user.email || "Unknown",
   });
 
   return NextResponse.json({ token });

@@ -23,6 +23,10 @@ const PAYLOAD = {
   userId: "user_abc",
   orgId: "org_xyz",
   contractId: "ctr_123",
+  isExternal: false,
+  party: "internal",
+  role: null as string | null,
+  displayName: "Test User",
 };
 
 async function importModule() {
@@ -53,6 +57,9 @@ describe("collab-token", () => {
     expect(result?.userId).toBe(PAYLOAD.userId);
     expect(result?.orgId).toBe(PAYLOAD.orgId);
     expect(result?.contractId).toBe(PAYLOAD.contractId);
+    expect(result?.isExternal).toBe(PAYLOAD.isExternal);
+    expect(result?.party).toBe(PAYLOAD.party);
+    expect(result?.displayName).toBe(PAYLOAD.displayName);
     expect(result?.iat).toBeTypeOf("number");
     expect(result?.exp).toBeGreaterThan(result?.iat ?? 0);
   });
@@ -64,7 +71,12 @@ describe("collab-token", () => {
     // Construct a token with exp in the past.
     const now = Math.floor(Date.now() / 1000);
     const expiredPayload = {
-      ...PAYLOAD,
+      userId: PAYLOAD.userId,
+      orgId: PAYLOAD.orgId,
+      contractId: PAYLOAD.contractId,
+      isExternal: PAYLOAD.isExternal,
+      party: PAYLOAD.party,
+      displayName: PAYLOAD.displayName,
       iat: now - 600, // issued 10 minutes ago
       exp: now - 300, // expired 5 minutes ago
     };

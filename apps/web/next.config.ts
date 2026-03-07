@@ -5,6 +5,10 @@ import { withSentryConfig } from "@sentry/nextjs";
 // Next.js picks it up natively — no dotenv workaround needed.
 
 const nextConfig: NextConfig = {
+  // Pino spawns a worker thread for transports (pino-pretty in dev).
+  // Next.js's bundler breaks thread-stream's module resolution, so we
+  // tell it to leave these packages as native Node.js requires.
+  serverExternalPackages: ["pino", "pino-pretty"],
   experimental: {
     // Required for better-auth server actions
     serverActions: {

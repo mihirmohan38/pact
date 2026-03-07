@@ -1,7 +1,7 @@
 /**
  * apps/collab — Hocuspocus WebSocket collaboration server
  *
- * Phase 1: Full HMAC auth + PostgreSQL persistence.
+ * Phase 3: HMAC auth + PostgreSQL persistence + role-based write guard.
  *
  * Auth flow:
  *   1. Browser sends a short-lived HMAC-signed token (created server-side in
@@ -9,9 +9,13 @@
  *   2. `onAuthenticate` verifies the token's signature, checks expiry, and
  *      confirms the token's `contractId` matches the document name the client
  *      is connecting to.
- *   3. On success, attaches `{ userId, orgId, contractId }` to the connection
- *      context (available in all subsequent hooks).
+ *   3. On success, attaches `{ userId, orgId, contractId, isExternal, party,
+ *      role, displayName }` to the connection context.
  *   4. On failure, throws — Hocuspocus closes the WebSocket with a 403.
+ *
+ * Write guard:
+ *   `onChange` enforces role-based write permissions. Viewers and commenters
+ *   cannot modify the document. See `guards.ts` for the full policy.
  *
  * Persistence:
  *   The `Database` extension reads/writes the raw Yjs binary state to Postgres
@@ -24,6 +28,7 @@ import * as Sentry from "@sentry/node";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { verifyCollabToken } from "./auth";
 import { databaseExtension } from "./persistence";
+import { checkWritePermission } from "./guards";
 
 const PORT = parseInt(process.env.COLLAB_PORT ?? "1234", 10);
 const log = createChildLogger({ service: "collab" });
@@ -97,7 +102,35 @@ const server = Server.configure({
       userId: payload.userId,
       orgId: payload.orgId,
       contractId: payload.contractId,
+      isExternal: payload.isExternal,
+      party: payload.party,
+      role: payload.role,
+      displayName: payload.displayName,
     };
+  },
+
+  /**
+   * Called before a Yjs update is applied and broadcast.
+   * Enforces role-based write permissions: viewers and commenters cannot
+   * modify the document via WebSocket.
+   */
+  async onChange(data) {
+    const ctx = data.context;
+    if (!ctx) return; // no context = unauthenticated (shouldn't happen post-onAuthenticate)
+
+    const result = checkWritePermission({
+      userId: ctx.userId,
+      contractId: ctx.contractId,
+      isExternal: ctx.isExternal,
+      party: ctx.party,
+      role: ctx.role,
+    });
+
+    if (!result.allowed) {
+      // Throwing in onChange prevents the update from being broadcast
+      // and persisted.
+      throw new Error(`Write rejected: ${result.reason}`);
+    }
   },
 
   async onDisconnect(data) {

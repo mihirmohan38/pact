@@ -82,6 +82,7 @@ export default async function ContractPage({ params }: PageProps) {
   });
 
   let isExternal = false;
+  let guestRole: string | null = null;
   let orgName = "";
 
   if (!membership) {
@@ -124,6 +125,7 @@ export default async function ContractPage({ params }: PageProps) {
     }
 
     isExternal = guestAccess.isExternal;
+    guestRole = guestAccess.role;
 
     // Fetch org name for the ExternalNoticeBanner shown to counterparty users.
     const org = await db.query.organization.findFirst({
@@ -133,10 +135,16 @@ export default async function ContractPage({ params }: PageProps) {
   }
 
   // 4. Generate a short-lived HMAC collab token (server-only).
+  const displayName = session.user.name || session.user.email || "Unknown";
+  const party = isExternal ? "counterparty" : "internal";
   const collabToken = createCollabToken({
     userId: session.user.id,
     orgId: contract.orgId,
     contractId: contract.id,
+    isExternal,
+    party,
+    role: guestRole,
+    displayName,
   });
 
   const collabUrl = process.env.NEXT_PUBLIC_COLLAB_URL ?? "ws://localhost:1234";
@@ -176,7 +184,8 @@ export default async function ContractPage({ params }: PageProps) {
           initialTitle={contract.title}
           orgId={contract.orgId}
           fontFamily={contract.fontFamily}
-          userName={session.user.name || session.user.email || "Unknown"}
+          userId={session.user.id}
+          userName={displayName}
           userEmail={session.user.email}
           isExternal={isExternal}
           orgName={orgName}

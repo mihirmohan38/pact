@@ -205,6 +205,46 @@
   background: #fecaca;
 }
 
+/* ── Collaboration cursors ──────────────────────────────────────────────────── */
+.collaboration-cursor__caret {
+  position: relative;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid var(--cursor-color, currentColor);
+  border-right: 0;
+  word-break: normal;
+  pointer-events: none;
+}
+
+.collaboration-cursor__label {
+  position: absolute;
+  top: -1.4em;
+  left: -1px;
+  padding: 1px 6px;
+  border-radius: 4px 4px 4px 0;
+  font-size: 11px;
+  font-weight: 500;
+  font-family: var(--font-sans), sans-serif;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: white;
+  background-color: var(--cursor-color, currentColor);
+  user-select: none;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.2s ease;
+}
+
+/* Fade the name label after 3s of inactivity — re-show on hover. */
+.collaboration-cursor__caret:not(:hover) .collaboration-cursor__label {
+  opacity: 0;
+  transition-delay: 3s;
+}
+.collaboration-cursor__caret:hover .collaboration-cursor__label {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
 /* ── Ruler ──────────────────────────────────────────────────────────────────── */
 .editor-ruler {
   height: 20px;
@@ -218,6 +258,20 @@
     transparent 1px,
     transparent 37.8px   /* 1 cm at 96 dpi ≈ 37.8px */
   );
+}
+
+/* ── Annotation bubbles (margin comments + redlines) ─────────────────────── */
+.annotation-bubble {
+  width: 380px;
+}
+
+/* ── Bottom sheet slide-in animation ─────────────────────────────────────── */
+@keyframes slide-in-from-bottom {
+  from { transform: translateY(100%); }
+  to   { transform: translateY(0); }
+}
+.animate-in.slide-in-from-bottom-4 {
+  animation: slide-in-from-bottom 0.25s ease-out;
 }
 
 /* .editor-content typography has moved to .editor-page-content above. */

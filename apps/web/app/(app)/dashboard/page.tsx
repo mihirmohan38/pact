@@ -167,6 +167,70 @@ export default async function DashboardPage() {
     .where(and(eq(contracts.orgId, activeOrgId), isNull(contracts.deletedAt)))
     .orderBy(contracts.updatedAt);
 
+  // ── Shared contracts (from other orgs via contract_accesses) ──────────────
+  //
+  // Users who belong to an org may also have been invited to contracts from
+  // other orgs (e.g. as counterparty). These don't appear in the org-scoped
+  // query above. Fetch them via contract_accesses using the same two-step
+  // lookup as the guest path (userId match + email fallback).
+
+  const sharedAccesses = await db
+    .select({
+      id: contractAccesses.id,
+      contractId: contractAccesses.contractId,
+      userId: contractAccesses.userId,
+    })
+    .from(contractAccesses)
+    .where(
+      and(
+        or(
+          eq(contractAccesses.userId, auth.user.id),
+          and(
+            eq(contractAccesses.email, auth.user.email.toLowerCase()),
+            isNull(contractAccesses.userId)
+          )
+        ),
+        isNull(contractAccesses.revokedAt)
+      )
+    );
+
+  // Lazily link userId on any unlinked rows found via email fallback.
+  const sharedUnlinkedIds = sharedAccesses
+    .filter((a) => a.userId === null)
+    .map((a) => a.id);
+  if (sharedUnlinkedIds.length > 0) {
+    await db
+      .update(contractAccesses)
+      .set({ userId: auth.user.id })
+      .where(inArray(contractAccesses.id, sharedUnlinkedIds));
+  }
+
+  // Exclude contracts that already appear in the org query (same org).
+  const orgContractIds = new Set(contractRows.map((c) => c.id));
+  const sharedContractIds = sharedAccesses
+    .map((a) => a.contractId)
+    .filter((id) => !orgContractIds.has(id));
+
+  let sharedContracts: typeof contractRows = [];
+  if (sharedContractIds.length > 0) {
+    sharedContracts = await db
+      .select({
+        id: contracts.id,
+        title: contracts.title,
+        contractType: contracts.contractType,
+        status: contracts.status,
+        updatedAt: contracts.updatedAt,
+      })
+      .from(contracts)
+      .where(
+        and(
+          inArray(contracts.id, sharedContractIds),
+          isNull(contracts.deletedAt)
+        )
+      )
+      .orderBy(contracts.updatedAt);
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <AppHeader email={auth.user.email} orgId={activeOrgId} />
@@ -176,6 +240,15 @@ export default async function DashboardPage() {
           All contracts
         </h1>
         <ContractList contracts={contractRows} />
+
+        {sharedContracts.length > 0 && (
+          <>
+            <h2 className="mb-6 mt-10 text-xl font-semibold tracking-tight text-foreground">
+              Shared with you
+            </h2>
+            <ContractList contracts={sharedContracts} />
+          </>
+        )}
       </main>
     </div>
   );

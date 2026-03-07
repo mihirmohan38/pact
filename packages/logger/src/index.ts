@@ -1,4 +1,5 @@
 import pino from "pino";
+import PinoPretty from "pino-pretty";
 
 // In production, ship INFO and above to Axiom (structured JSON, no color).
 // In development, DEBUG and above with pretty colors via pino-pretty.
@@ -6,9 +7,13 @@ import pino from "pino";
 // don't need to think about log levels.
 const level = process.env.NODE_ENV === "production" ? "info" : "debug";
 
+// pino-pretty is used as a synchronous destination stream (not a transport).
+// Pino's `transport` option spawns a worker thread via thread-stream, which
+// breaks under pnpm's strict symlink layout + Next.js bundling. Using the
+// stream constructor avoids the worker thread entirely.
 export const logger =
   process.env.NODE_ENV !== "production"
-    ? pino({ level, transport: { target: "pino-pretty", options: { colorize: true } } })
+    ? pino({ level }, PinoPretty({ colorize: true }))
     : pino({ level });
 
 // A log context is a plain object of key-value pairs that get merged into

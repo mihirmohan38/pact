@@ -8,17 +8,26 @@
  * first character of the marked text range in the document.
  *
  * Behavior:
- *   - Comment bubble: author + body. On hover → tick to resolve.
+ *   - Comment bubble: author + body. On hover -> tick to resolve.
  *   - Redline bubble: author + "Add: text" or "Delete: text".
- *     On hover → tick (accept) + cross (reject).
+ *     On hover -> tick (accept) + cross (reject).
+ *   - Active bubble (clicked or mark clicked): tick/cross always visible,
+ *     existing replies shown, inline reply input at the bottom.
+ *   - Clicking a bubble scrolls the editor to the marked text.
+ *   - When a mark is clicked in the editor, the corresponding bubble
+ *     scrolls into view.
  *   - Resolving/accepting/rejecting plays a fade-out animation before removal.
- *   - Clicking a bubble sets it as active (highlighted).
  *   - When the annotations panel is open (`panelOpen`) bubbles are hidden.
  *
+ * Responsive:
+ *   - >= 1440px viewport: bubbles shown at 468px width in the right margin.
+ *   - < 1440px viewport: bubbles hidden. Clicking a mark opens a bottom sheet
+ *     with the full annotation (replies, reply input, actions).
+ *
  * Overlap prevention (two-pass layout):
- *   Pass 1 — `recalculate()`: compute raw top positions from mark locations in
+ *   Pass 1 -- `recalculate()`: compute raw top positions from mark locations in
  *     the editor DOM. Apply an initial de-overlap pass as a rough estimate.
- *   Pass 2 — `useLayoutEffect`: after bubbles are rendered, measure each
+ *   Pass 2 -- `useLayoutEffect`: after bubbles are rendered, measure each
  *     bubble's actual clientHeight and re-run the de-overlap pass using real
  *     heights. Updates positions synchronously before paint.
  *
@@ -28,14 +37,21 @@
  *   - Inter (font-sans) for all UI text
  */
 
-import { useEffect, useLayoutEffect, useState, useRef, useCallback } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+  useCallback,
+} from "react";
 import type { Editor } from "@tiptap/react";
-import { Check, X } from "lucide-react";
+import { TextSelection } from "@tiptap/pm/state";
+import { Check, X, CornerDownRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { Comment } from "./hooks/useComments";
-import type { Redline } from "./hooks/useRedlines";
+import type { Comment, CommentThread } from "./hooks/useComments";
+import type { Redline, RedlineThread } from "./hooks/useRedlines";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ---- Types ----------------------------------------------------------------
 
 interface BubblePosition {
   id: string;
@@ -52,9 +68,19 @@ interface InlineAnnotationBubblesProps {
   onSetActive: (id: string | null, type: "comment" | "redline") => void;
   // Comment actions
   onResolveComment: (commentId: string, resolved: boolean) => Promise<void>;
+  onReplyComment: (
+    commentId: string,
+    body: string,
+    visibility?: "internal" | "external"
+  ) => Promise<void>;
   // Redline actions
   onAcceptRedline: (redlineId: string) => Promise<void>;
   onRejectRedline: (redlineId: string) => Promise<void>;
+  onReplyRedline: (
+    redlineId: string,
+    body: string,
+    visibility?: "internal" | "external"
+  ) => Promise<void>;
   /**
    * When true (annotations panel is open) the margin bubbles are hidden.
    * The panel itself shows the full annotation list, so the bubbles would
@@ -63,7 +89,7 @@ interface InlineAnnotationBubblesProps {
   panelOpen?: boolean;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ---- Helpers ---------------------------------------------------------------
 
 function formatTimestamp(dateStr: string): string {
   const date = new Date(dateStr);
@@ -94,7 +120,7 @@ function AuthorAvatar({ name }: { name: string }) {
   );
 }
 
-// ─── Position calculator ──────────────────────────────────────────────────────
+// ---- Position calculator ---------------------------------------------------
 
 function findMarkPosition(
   editor: Editor,
@@ -152,12 +178,8 @@ function getCanvasRelativePosition(
   }
 }
 
-// ─── De-overlap pass ──────────────────────────────────────────────────────────
+// ---- De-overlap pass -------------------------------------------------------
 
-/**
- * Given a sorted array of positions (each with an optional `height`),
- * push each bubble down so it clears the previous one by GAP_PX.
- */
 const GAP_PX = 4;
 const FALLBACK_HEIGHT = 110;
 
@@ -176,7 +198,146 @@ function deOverlap(
   return sorted;
 }
 
-// ─── Single Bubble ────────────────────────────────────────────────────────────
+// ---- Scroll alignment helpers -----------------------------------------------
+
+/**
+ * Scroll the editor canvas so the mark is visible and place the cursor there.
+ * Used when clicking a bubble — the bubble snaps to the mark's Y via
+ * activeTopOverride, and this scrolls the canvas to bring both into view.
+ */
+function scrollCanvasToAlignMark(
+  editor: Editor,
+  markName: string,
+  attrName: string,
+  attrValue: string
+) {
+  const pos = findMarkPosition(editor, markName, attrName, attrValue);
+  if (pos === null) return;
+
+  // Place the cursor at the mark position and scroll into view
+  try {
+    const { tr } = editor.state;
+    const selection = TextSelection.create(editor.state.doc, pos);
+    editor.view.dispatch(tr.setSelection(selection).scrollIntoView());
+    editor.view.focus();
+  } catch {
+    // Fallback: manual scroll
+    try {
+      const coords = editor.view.coordsAtPos(pos);
+      const canvas = editor.view.dom.closest(".editor-canvas") as HTMLElement | null;
+      if (!canvas || !coords) return;
+
+      const canvasRect = canvas.getBoundingClientRect();
+      const targetTop = coords.top - canvasRect.top + canvas.scrollTop - canvasRect.height / 3;
+      canvas.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+      editor.view.focus();
+    } catch {
+      // editor not mounted
+    }
+  }
+}
+
+
+// ---- Reply thread display --------------------------------------------------
+
+function ThreadReplies({
+  threads,
+}: {
+  threads: Array<CommentThread | RedlineThread>;
+}) {
+  if (threads.length === 0) return null;
+
+  return (
+    <div className="mt-2 space-y-2 border-t border-border/50 pt-2">
+      {threads.map((reply) => (
+        <div key={reply.id} className="flex gap-2">
+          <CornerDownRight
+            size={12}
+            className="mt-0.5 shrink-0 text-muted-foreground/50"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[10px] font-medium text-foreground">
+                {reply.authorDisplayName}
+              </span>
+              <span className="text-[10px] text-foreground/30">
+                {formatTimestamp(reply.createdAt)}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {reply.body}
+            </p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---- Reply input -----------------------------------------------------------
+
+function ReplyInput({
+  onSubmit,
+}: {
+  onSubmit: (body: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleSubmit = async () => {
+    const trimmed = value.trim();
+    if (!trimmed || submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmit(trimmed);
+      setValue("");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Auto-focus when mounted
+  useEffect(() => {
+    // Small delay to avoid stealing focus from the bubble click itself
+    const t = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(t);
+  }, []);
+
+  return (
+    <div className="mt-2 border-t border-border/50 pt-2">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSubmit();
+        }}
+        className="flex items-center gap-1.5"
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Write a reply..."
+          disabled={submitting}
+          className="h-7 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        />
+        <button
+          type="submit"
+          disabled={!value.trim() || submitting}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-30"
+          aria-label="Send reply"
+        >
+          <CornerDownRight size={14} />
+        </button>
+      </form>
+    </div>
+  );
+}
+
+// ---- Single Bubble ---------------------------------------------------------
 
 function CommentBubble({
   comment,
@@ -186,6 +347,7 @@ function CommentBubble({
   isDismissing,
   onSetActive,
   onResolve,
+  onReply,
 }: {
   comment: Comment;
   isActive: boolean;
@@ -194,21 +356,25 @@ function CommentBubble({
   isDismissing: boolean;
   onSetActive: () => void;
   onResolve: () => void;
+  onReply: (body: string) => Promise<void>;
 }) {
   const [hovered, setHovered] = useState(false);
   const firstThread = comment.threads[0];
+  // Replies are all threads after the first (which is the original comment body)
+  const replies = comment.threads.slice(1);
+  const showActions = isActive || hovered;
 
   return (
     <div
       data-bubble-id={bubbleId}
       className={cn(
-        "absolute z-20 w-[312px] rounded-xl border border-border px-3 py-2.5 shadow-sm cursor-pointer",
+        "annotation-bubble absolute z-20 rounded-xl border border-border px-3 py-2.5 shadow-sm cursor-pointer",
         "transition-all duration-200",
         comment.visibility === "external"
           ? "bg-[oklch(0.99_0.01_70)]"
           : "bg-[oklch(0.99_0.01_250)]",
         isActive && "ring-1 ring-ring shadow-md",
-        isDismissing && "bubble-dismiss",
+        isDismissing && "bubble-dismiss"
       )}
       style={style}
       onClick={onSetActive}
@@ -227,8 +393,8 @@ function CommentBubble({
             {formatTimestamp(comment.createdAt)}
           </span>
         </div>
-        {/* Resolve tick — visible on hover */}
-        {hovered && !isDismissing && (
+        {/* Resolve tick -- visible on hover or when active */}
+        {showActions && !isDismissing && (
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -247,6 +413,13 @@ function CommentBubble({
           {firstThread.body}
         </p>
       )}
+      {/* Active state: show replies + reply input */}
+      {isActive && !isDismissing && (
+        <>
+          <ThreadReplies threads={replies} />
+          <ReplyInput onSubmit={onReply} />
+        </>
+      )}
     </div>
   );
 }
@@ -260,6 +433,7 @@ function RedlineBubble({
   onSetActive,
   onAccept,
   onReject,
+  onReply,
 }: {
   redline: Redline;
   isActive: boolean;
@@ -269,6 +443,7 @@ function RedlineBubble({
   onSetActive: () => void;
   onAccept: () => void;
   onReject: () => void;
+  onReply: (body: string) => Promise<void>;
 }) {
   const [hovered, setHovered] = useState(false);
   const isInsert = redline.changeType === "insert";
@@ -276,15 +451,16 @@ function RedlineBubble({
   const text = isInsert
     ? redline.proposedText
     : redline.originalText ?? redline.proposedText;
+  const showActions = isActive || hovered;
 
   return (
     <div
       data-bubble-id={bubbleId}
       className={cn(
-        "absolute z-20 w-[312px] rounded-xl border border-border bg-white px-3 py-2.5 shadow-sm cursor-pointer",
+        "annotation-bubble absolute z-20 rounded-xl border border-border bg-white px-3 py-2.5 shadow-sm cursor-pointer",
         "transition-all duration-200",
         isActive && "ring-1 ring-ring shadow-md",
-        isDismissing && "bubble-dismiss",
+        isDismissing && "bubble-dismiss"
       )}
       style={style}
       onClick={onSetActive}
@@ -303,8 +479,8 @@ function RedlineBubble({
             {formatTimestamp(redline.createdAt)}
           </span>
         </div>
-        {/* Accept / Reject — visible on hover */}
-        {hovered && !isDismissing && (
+        {/* Accept / Reject -- visible on hover or when active */}
+        {showActions && !isDismissing && (
           <div className="flex items-center gap-0.5">
             <button
               onClick={(e) => {
@@ -343,11 +519,192 @@ function RedlineBubble({
           &ldquo;{text}&rdquo;
         </span>
       </p>
+      {/* Active state: show replies + reply input */}
+      {isActive && !isDismissing && (
+        <>
+          <ThreadReplies threads={redline.threads} />
+          <ReplyInput onSubmit={onReply} />
+        </>
+      )}
     </div>
   );
 }
 
-// ─── Main component ───────────────────────────────────────────────────────────
+// ---- Bottom Sheet (small screens) ------------------------------------------
+
+function AnnotationBottomSheet({
+  editor,
+  comment,
+  redline,
+  onClose,
+  onResolveComment,
+  onReplyComment,
+  onAcceptRedline,
+  onRejectRedline,
+  onReplyRedline,
+}: {
+  editor: Editor | null;
+  comment: Comment | null;
+  redline: Redline | null;
+  onClose: () => void;
+  onResolveComment: (commentId: string, resolved: boolean) => Promise<void>;
+  onReplyComment: (
+    commentId: string,
+    body: string,
+    visibility?: "internal" | "external"
+  ) => Promise<void>;
+  onAcceptRedline: (redlineId: string) => Promise<void>;
+  onRejectRedline: (redlineId: string) => Promise<void>;
+  onReplyRedline: (
+    redlineId: string,
+    body: string,
+    visibility?: "internal" | "external"
+  ) => Promise<void>;
+}) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+
+  // Close on Escape
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [onClose]);
+
+  if (!comment && !redline) return null;
+
+  const handleBackdropClick = (e: React.MouseEvent) => {
+    if (e.target === e.currentTarget) onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/20 backdrop-blur-[1px]"
+      onClick={handleBackdropClick}
+    >
+      <div
+        ref={sheetRef}
+        className="w-full max-w-xl animate-in slide-in-from-bottom-4 rounded-t-2xl border border-b-0 border-border bg-white px-5 pb-6 pt-3 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Drag handle */}
+        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
+
+        {comment && (
+          <div>
+            {/* Header */}
+            <div className="flex items-center gap-2">
+              <AuthorAvatar name={comment.authorDisplayName} />
+              <div className="min-w-0 flex-1">
+                <span className="text-sm font-medium text-foreground">
+                  {comment.authorDisplayName}
+                </span>
+                <span className="ml-2 text-xs text-foreground/30">
+                  {formatTimestamp(comment.createdAt)}
+                </span>
+              </div>
+              <button
+                onClick={async () => {
+                  await onResolveComment(comment.id, true);
+                  if (editor && !editor.isDestroyed) {
+                    editor.commands.unsetCommentMark({
+                      commentId: comment.anchorMarkId,
+                    });
+                  }
+                  onClose();
+                }}
+                aria-label="Resolve comment"
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-primary transition-colors"
+              >
+                <Check size={16} />
+              </button>
+            </div>
+            {/* Body */}
+            {comment.threads[0] && (
+              <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+                {comment.threads[0].body}
+              </p>
+            )}
+            {/* Replies */}
+            <ThreadReplies threads={comment.threads.slice(1)} />
+            {/* Reply input */}
+            <ReplyInput
+              onSubmit={(body) => onReplyComment(comment.id, body)}
+            />
+          </div>
+        )}
+
+        {redline && (
+          <div>
+            {/* Header */}
+            <div className="flex items-center gap-2">
+              <AuthorAvatar name={redline.authorDisplayName} />
+              <div className="min-w-0 flex-1">
+                <span className="text-sm font-medium text-foreground">
+                  {redline.authorDisplayName}
+                </span>
+                <span className="ml-2 text-xs text-foreground/30">
+                  {formatTimestamp(redline.createdAt)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => {
+                    onAcceptRedline(redline.id);
+                    onClose();
+                  }}
+                  aria-label="Accept suggestion"
+                  className="rounded-md p-1.5 text-muted-foreground hover:bg-[#dcfce7] hover:text-[#166534] transition-colors"
+                >
+                  <Check size={16} />
+                </button>
+                <button
+                  onClick={() => {
+                    onRejectRedline(redline.id);
+                    onClose();
+                  }}
+                  aria-label="Reject suggestion"
+                  className="rounded-md p-1.5 text-muted-foreground hover:bg-[#fee2e2] hover:text-[#991b1b] transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            {/* Body */}
+            <p className="mt-2 text-sm leading-relaxed">
+              <span
+                className={cn(
+                  "font-medium",
+                  redline.changeType === "insert"
+                    ? "text-[#166534]"
+                    : "text-[#991b1b]"
+                )}
+              >
+                {redline.changeType === "insert" ? "Add" : "Delete"}:
+              </span>{" "}
+              <span className="text-muted-foreground">
+                &ldquo;
+                {redline.changeType === "insert"
+                  ? redline.proposedText
+                  : redline.originalText ?? redline.proposedText}
+                &rdquo;
+              </span>
+            </p>
+            {/* Replies */}
+            <ThreadReplies threads={redline.threads} />
+            {/* Reply input */}
+            <ReplyInput
+              onSubmit={(body) => onReplyRedline(redline.id, body)}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---- Main component --------------------------------------------------------
 
 export function InlineAnnotationBubbles({
   editor,
@@ -356,24 +713,46 @@ export function InlineAnnotationBubbles({
   activeAnnotationId,
   onSetActive,
   onResolveComment,
+  onReplyComment,
   onAcceptRedline,
   onRejectRedline,
+  onReplyRedline,
   panelOpen = false,
 }: InlineAnnotationBubblesProps) {
-  const [renderPositions, setRenderPositions] = useState<Array<BubblePosition & { height?: number }>>([]);
+  const [renderPositions, setRenderPositions] = useState<
+    Array<BubblePosition & { height?: number }>
+  >([]);
   const [needsMeasure, setNeedsMeasure] = useState(false);
   // Track IDs being dismissed. Use both state (for re-renders) and ref
   // (so recalculate can read it without adding it to its dependency array).
   const [dismissingIds, setDismissingIds] = useState<Set<string>>(new Set());
   const dismissingRef = useRef<Set<string>>(new Set());
-  // Snapshot of positions for dismissing bubbles — preserved across recalculations
+  // Snapshot of positions for dismissing bubbles -- preserved across recalculations
   // so the bubble stays visible at its last position during the fade-out animation.
-  const dismissPositionsRef = useRef<Map<string, BubblePosition & { height?: number }>>(new Map());
+  const dismissPositionsRef = useRef<
+    Map<string, BubblePosition & { height?: number }>
+  >(new Map());
 
   const containerRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
 
-  // ── Dismiss animation handler ──────────────────────────────────────────────
+  // Responsive: detect whether we're on a wide screen (>= 1440px)
+  const [isWideScreen, setIsWideScreen] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1440px)");
+    setIsWideScreen(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setIsWideScreen(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  // Bottom sheet state for small screens
+  const [bottomSheetAnnotation, setBottomSheetAnnotation] = useState<{
+    type: "comment" | "redline";
+    id: string;
+  } | null>(null);
+
+  // ---- Dismiss animation handler -------------------------------------------
   const dismissBubble = useCallback(
     (id: string, action: () => Promise<void>) => {
       // Snapshot the current position of this bubble before it gets recalculated away.
@@ -395,7 +774,7 @@ export function InlineAnnotationBubbles({
     []
   );
 
-  // ── Pass 1: compute raw positions from editor DOM ──────────────────────────
+  // ---- Pass 1: compute raw positions from editor DOM -----------------------
 
   const recalculate = useCallback(() => {
     if (!editor || editor.isDestroyed) {
@@ -408,7 +787,12 @@ export function InlineAnnotationBubbles({
     // Open comments (not resolved)
     for (const c of comments) {
       if (c.resolvedAt !== null) continue;
-      const pos = findMarkPosition(editor, "commentMark", "commentId", c.anchorMarkId);
+      const pos = findMarkPosition(
+        editor,
+        "commentMark",
+        "commentId",
+        c.anchorMarkId
+      );
       if (pos === null) continue;
       const coords = getCanvasRelativePosition(editor, pos);
       if (!coords) continue;
@@ -418,7 +802,8 @@ export function InlineAnnotationBubbles({
     // Pending redlines
     for (const r of redlines) {
       if (r.status !== "pending") continue;
-      const markName = r.changeType === "insert" ? "insertionMark" : "deletionMark";
+      const markName =
+        r.changeType === "insert" ? "insertionMark" : "deletionMark";
       const pos = findMarkPosition(editor, markName, "redlineId", r.markId);
       if (pos === null) continue;
       const coords = getCanvasRelativePosition(editor, pos);
@@ -427,21 +812,18 @@ export function InlineAnnotationBubbles({
     }
 
     // Merge back positions for bubbles currently playing dismiss animation.
-    // These were removed from comments/redlines data but need to stay visible
-    // at their last known position until the animation completes.
     for (const [id, savedPos] of dismissPositionsRef.current) {
       if (!newPositions.some((p) => p.id === id)) {
         newPositions.push(savedPos);
       }
     }
 
-    // Initial de-overlap pass using FALLBACK_HEIGHT. Elements render from
-    // this so they exist in the DOM for useLayoutEffect to measure.
+    // Initial de-overlap pass using FALLBACK_HEIGHT.
     setRenderPositions(deOverlap(newPositions));
     setNeedsMeasure(true);
   }, [editor, comments, redlines]);
 
-  // ── Pass 2: measure actual heights after render and re-run de-overlap ───────
+  // ---- Pass 2: measure actual heights and re-run de-overlap ----------------
 
   useLayoutEffect(() => {
     if (!needsMeasure || !containerRef.current || renderPositions.length === 0) {
@@ -467,7 +849,7 @@ export function InlineAnnotationBubbles({
     setNeedsMeasure(false);
   }, [needsMeasure, renderPositions]);
 
-  // ── Recalculate on editor changes and scroll ───────────────────────────────
+  // ---- Recalculate on editor changes and scroll ----------------------------
 
   useEffect(() => {
     if (!editor) return;
@@ -502,12 +884,154 @@ export function InlineAnnotationBubbles({
     recalculate();
   }, [recalculate]);
 
+  // ---- Align active bubble with its mark ------------------------------------
+  // When an annotation becomes active (mark clicked or bubble clicked), we
+  // compute the mark's raw Y position (before de-overlap) and override the
+  // active bubble's `top` to match. This ensures mark and bubble sit at
+  // the same eye level. The override is stored separately so it doesn't
+  // interfere with the de-overlap pass for other bubbles.
+  const [activeTopOverride, setActiveTopOverride] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!activeAnnotationId || !editor || editor.isDestroyed) {
+      setActiveTopOverride(null);
+      return;
+    }
+
+    // Find the mark's raw canvas-relative Y for the active annotation
+    const comment = comments.find((c) => c.id === activeAnnotationId);
+    const redline = redlines.find((r) => r.id === activeAnnotationId);
+
+    let markTop: number | null = null;
+
+    if (comment) {
+      const pos = findMarkPosition(editor, "commentMark", "commentId", comment.anchorMarkId);
+      if (pos !== null) {
+        const coords = getCanvasRelativePosition(editor, pos);
+        if (coords) markTop = coords.top;
+      }
+    } else if (redline) {
+      const markName = redline.changeType === "insert" ? "insertionMark" : "deletionMark";
+      const pos = findMarkPosition(editor, markName, "redlineId", redline.markId);
+      if (pos !== null) {
+        const coords = getCanvasRelativePosition(editor, pos);
+        if (coords) markTop = coords.top;
+      }
+    }
+
+    setActiveTopOverride(markTop);
+
+    // Scroll the bubble into view after positioning
+    if (markTop !== null) {
+      const t = setTimeout(() => {
+        const bubbleEl = containerRef.current?.querySelector(
+          `[data-bubble-id="${CSS.escape(activeAnnotationId)}"]`
+        ) as HTMLElement | null;
+        if (bubbleEl) {
+          bubbleEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }, 50);
+      return () => clearTimeout(t);
+    }
+  }, [activeAnnotationId, editor, comments, redlines]);
+
+  // ---- Handle mark click on small screens -> open bottom sheet -------------
+  // On small screens, when a mark is clicked in the editor, the
+  // ContractEditor sets activeAnnotationId. We detect this and open the
+  // bottom sheet instead of relying on bubbles.
+  useEffect(() => {
+    if (isWideScreen || !activeAnnotationId) return;
+
+    // Determine if it's a comment or redline
+    const comment = comments.find((c) => c.id === activeAnnotationId);
+    if (comment) {
+      setBottomSheetAnnotation({ type: "comment", id: comment.id });
+      return;
+    }
+    const redline = redlines.find((r) => r.id === activeAnnotationId);
+    if (redline) {
+      setBottomSheetAnnotation({ type: "redline", id: redline.id });
+    }
+  }, [activeAnnotationId, isWideScreen, comments, redlines]);
+
+  // ---- Bubble click handler --------------------------------------------------
+  // Sets the annotation as active. The activeTopOverride effect will snap
+  // the bubble to the mark's Y. We also place the cursor at the mark and
+  // scroll it into view so both mark and bubble are visible at the same level.
+  const handleBubbleClick = useCallback(
+    (id: string, type: "comment" | "redline") => {
+      onSetActive(id, type);
+
+      if (!editor) return;
+
+      if (type === "comment") {
+        const comment = comments.find((c) => c.id === id);
+        if (comment) {
+          scrollCanvasToAlignMark(
+            editor,
+            "commentMark",
+            "commentId",
+            comment.anchorMarkId
+          );
+        }
+      } else {
+        const redline = redlines.find((r) => r.id === id);
+        if (redline) {
+          const markName =
+            redline.changeType === "insert" ? "insertionMark" : "deletionMark";
+          scrollCanvasToAlignMark(
+            editor,
+            markName,
+            "redlineId",
+            redline.markId
+          );
+        }
+      }
+    },
+    [editor, comments, redlines, onSetActive]
+  );
+
+  // ---- Bottom sheet --------------------------------------------------------
+  const bottomSheetComment =
+    bottomSheetAnnotation?.type === "comment"
+      ? comments.find((c) => c.id === bottomSheetAnnotation.id) ?? null
+      : null;
+  const bottomSheetRedline =
+    bottomSheetAnnotation?.type === "redline"
+      ? redlines.find((r) => r.id === bottomSheetAnnotation.id) ?? null
+      : null;
+
+  // ---- Render --------------------------------------------------------------
+
+  // On small screens, only render the bottom sheet (no margin bubbles)
+  if (!isWideScreen) {
+    return (
+      <AnnotationBottomSheet
+        editor={editor}
+        comment={bottomSheetComment}
+        redline={bottomSheetRedline}
+        onClose={() => {
+          setBottomSheetAnnotation(null);
+          onSetActive(null, "comment");
+        }}
+        onResolveComment={onResolveComment}
+        onReplyComment={onReplyComment}
+        onAcceptRedline={onAcceptRedline}
+        onRejectRedline={onRejectRedline}
+        onReplyRedline={onReplyRedline}
+      />
+    );
+  }
+
   if (renderPositions.length === 0 || panelOpen) return null;
 
   return (
     <div ref={containerRef} className="contents">
       {renderPositions.map((bp) => {
         const isDismissing = dismissingIds.has(bp.id);
+        const isThisActive = activeAnnotationId === bp.id;
+        // When active, override top to align with mark position
+        const top = isThisActive && activeTopOverride !== null ? activeTopOverride : bp.top;
 
         if (bp.type === "comment") {
           const comment = comments.find((c) => c.id === bp.id);
@@ -517,18 +1041,21 @@ export function InlineAnnotationBubbles({
               key={`comment-${bp.id}`}
               comment={comment}
               bubbleId={bp.id}
-              isActive={activeAnnotationId === bp.id}
+              isActive={isThisActive}
               isDismissing={isDismissing}
-              style={{ top: `${bp.top}px`, left: `${bp.left}px` }}
-              onSetActive={() => onSetActive(bp.id, "comment")}
+              style={{ top: `${top}px`, left: `${bp.left}px` }}
+              onSetActive={() => handleBubbleClick(bp.id, "comment")}
               onResolve={() => {
                 dismissBubble(bp.id, async () => {
                   await onResolveComment(bp.id, true);
                   if (editor) {
-                    editor.commands.unsetCommentMark({ commentId: comment.anchorMarkId });
+                    editor.commands.unsetCommentMark({
+                      commentId: comment.anchorMarkId,
+                    });
                   }
                 });
               }}
+              onReply={(body) => onReplyComment(comment.id, body)}
             />
           );
         }
@@ -541,16 +1068,17 @@ export function InlineAnnotationBubbles({
               key={`redline-${bp.id}`}
               redline={redline}
               bubbleId={bp.id}
-              isActive={activeAnnotationId === bp.id}
+              isActive={isThisActive}
               isDismissing={isDismissing}
-              style={{ top: `${bp.top}px`, left: `${bp.left}px` }}
-              onSetActive={() => onSetActive(bp.id, "redline")}
+              style={{ top: `${top}px`, left: `${bp.left}px` }}
+              onSetActive={() => handleBubbleClick(bp.id, "redline")}
               onAccept={() => {
                 dismissBubble(bp.id, () => onAcceptRedline(bp.id));
               }}
               onReject={() => {
                 dismissBubble(bp.id, () => onRejectRedline(bp.id));
               }}
+              onReply={(body) => onReplyRedline(redline.id, body)}
             />
           );
         }
