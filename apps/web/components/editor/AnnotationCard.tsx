@@ -405,7 +405,7 @@ export function AnnotationCard({
       {replies.length > 0 && (
         <button
           onClick={() => setShowReplies((v) => !v)}
-          className="mt-2.5 ml-[42px] flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors duration-150"
+          className="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors duration-150"
         >
           {showReplies ? <ChevronUp size={12} strokeWidth={2.5} /> : <ChevronDown size={12} strokeWidth={2.5} />}
           {replies.length} {replies.length === 1 ? "reply" : "replies"}
@@ -420,11 +420,11 @@ export function AnnotationCard({
         )}
       >
         {replies.map((reply) => (
-          <div key={reply.id} className="ml-[42px] mt-3 flex items-start gap-2">
-            <AuthorAvatar name={reply.authorDisplayName} size="sm" />
+          <div key={reply.id} className="mt-4 flex items-start gap-2.5">
+            <AuthorAvatar name={reply.authorDisplayName} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-foreground truncate">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[13px] font-semibold text-foreground truncate">
                   {reply.authorDisplayName}
                 </span>
                 {/* Visibility dot — blue=internal, amber=shared */}
@@ -439,11 +439,11 @@ export function AnnotationCard({
                     title={reply.visibility === "external" ? "Shared" : "Internal"}
                   />
                 )}
-                <span className="text-[10px] text-foreground/30 tabular-nums">
+                <span className="text-[11px] text-foreground/30 tabular-nums">
                   {formatTimestamp(reply.createdAt)}
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+              <p className="mt-0.5 text-[13px] text-muted-foreground leading-relaxed">
                 {reply.body}
               </p>
             </div>
@@ -452,7 +452,7 @@ export function AnnotationCard({
       </div>
 
       {/* Reply composer — expands on focus */}
-      <div className="mt-3 ml-[42px]">
+      <div className="mt-3">
         <div
           className={cn(
             "flex items-center gap-2 rounded-lg border transition-all duration-200",

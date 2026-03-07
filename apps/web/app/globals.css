@@ -205,15 +205,23 @@
   background: #fecaca;
 }
 
-/* ── Collaboration cursors ──────────────────────────────────────────────────── */
+/* ── Collaboration cursors ──────────────────────────────────────────────────── *
+ * Styled by buildCollaborationCursor() / buildCollaborationSelection() in
+ * ContractEditor.tsx — passed as custom builders to yCursorPlugin.
+ *
+ * The caret is a ProseMirror Decoration.widget inserted at the remote user's
+ * cursor position. It MUST be display:inline so it doesn't break text flow
+ * (the default <span> + <div> from y-tiptap renders block, splitting lines).
+ * ────────────────────────────────────────────────────────────────────────────── */
 .collaboration-cursor__caret {
+  display: inline;
   position: relative;
   margin-left: -1px;
   margin-right: -1px;
   border-left: 2px solid var(--cursor-color, currentColor);
   border-right: 0;
   word-break: normal;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .collaboration-cursor__label {
@@ -245,6 +253,11 @@
   transition-delay: 0s;
 }
 
+/* Remote user's text selection highlight — subtle, non-intrusive. */
+.collaboration-cursor__selection {
+  /* opacity is baked into the inline style (hex alpha) from selectionBuilder */
+}
+
 /* ── Ruler ──────────────────────────────────────────────────────────────────── */
 .editor-ruler {
   height: 20px;
@@ -263,6 +276,7 @@
 /* ── Annotation bubbles (margin comments + redlines) ─────────────────────── */
 .annotation-bubble {
   width: 380px;
+  will-change: top;
 }
 
 /* ── Bottom sheet slide-in animation ─────────────────────────────────────── */
