@@ -17,6 +17,13 @@ import { resolveContractAccess } from "@/lib/contract-access";
 import { createCollabToken } from "@/lib/collab-token";
 
 export async function GET(request: NextRequest) {
+  if (!process.env.COLLAB_AUTH_SECRET) {
+    return NextResponse.json(
+      { error: "Collaboration server is not configured" },
+      { status: 503 },
+    );
+  }
+
   const contractId = request.nextUrl.searchParams.get("contractId");
   if (!contractId) {
     return NextResponse.json(

@@ -109,6 +109,46 @@ function getCursorColor(userId: string): string {
   return CURSOR_COLORS[Math.abs(hash) % CURSOR_COLORS.length] ?? "#3b82f6";
 }
 
+/**
+ * Custom cursor builder for yCursorPlugin.
+ *
+ * The default builder creates elements with `ProseMirror-yjs-cursor` class names
+ * that have no matching CSS in our codebase. This builder uses our own
+ * `.collaboration-cursor__caret` / `.collaboration-cursor__label` classes
+ * (defined in globals.css) which are styled as inline elements with proper
+ * positioning so the cursor doesn't break text flow.
+ */
+function buildCollaborationCursor(
+  user: { name: string; color: string },
+): HTMLElement {
+  const caret = document.createElement("span");
+  caret.classList.add("collaboration-cursor__caret");
+  caret.setAttribute("style", `--cursor-color: ${user.color}`);
+
+  const label = document.createElement("span");
+  label.classList.add("collaboration-cursor__label");
+  label.textContent = user.name;
+
+  caret.appendChild(label);
+  return caret;
+}
+
+/**
+ * Custom selection builder for yCursorPlugin.
+ *
+ * Returns ProseMirror DecorationAttrs for the inline selection highlight
+ * shown when a remote collaborator has text selected. Uses 44 (hex) = ~27%
+ * opacity so the highlight is visible but doesn't obscure the text.
+ */
+function buildCollaborationSelection(
+  user: { name: string; color: string },
+): { style: string; class: string } {
+  return {
+    style: `background-color: ${user.color}44`,
+    class: "collaboration-cursor__selection",
+  };
+}
+
 // ─── Editor mode ──────────────────────────────────────────────────────────────
 
 export type EditorMode = "editing" | "suggesting" | "viewing";
@@ -269,6 +309,15 @@ export function ContractEditor({
   }
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
 
+  // ── Annotation broadcast ─────────────────────────────────────────────
+  // Sends a stateless message to all collaborators when comments/redlines
+  // change, so their hooks know to re-fetch from the server.
+  const broadcastAnnotationChange = useCallback(() => {
+    providerRef.current?.sendStateless(
+      JSON.stringify({ type: "annotations-changed" })
+    );
+  }, []);
+
   // ── Comment state ──────────────────────────────────────────────────────
   const [showCompose, setShowCompose] = useState(false);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
@@ -282,7 +331,8 @@ export function ContractEditor({
     resolveComment,
     deleteComment,
     addReply,
-  } = useComments(contractId);
+    refetch: refetchComments,
+  } = useComments(contractId, { onMutate: broadcastAnnotationChange });
 
   // ── Redline state ──────────────────────────────────────────────────────
   const [activeRedlineId, setActiveRedlineId] = useState<string | null>(null);
@@ -300,7 +350,8 @@ export function ContractEditor({
     bulkAccept,
     bulkReject,
     addReply: addRedlineReply,
-  } = useRedlines(contractId);
+    refetch: refetchRedlines,
+  } = useRedlines(contractId, { onMutate: broadcastAnnotationChange });
 
   // ── Provider refs ─────────────────────────────────────────────────────────
   //
@@ -321,12 +372,21 @@ export function ContractEditor({
   const tokenRef = useRef<string>(collabToken);
   const retryCountRef = useRef(0);
 
+  const isLocalOnly = !collabUrl;
+
   const initProvider = useCallback(() => {
     // Clean up any existing provider before creating a new one.
     providerRef.current?.destroy();
     ydocRef.current?.destroy();
 
     ydocRef.current = new Y.Doc();
+
+    // Local-only mode: no collab server configured. The editor works with a
+    // standalone Y.Doc — changes are not synced or persisted to the server.
+    if (!collabUrl) {
+      setStatus("connected");
+      return null;
+    }
 
     const provider = new HocuspocusProvider({
       url: collabUrl,
@@ -415,6 +475,48 @@ export function ContractEditor({
     };
   }, [status]); // re-subscribe when provider status changes
 
+  // ── Annotation sync via stateless messages ──────────────────────────────
+  // When another collaborator mutates comments or redlines, they broadcast
+  // an "annotations-changed" stateless message. We listen for it and
+  // re-fetch both comments and redlines. Also re-fetch on reconnect to
+  // catch any broadcasts missed during a brief disconnect.
+  const refetchCommentsRef = useRef(refetchComments);
+  refetchCommentsRef.current = refetchComments;
+  const refetchRedlinesRef = useRef(refetchRedlines);
+  refetchRedlinesRef.current = refetchRedlines;
+
+  useEffect(() => {
+    const provider = providerRef.current;
+    if (!provider) return;
+
+    const handleStateless = ({ payload }: { payload: string }) => {
+      try {
+        const msg = JSON.parse(payload);
+        if (msg.type === "annotations-changed") {
+          refetchCommentsRef.current();
+          refetchRedlinesRef.current();
+        }
+      } catch {
+        // Ignore malformed stateless messages.
+      }
+    };
+
+    provider.on("stateless", handleStateless);
+    return () => {
+      provider.off("stateless", handleStateless);
+    };
+  }, [status]); // re-subscribe when provider status changes (same as awareness)
+
+  // Re-fetch annotations on reconnect to catch missed broadcasts.
+  const prevStatusRef = useRef(status);
+  useEffect(() => {
+    if (prevStatusRef.current !== "connected" && status === "connected") {
+      refetchCommentsRef.current();
+      refetchRedlinesRef.current();
+    }
+    prevStatusRef.current = status;
+  }, [status]);
+
   // ── Editor setup ────────────────────────────────────────────────────────
 
   const editor = useEditor(
@@ -451,12 +553,9 @@ export function ContractEditor({
         Collaboration.configure({
           document: ydocRef.current ?? new Y.Doc(),
         }),
-        // Renders remote collaborators' cursors and selections.
-        // Renders remote collaborators' cursors and selections.
-        // Uses yCursorPlugin from @tiptap/y-tiptap (same package that Collaboration
-        // v3 uses for its sync plugin) so the plugin keys match. The old
-        // @tiptap/extension-collaboration-cursor depends on y-prosemirror which
-        // has a different ySyncPluginKey, causing a crash.
+        // Renders remote collaborators' cursors and selections via yCursorPlugin.
+        // Uses custom cursorBuilder/selectionBuilder (defined above) so the
+        // rendered elements use our .collaboration-cursor__* CSS classes.
         // Only included when the provider is available (after initProvider runs).
         ...(providerRef.current?.awareness
           ? [
@@ -469,7 +568,12 @@ export function ContractEditor({
                     name: userName,
                     color: getCursorColor(userId),
                   });
-                  return [yCursorPlugin(providerRef.current!.awareness!)];
+                  return [
+                    yCursorPlugin(providerRef.current!.awareness!, {
+                      cursorBuilder: buildCollaborationCursor,
+                      selectionBuilder: buildCollaborationSelection,
+                    }),
+                  ];
                 },
               }),
             ]
@@ -1253,9 +1357,11 @@ export function ContractEditor({
         if (existingInsertMark) {
           const insMarkId = existingInsertMark.attrs.redlineId as string;
 
-          // Insert the char with the same mark.
+          // Insert the char with the same mark. Unset deletionMark first
+          // so stored marks don't carry it over from adjacent deleted text.
           editor.chain()
             .focus()
+            .unsetMark('deletionMark')
             .setInsertionMark({ redlineId: insMarkId, authorName: authorDisplayName })
             .insertContent(event.key)
             .run();
@@ -1292,11 +1398,14 @@ export function ContractEditor({
             }
           }
         } else {
-          // No adjacent insertion — start a new insertion run.
+          // No adjacent insertion — start a new insertion run. Unset
+          // deletionMark first so stored marks from adjacent deleted text
+          // don't bleed into the new insertion.
           const markId = crypto.randomUUID();
 
           editor.chain()
             .focus()
+            .unsetMark('deletionMark')
             .setInsertionMark({ redlineId: markId, authorName: authorDisplayName })
             .insertContent(event.key)
             .run();

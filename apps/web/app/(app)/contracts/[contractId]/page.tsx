@@ -135,19 +135,29 @@ export default async function ContractPage({ params }: PageProps) {
   }
 
   // 4. Generate a short-lived HMAC collab token (server-only).
-  const displayName = session.user.name || session.user.email || "Unknown";
-  const party = isExternal ? "counterparty" : "internal";
-  const collabToken = createCollabToken({
-    userId: session.user.id,
-    orgId: contract.orgId,
-    contractId: contract.id,
-    isExternal,
-    party,
-    role: guestRole,
-    displayName,
-  });
+  //    If COLLAB_AUTH_SECRET is not set, skip collab entirely — the editor
+  //    will run in local-only mode with no real-time sync.
+  const collabConfigured =
+    !!process.env.COLLAB_AUTH_SECRET && !!process.env.NEXT_PUBLIC_COLLAB_URL;
 
-  const collabUrl = process.env.NEXT_PUBLIC_COLLAB_URL ?? "ws://localhost:1234";
+  let collabToken = "";
+  let collabUrl = "";
+
+  const displayName = session.user.name || session.user.email || "Unknown";
+
+  if (collabConfigured) {
+    const party = isExternal ? "counterparty" : "internal";
+    collabToken = createCollabToken({
+      userId: session.user.id,
+      orgId: contract.orgId,
+      contractId: contract.id,
+      isExternal,
+      party,
+      role: guestRole,
+      displayName,
+    });
+    collabUrl = process.env.NEXT_PUBLIC_COLLAB_URL!;
+  }
 
   // 5. Render the client editor with all data pre-loaded.
   //

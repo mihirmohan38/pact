@@ -37,6 +37,11 @@ export interface Comment {
   threads: CommentThread[];
 }
 
+interface UseCommentsOptions {
+  /** Called after every significant mutation (create, resolve, delete, reply). */
+  onMutate?: () => void;
+}
+
 interface UseCommentsReturn {
   comments: Comment[];
   loading: boolean;
@@ -55,7 +60,7 @@ interface UseCommentsReturn {
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
-export function useComments(contractId: string): UseCommentsReturn {
+export function useComments(contractId: string, options?: UseCommentsOptions): UseCommentsReturn {
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,13 +101,47 @@ export function useComments(contractId: string): UseCommentsReturn {
         });
         if (!res.ok) return null;
         const data = await res.json();
-        await fetchComments();
-        return data.comment?.id ?? null;
+        const created = data.comment;
+        if (created) {
+          // Optimistic insert — bubble appears immediately without waiting
+          // for the full refetch. Background refetch reconciles with server.
+          const optimistic: Comment = {
+            id: created.id,
+            contractId: created.contractId ?? contractId,
+            anchorMarkId: created.anchorMarkId ?? anchorMarkId,
+            visibility: created.visibility ?? visibility,
+            party: created.party ?? "internal",
+            authorId: created.authorId ?? "",
+            authorDisplayName: created.authorDisplayName ?? "You",
+            isImported: false,
+            resolvedAt: null,
+            resolvedBy: null,
+            createdAt: created.createdAt ?? new Date().toISOString(),
+            threads: [
+              {
+                id: `optimistic-${created.id}`,
+                commentId: created.id,
+                authorId: created.authorId ?? "",
+                authorDisplayName: created.authorDisplayName ?? "You",
+                body,
+                visibility: created.visibility ?? visibility,
+                party: created.party ?? "internal",
+                createdAt: created.createdAt ?? new Date().toISOString(),
+                editedAt: null,
+              },
+            ],
+          };
+          setComments((prev) => [...prev, optimistic]);
+        }
+        // Background refetch — reconciles optimistic state with server truth.
+        fetchComments();
+        options?.onMutate?.();
+        return created?.id ?? null;
       } catch {
         return null;
       }
     },
-    [contractId, fetchComments]
+    [contractId, fetchComments, options?.onMutate]
   );
 
   const resolveComment = useCallback(
@@ -113,8 +152,9 @@ export function useComments(contractId: string): UseCommentsReturn {
         body: JSON.stringify({ resolved }),
       });
       await fetchComments();
+      options?.onMutate?.();
     },
-    [fetchComments]
+    [fetchComments, options?.onMutate]
   );
 
   const deleteComment = useCallback(
@@ -123,8 +163,9 @@ export function useComments(contractId: string): UseCommentsReturn {
         method: "DELETE",
       });
       await fetchComments();
+      options?.onMutate?.();
     },
-    [fetchComments]
+    [fetchComments, options?.onMutate]
   );
 
   const addReply = useCallback(
@@ -135,8 +176,9 @@ export function useComments(contractId: string): UseCommentsReturn {
         body: JSON.stringify({ body, visibility }),
       });
       await fetchComments();
+      options?.onMutate?.();
     },
-    [fetchComments]
+    [fetchComments, options?.onMutate]
   );
 
   return {

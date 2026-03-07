@@ -42,6 +42,11 @@ export interface Redline {
   threads: RedlineThread[];
 }
 
+interface UseRedlinesOptions {
+  /** Called after every significant mutation (create, accept, reject, withdraw, bulk, reply). */
+  onMutate?: () => void;
+}
+
 interface UseRedlinesReturn {
   redlines: Redline[];
   loading: boolean;
@@ -69,7 +74,7 @@ interface UseRedlinesReturn {
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
-export function useRedlines(contractId: string): UseRedlinesReturn {
+export function useRedlines(contractId: string, options?: UseRedlinesOptions): UseRedlinesReturn {
   const [redlines, setRedlines] = useState<Redline[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,13 +123,40 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
         });
         if (!res.ok) return null;
         const data = await res.json();
-        await fetchRedlines();
-        return data.redline?.id ?? null;
+        const created = data.redline;
+        if (created) {
+          // Optimistic insert — bubble appears immediately without waiting
+          // for the full refetch. The background refetch reconciles with the
+          // canonical server data (statusLabel, availableActions, etc.).
+          const optimistic: Redline = {
+            id: created.id,
+            contractId: created.contractId ?? contractId,
+            markId: created.markId ?? params.markId,
+            changeType: created.changeType ?? params.changeType,
+            authorId: created.authorId ?? null,
+            authorDisplayName: created.authorDisplayName ?? "You",
+            party: created.party ?? "internal",
+            status: "pending",
+            originalText: created.originalText ?? params.originalText ?? null,
+            proposedText: created.proposedText ?? params.proposedText,
+            resolvedBy: null,
+            resolvedAt: null,
+            createdAt: created.createdAt ?? new Date().toISOString(),
+            statusLabel: "Pending",
+            availableActions: [],
+            threads: [],
+          };
+          setRedlines((prev) => [...prev, optimistic]);
+        }
+        // Background refetch — reconciles optimistic state with server truth.
+        fetchRedlines();
+        options?.onMutate?.();
+        return created?.id ?? null;
       } catch {
         return null;
       }
     },
-    [contractId, fetchRedlines]
+    [contractId, fetchRedlines, options?.onMutate]
   );
 
   const extendDeletion = useCallback(
@@ -185,8 +217,9 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
         body: JSON.stringify({ status }),
       });
       await fetchRedlines();
+      options?.onMutate?.();
     },
-    [fetchRedlines]
+    [fetchRedlines, options?.onMutate]
   );
 
   const acceptRedline = useCallback(
@@ -211,7 +244,8 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
       body: JSON.stringify({ action: "accept" }),
     });
     await fetchRedlines();
-  }, [contractId, fetchRedlines]);
+    options?.onMutate?.();
+  }, [contractId, fetchRedlines, options?.onMutate]);
 
   const bulkReject = useCallback(async () => {
     await fetch(`/api/contracts/${contractId}/redlines/bulk`, {
@@ -220,7 +254,8 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
       body: JSON.stringify({ action: "reject" }),
     });
     await fetchRedlines();
-  }, [contractId, fetchRedlines]);
+    options?.onMutate?.();
+  }, [contractId, fetchRedlines, options?.onMutate]);
 
   const addReply = useCallback(
     async (redlineId: string, body: string, visibility: "internal" | "external" = "internal") => {
@@ -230,8 +265,9 @@ export function useRedlines(contractId: string): UseRedlinesReturn {
         body: JSON.stringify({ body, visibility }),
       });
       await fetchRedlines();
+      options?.onMutate?.();
     },
-    [fetchRedlines]
+    [fetchRedlines, options?.onMutate]
   );
 
   return {
