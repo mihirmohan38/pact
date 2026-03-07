@@ -7,7 +7,12 @@ import { withSentryConfig } from "@sentry/nextjs";
 const nextConfig: NextConfig = {
   experimental: {
     // Required for better-auth server actions
-    serverActions: { allowedOrigins: ["localhost:3000"] },
+    serverActions: {
+      allowedOrigins: [
+        "localhost:3000",
+        "pact-opal.vercel.app",
+      ],
+    },
   },
 };
 

@@ -281,30 +281,140 @@ pnpm --filter @pact/db db:studio         # Open Drizzle Studio (visual DB browse
 
 ---
 
-## Deployment
+## Production Deployment (Vercel + Supabase)
 
-### apps/web → Vercel
+### First-time setup
 
-```bash
-# Install Vercel CLI
-npm i -g vercel
+#### 1. Create a Supabase project
 
-# Deploy
-vercel --prod
+Go to [supabase.com](https://supabase.com) and create a new project. Note your database password.
+
+Then enable pgvector in the Supabase SQL Editor:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
 ```
 
-Set all environment variables in the Vercel project dashboard under Settings → Environment Variables.
+#### 2. Import repo into Vercel
 
-### apps/collab + apps/worker → Railway
+- Import the repo and set the **Root Directory** to `apps/web`.
+- Vercel auto-detects Next.js and uses the `vercel.json` build config.
+
+#### 3. Set Vercel environment variables
+
+Get connection strings from Supabase → Settings → Database → Connection string.
+
+| Variable | Value | Notes |
+|---|---|---|
+| `DATABASE_URL` | `postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres` | **Transaction mode pooler** (port 6543). Used by the app at runtime. |
+| `BETTER_AUTH_SECRET` | Output of `openssl rand -base64 32` | Must be 32+ bytes. |
+| `BETTER_AUTH_URL` | `https://your-domain.vercel.app` | Server-side trusted origins. |
+| `NEXT_PUBLIC_AUTH_URL` | `https://your-domain.vercel.app` | Client-side auth base URL. Inlined at build time. |
+| `GOOGLE_CLIENT_ID` | From Google Cloud Console | Optional — leave blank to disable Google OAuth. |
+| `GOOGLE_CLIENT_SECRET` | From Google Cloud Console | Optional. |
+| `NEXT_PUBLIC_SENTRY_DSN` | From Sentry project settings | Optional — leave blank to disable error tracking. |
+
+#### 4. Set GitHub Secrets (for CI)
+
+Repo → Settings → Secrets and variables → Actions → New repository secret.
+
+| Secret | Value | Notes |
+|---|---|---|
+| `DATABASE_DIRECT_URL` | `postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:5432/postgres` | **Session mode pooler** (port 5432). Used by CI to run migrations. Direct connection resolves to IPv6 which GitHub Actions doesn't support. |
+| `BETTER_AUTH_SECRET` | Same value as Vercel | Needed for E2E tests in CI. |
+
+#### 5. Push to master
+
+Pushing to `master` triggers:
+1. CI pipeline (lint → unit tests → **migrate production DB** → E2E tests)
+2. Vercel build and deploy
+
+The `Migrate Production DB` job runs `drizzle-kit migrate` against Supabase automatically. No manual migration step needed.
+
+#### 6. Verify
+
+- Visit your Vercel URL and sign up.
+- Check Supabase Table Editor — you should see a row in the `user` table.
+
+#### 7. Enable features for your org
+
+After signing up, enable features via the Supabase SQL Editor:
+
+```sql
+SELECT id, name FROM organization;
+
+UPDATE organization
+SET features = '{"editor": true, "comments": true, "redlines": true, "sharing": true}'::jsonb
+WHERE id = 'your-org-id';
+```
+
+### Connection string reference
+
+Supabase provides three connection modes:
+
+| Mode | Hostname | Port | Use for |
+|---|---|---|---|
+| Transaction pooler | `aws-0-[region].pooler.supabase.com` | **6543** | App runtime (`DATABASE_URL` on Vercel) |
+| Session pooler | `aws-0-[region].pooler.supabase.com` | **5432** | Migrations in CI (`DATABASE_DIRECT_URL` in GitHub Secrets) |
+| Direct | `db.[ref].supabase.co` | **5432** | Local dev only (resolves to IPv6, breaks GitHub Actions) |
+
+**Why session pooler for migrations?** Transaction mode resets session state between queries, breaking advisory locks and `SET` commands that migration tools rely on. Session mode preserves the full session. Direct connections resolve to IPv6 which GitHub Actions runners can't reach.
+
+### Changing your domain
+
+If you add a custom domain or change your Vercel URL:
+
+#### 1. Update Vercel environment variables
+
+| Variable | New value |
+|---|---|
+| `BETTER_AUTH_URL` | `https://your-new-domain.com` |
+| `NEXT_PUBLIC_AUTH_URL` | `https://your-new-domain.com` |
+
+#### 2. Update `allowedOrigins` in code
+
+Edit `apps/web/next.config.ts`:
+
+```ts
+serverActions: { allowedOrigins: ["localhost:3000", "your-new-domain.com"] },
+```
+
+Commit and push.
+
+#### 3. Redeploy
+
+A redeploy is **required** because `NEXT_PUBLIC_AUTH_URL` is inlined into the JavaScript bundle at build time. Changing it in Vercel without redeploying has no effect.
+
+#### 4. Update Google OAuth (if enabled)
+
+Add the new redirect URI in Google Cloud Console:
+
+```
+https://your-new-domain.com/api/auth/callback/google
+```
+
+### CI pipeline
+
+GitHub Actions runs on every push to `master`:
+
+| Job | Trigger | What it does |
+|---|---|---|
+| Lint & Type Check | Every push + PR | ESLint + TypeScript |
+| Unit Tests | Every push + PR | Vitest (no DB needed) |
+| Migrate Production DB | Push to master only | Runs `drizzle-kit migrate` against Supabase |
+| Integration Tests | PRs only | Vitest with local Postgres |
+| E2E Tests | Push to master only | Playwright (runs after migration) |
+
+### apps/collab + apps/worker → Railway (future)
+
+These services are not deployed yet. When ready:
 
 1. Create a new Railway project at https://railway.app
 2. Add a service, point it at this repository, set the root directory to `apps/collab` (or `apps/worker`)
 3. Set environment variables in the Railway dashboard:
-   - `DATABASE_URL` — your production Postgres URL
-   - `COLLAB_SECRET` — same value as in your Vercel env vars
+   - `DATABASE_URL` — your Supabase transaction pooler URL
+   - `COLLAB_AUTH_SECRET` — same value as in your Vercel env vars
 4. Railway auto-deploys on `git push`
-
-> **Production Postgres:** Railway provides a managed Postgres add-on. Add it to your project and it auto-injects `DATABASE_URL`. Run `pnpm db:migrate` pointing at the production URL to apply migrations before first deploy.
 
 ---
 
