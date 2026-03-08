@@ -15,14 +15,14 @@ RUN pnpm install --frozen-lockfile
 COPY packages/ ./packages/
 COPY apps/collab/ ./apps/collab/
 
-# Build (pre-compile so startup is fast)
+# Build workspace deps (needed by esbuild to resolve imports)
 RUN pnpm --filter @pact/logger build
 RUN pnpm --filter @pact/types build
 RUN pnpm --filter @pact/db build
-RUN pnpm --filter @pact/collab build
+
+# Bundle into a single file — all workspace packages and pure-JS deps
+# are inlined. No module resolution at runtime, fastest possible startup.
+RUN pnpm --filter @pact/collab run build:bundle
 
 EXPOSE 1234
-# Use tsx to run pre-compiled JS — handles ESM module resolution
-# that plain `node` can't (extensionless imports from workspace packages).
-# Since code is already compiled, tsx adds ~0 overhead vs raw node.
-CMD ["pnpm", "--filter", "@pact/collab", "exec", "tsx", "dist/server.js"]
+CMD ["node", "apps/collab/dist/server.bundle.cjs"]
