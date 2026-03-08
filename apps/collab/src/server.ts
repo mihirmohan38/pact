@@ -133,6 +133,20 @@ const server = Server.configure({
     }
   },
 
+  /**
+   * Relay stateless messages (e.g. "annotations-changed") to all other
+   * connections on the same document. Without this, sendStateless() from
+   * one client is received by the server but never forwarded to peers.
+   */
+  async onStateless(data) {
+    // Broadcast to every connection on this document EXCEPT the sender.
+    const senderSocketId = data.connection.socketId;
+    data.document.broadcastStateless(
+      data.payload,
+      (conn) => conn.socketId !== senderSocketId,
+    );
+  },
+
   async onDisconnect(data) {
     log.info({
       event: LOG_EVENTS.COLLAB_DISCONNECTED,
