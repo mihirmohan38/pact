@@ -496,8 +496,8 @@ export function ContractEditor({
           refetchCommentsRef.current();
           refetchRedlinesRef.current();
         }
-      } catch {
-        // Ignore malformed stateless messages.
+      } catch (err) {
+        console.warn("[collab] Malformed stateless message:", payload, err);
       }
     };
 
@@ -1063,9 +1063,13 @@ export function ContractEditor({
     markId: string;                      // UUID stored in the Tiptap InsertionMark attr
     dbId: string | null;                 // DB redlines.id (null while first POST is in-flight)
     dbIdPromise: Promise<string | null>; // resolves after first POST
-    accumulatedText: string;             // all chars typed so far in this run
   }
   const insertionRunRef = useRef<InsertionRun | null>(null);
+
+  // Stable ref so the keystroke handler always sees the latest redlines
+  // without needing redlinesList in the useEffect dependency array.
+  const redlinesListRef = useRef(redlinesList);
+  redlinesListRef.current = redlinesList;
 
   useEffect(() => {
     if (!editor || editorMode !== "suggesting") return;
@@ -1175,8 +1179,7 @@ export function ContractEditor({
               } else if (run && run.markId === insMarkId && run.dbIdPromise) {
                 run.dbIdPromise.then((id) => { if (id) deleteRedline(id); });
               } else {
-                // The redline might not be from the active run — search redlinesList.
-                const existing = redlinesList.find((r) => r.markId === insMarkId);
+                const existing = redlinesListRef.current.find((r) => r.markId === insMarkId);
                 if (existing) deleteRedline(existing.id);
               }
               insertionRunRef.current = null;
@@ -1184,7 +1187,6 @@ export function ContractEditor({
               // Update the DB with the shrunk text.
               const run = insertionRunRef.current;
               if (run && run.markId === insMarkId) {
-                run.accumulatedText = remainingText;
                 if (run.dbId) {
                   extendInsertion(run.dbId, remainingText);
                 } else {
@@ -1193,9 +1195,7 @@ export function ContractEditor({
                   });
                 }
               } else {
-                // Backspacing into an insertion that isn't the active run —
-                // look up its DB id from the redlines list.
-                const existing = redlinesList.find((r) => r.markId === insMarkId);
+                const existing = redlinesListRef.current.find((r) => r.markId === insMarkId);
                 if (existing) extendInsertion(existing.id, remainingText);
               }
             }
@@ -1263,14 +1263,13 @@ export function ContractEditor({
                 } else if (run && run.markId === insMarkId && run.dbIdPromise) {
                   run.dbIdPromise.then((id) => { if (id) deleteRedline(id); });
                 } else {
-                  const existing = redlinesList.find((r) => r.markId === insMarkId);
+                  const existing = redlinesListRef.current.find((r) => r.markId === insMarkId);
                   if (existing) deleteRedline(existing.id);
                 }
                 insertionRunRef.current = null;
               } else {
                 const run = insertionRunRef.current;
                 if (run && run.markId === insMarkId) {
-                  run.accumulatedText = remainingText;
                   if (run.dbId) {
                     extendInsertion(run.dbId, remainingText);
                   } else {
@@ -1279,7 +1278,7 @@ export function ContractEditor({
                     });
                   }
                 } else {
-                  const existing = redlinesList.find((r) => r.markId === insMarkId);
+                  const existing = redlinesListRef.current.find((r) => r.markId === insMarkId);
                   if (existing) extendInsertion(existing.id, remainingText);
                 }
               }
@@ -1348,13 +1347,18 @@ export function ContractEditor({
         }
 
         // Check if the char immediately to the left already carries an
-        // insertionMark — if so, reuse it (coalesce into one bubble).
+        // insertionMark from the SAME author — if so, reuse it (coalesce
+        // into one bubble). Different authors always get their own mark.
         const { doc } = editor.state;
         const resolved = doc.resolve(from);
         const leftNode = resolved.nodeBefore;
         const existingInsertMark = findInsertionMark(leftNode);
 
-        if (existingInsertMark) {
+        const canCoalesce =
+          existingInsertMark &&
+          existingInsertMark.attrs.authorName === authorDisplayName;
+
+        if (canCoalesce) {
           const insMarkId = existingInsertMark.attrs.redlineId as string;
 
           // Insert the char with the same mark. Unset deletionMark first
@@ -1366,41 +1370,42 @@ export function ContractEditor({
             .insertContent(event.key)
             .run();
 
+          // Read the full insertion text from the document (handles cursor
+          // in the middle of the insertion, not just appending at the end).
+          const fullText = getInsertionText(insMarkId);
+
           // Update the DB redline with the extended text.
           const run = insertionRunRef.current;
           if (run && run.markId === insMarkId) {
             // Active run matches — use its DB id.
-            run.accumulatedText += event.key;
             if (run.dbId) {
-              extendInsertion(run.dbId, run.accumulatedText);
+              extendInsertion(run.dbId, fullText);
             } else {
               run.dbIdPromise.then((id) => {
                 if (id) {
                   run.dbId = id;
-                  extendInsertion(id, run.accumulatedText);
+                  extendInsertion(id, getInsertionText(insMarkId));
                 }
               });
             }
           } else {
             // We're extending an existing insertion that isn't the active run
             // (e.g. clicked back into a previous insertion). Look up DB id.
-            const existing = redlinesList.find((r) => r.markId === insMarkId);
+            const existing = redlinesListRef.current.find((r) => r.markId === insMarkId);
             if (existing) {
-              const newText = getInsertionText(insMarkId) + event.key;
               // Re-seat the insertion run ref so future keystrokes coalesce.
               insertionRunRef.current = {
                 markId: insMarkId,
                 dbId: existing.id,
                 dbIdPromise: Promise.resolve(existing.id),
-                accumulatedText: newText,
               };
-              extendInsertion(existing.id, newText);
+              extendInsertion(existing.id, fullText);
             }
           }
         } else {
-          // No adjacent insertion — start a new insertion run. Unset
-          // deletionMark first so stored marks from adjacent deleted text
-          // don't bleed into the new insertion.
+          // No adjacent insertion (or different author) — start a new
+          // insertion run. Unset deletionMark first so stored marks from
+          // adjacent deleted text don't bleed into the new insertion.
           const markId = crypto.randomUUID();
 
           editor.chain()
@@ -1420,7 +1425,6 @@ export function ContractEditor({
             markId,
             dbId: null,
             dbIdPromise,
-            accumulatedText: event.key,
           };
 
           // Resolve dbId eagerly so subsequent keystrokes can use it.
@@ -1461,7 +1465,60 @@ export function ContractEditor({
         }
       }
     };
-  }, [editor, editorMode, authorDisplayName, createRedline, extendInsertion, deleteRedline, redlinesList]);
+  // NOTE: redlinesList is accessed via redlinesListRef (stable ref) so it does
+  // NOT belong in this dependency array. Including it caused the handler to
+  // re-install on every redline mutation, which reset insertionRunRef and broke
+  // insertion coalescing (one redline per character instead of one per run).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, editorMode, authorDisplayName, createRedline, extendInsertion, deleteRedline]);
+
+  /** Navigate the editor cursor to an annotation's mark in the document. */
+  const handleNavigateToAnnotation = useCallback(
+    (item: { type: "comment" | "redline"; markId: string; comment?: { anchorMarkId: string }; redline?: { markId: string; changeType: string } }) => {
+      if (!editor || editor.isDestroyed) return;
+
+      let markName: string;
+      let attrName: string;
+      let attrValue: string;
+
+      if (item.type === "comment") {
+        markName = "commentMark";
+        attrName = "commentId";
+        attrValue = item.comment?.anchorMarkId ?? item.markId;
+      } else {
+        const changeType = item.redline?.changeType ?? "insert";
+        markName = changeType === "insert" ? "insertionMark" : "deletionMark";
+        attrName = "redlineId";
+        attrValue = item.redline?.markId ?? item.markId;
+      }
+
+      // Find the mark position in the document.
+      const markType = editor.state.schema.marks[markName];
+      if (!markType) return;
+
+      let foundPos: number | null = null;
+      editor.state.doc.descendants((node, pos) => {
+        if (foundPos !== null) return false;
+        if (!node.isText) return;
+        const mark = node.marks.find(
+          (m) => m.type === markType && m.attrs[attrName] === attrValue
+        );
+        if (mark) {
+          foundPos = pos;
+          return false;
+        }
+      });
+
+      if (foundPos === null) return;
+
+      // Place cursor and scroll into view.
+      const { tr } = editor.state;
+      const selection = TextSelection.create(editor.state.doc, foundPos);
+      editor.view.dispatch(tr.setSelection(selection).scrollIntoView());
+      editor.view.focus();
+    },
+    [editor]
+  );
 
   /** Handle comment deletion — also remove the mark from the document. */
   const handleDeleteComment = useCallback(
@@ -1827,6 +1884,7 @@ export function ContractEditor({
               onAcceptRedline={handleAcceptRedline}
               onRejectRedline={handleRejectRedline}
               onReplyRedline={addRedlineReply}
+              isExternal={isExternal}
             />
           </div>
 
@@ -1849,6 +1907,7 @@ export function ContractEditor({
               onReplyRedline={addRedlineReply}
               onBulkAccept={handleBulkAccept}
               onBulkReject={handleBulkReject}
+              onNavigate={handleNavigateToAnnotation}
             />
           )}
         </div>

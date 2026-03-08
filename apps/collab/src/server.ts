@@ -10,8 +10,15 @@
  *      confirms the token's `contractId` matches the document name the client
  *      is connecting to.
  *   3. On success, attaches `{ userId, orgId, contractId, isExternal, party,
- *      role, displayName }` to the connection context.
+ *      role, displayName, tokenExp }` to the connection context.
  *   4. On failure, throws — Hocuspocus closes the WebSocket with a 403.
+ *
+ * Token expiry enforcement:
+ *   A periodic interval (every 30s) disconnects connections whose 60-second
+ *   tokens have expired. The client's `onAuthenticationFailed` handler fetches
+ *   a fresh token via GET /api/auth/collab-token, which calls
+ *   `resolveContractAccess()`. If access was revoked, the refresh fails and
+ *   the client is locked out — enforcing revocations within ~60s.
  *
  * Write guard:
  *   `onChange` enforces role-based write permissions. Viewers and commenters
@@ -23,6 +30,7 @@
  *   `store` after every edit session.
  */
 import "dotenv/config"; // loads apps/collab/.env (symlink → ../../.env) before any module reads process.env
+import { createServer } from "node:http";
 import { Server } from "@hocuspocus/server";
 import * as Sentry from "@sentry/node";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
@@ -33,6 +41,9 @@ import { checkWritePermission } from "./guards";
 const PORT = parseInt(process.env.COLLAB_PORT ?? "1234", 10);
 const log = createChildLogger({ service: "collab" });
 
+/** Known stateless message types. Messages with unknown types are logged as warnings. */
+const KNOWN_STATELESS_TYPES = new Set(["annotations-changed"]);
+
 // Initialise Sentry error tracking (only in production where DSN is set).
 const sentryDsn = process.env.SENTRY_DSN;
 if (sentryDsn) {
@@ -40,8 +51,6 @@ if (sentryDsn) {
 }
 
 const server = Server.configure({
-  port: PORT,
-
   // The Database extension handles fetch/store automatically.
   extensions: [databaseExtension],
 
@@ -106,30 +115,23 @@ const server = Server.configure({
       party: payload.party,
       role: payload.role,
       displayName: payload.displayName,
+      tokenExp: payload.exp,
     };
-  },
 
-  /**
-   * Called before a Yjs update is applied and broadcast.
-   * Enforces role-based write permissions: viewers and commenters cannot
-   * modify the document via WebSocket.
-   */
-  async onChange(data) {
-    const ctx = data.context;
-    if (!ctx) return; // no context = unauthenticated (shouldn't happen post-onAuthenticate)
-
-    const result = checkWritePermission({
-      userId: ctx.userId,
-      contractId: ctx.contractId,
-      isExternal: ctx.isExternal,
-      party: ctx.party,
-      role: ctx.role,
+    // Use Hocuspocus's native readOnly mechanism to enforce write permissions.
+    // When readOnly is true, Hocuspocus rejects Yjs document updates at the
+    // message level (before apply) while keeping the connection alive for reads.
+    // This is more correct than onChange (which fires after apply).
+    const writeResult = checkWritePermission({
+      userId: payload.userId,
+      contractId: payload.contractId,
+      isExternal: payload.isExternal,
+      party: payload.party,
+      role: payload.role,
     });
 
-    if (!result.allowed) {
-      // Throwing in onChange prevents the update from being broadcast
-      // and persisted.
-      throw new Error(`Write rejected: ${result.reason}`);
+    if (!writeResult.allowed) {
+      data.connection.readOnly = true;
     }
   },
 
@@ -137,14 +139,44 @@ const server = Server.configure({
    * Relay stateless messages (e.g. "annotations-changed") to all other
    * connections on the same document. Without this, sendStateless() from
    * one client is received by the server but never forwarded to peers.
+   *
+   * Validates message type against a known whitelist and logs unknown types
+   * at warn level for debugging.
    */
   async onStateless(data) {
-    // Broadcast to every connection on this document EXCEPT the sender.
-    const senderSocketId = data.connection.socketId;
-    data.document.broadcastStateless(
-      data.payload,
-      (conn) => conn.socketId !== senderSocketId,
-    );
+    try {
+      // Validate message structure before relaying.
+      let msgType: string | undefined;
+      try {
+        const parsed = JSON.parse(data.payload) as { type?: string };
+        msgType = parsed.type;
+      } catch {
+        log.warn({
+          event: "collab.stateless_malformed",
+          documentName: data.document.name,
+          payload: data.payload.slice(0, 200),
+        });
+        return; // don't relay malformed messages
+      }
+
+      if (msgType && !KNOWN_STATELESS_TYPES.has(msgType)) {
+        log.warn({
+          event: "collab.stateless_unknown_type",
+          documentName: data.document.name,
+          type: msgType,
+        });
+      }
+
+      // Broadcast to every connection on this document EXCEPT the sender.
+      const senderSocketId = data.connection.socketId;
+      data.document.broadcastStateless(
+        data.payload,
+        (conn) => conn.socketId !== senderSocketId,
+      );
+    } catch (err) {
+      log.error({ event: "collab.stateless_error", err });
+      Sentry.captureException(err);
+    }
   },
 
   async onDisconnect(data) {
@@ -154,11 +186,75 @@ const server = Server.configure({
     });
   },
 
-  // Catch any unhandled errors from hooks and report to Sentry so we get
-  // alerted rather than silently swallowing failures.
   async onDestroy() {
-    // no-op: required by Hocuspocus type but we have nothing to clean up
+    // Stop the token expiry enforcement interval on shutdown.
+    clearInterval(tokenExpiryInterval);
   },
+});
+
+// ── Token expiry enforcement ──────────────────────────────────────────────────
+// Every 30 seconds, scan all active connections and disconnect any whose token
+// has expired. The client's `onAuthenticationFailed` handler fetches a fresh
+// token from GET /api/auth/collab-token (which calls `resolveContractAccess`).
+// If access was revoked in the meantime, the refresh fails → client locked out.
+const TOKEN_EXPIRY_CHECK_INTERVAL_MS = 30_000;
+
+const tokenExpiryInterval = setInterval(() => {
+  const now = Math.floor(Date.now() / 1000);
+  let disconnected = 0;
+
+  for (const [, doc] of server.documents) {
+    for (const conn of doc.getConnections()) {
+      const exp = conn.context?.tokenExp as number | undefined;
+      if (exp && exp < now) {
+        conn.close();
+        disconnected++;
+      }
+    }
+  }
+
+  if (disconnected > 0) {
+    log.info({
+      event: "collab.token_expiry_sweep",
+      disconnectedCount: disconnected,
+    });
+  }
+}, TOKEN_EXPIRY_CHECK_INTERVAL_MS);
+
+// Don't let the interval prevent the process from exiting.
+tokenExpiryInterval.unref();
+
+// ── Health check HTTP endpoint ────────────────────────────────────────────────
+// GET /health returns 200 with connection/document counts. Runs on a separate
+// port because Hocuspocus manages its own HTTP server internally.
+// Used by Fly.io and other orchestrators to detect hung processes.
+const HEALTH_PORT = parseInt(process.env.COLLAB_HEALTH_PORT ?? String(PORT + 1), 10);
+
+const healthServer = createServer((req, res) => {
+  if (req.method === "GET" && req.url === "/health") {
+    let connectionCount = 0;
+    for (const [, doc] of server.documents) {
+      connectionCount += doc.getConnectionsCount();
+    }
+
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        status: "ok",
+        documents: server.documents.size,
+        connections: connectionCount,
+        uptime: process.uptime(),
+      }),
+    );
+    return;
+  }
+
+  res.writeHead(404);
+  res.end();
+});
+
+healthServer.listen(HEALTH_PORT, () => {
+  log.info({ msg: `Health check available at http://localhost:${HEALTH_PORT}/health` });
 });
 
 // Global unhandled rejection handler as a safety net for errors that escape
@@ -168,5 +264,6 @@ process.on("unhandledRejection", (reason) => {
   Sentry.captureException(reason);
 });
 
-server.listen();
+// Start the Hocuspocus WebSocket server on its own port.
+server.listen(PORT);
 log.info({ msg: `Hocuspocus listening on ws://localhost:${PORT}` });

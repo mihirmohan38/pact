@@ -59,10 +59,11 @@ function sign(encodedPayload: string, secret: string): string {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-/** TTL for collab tokens: 5 minutes. Long enough to survive a page load; short
- *  enough that a stolen token can't be used for long. The client reconnects via
- *  GET /api/auth/collab-token to get a fresh token on WebSocket reconnect. */
-const TOKEN_TTL_SECONDS = 5 * 60;
+/** TTL for collab tokens: 60 seconds. Short TTL ensures mid-session access
+ *  revocations are enforced quickly — the collab server disconnects connections
+ *  with expired tokens, forcing a reconnect that re-checks `contract_accesses`
+ *  via the token refresh endpoint. */
+const TOKEN_TTL_SECONDS = 60;
 
 /**
  * Creates a signed collab token for the given user/org/contract triple.

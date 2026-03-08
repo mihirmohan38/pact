@@ -15,6 +15,9 @@
 import { Database } from "@hocuspocus/extension-database";
 import { db, contractDocuments } from "@pact/db";
 import { eq } from "drizzle-orm";
+import { createChildLogger } from "@pact/logger";
+
+const log = createChildLogger({ service: "collab", module: "persistence" });
 
 export const databaseExtension = new Database({
   /**
@@ -23,12 +26,31 @@ export const databaseExtension = new Database({
    * document has never been persisted (first open — Hocuspocus starts empty).
    */
   async fetch({ documentName }) {
-    const row = await db.query.contractDocuments.findFirst({
-      where: eq(contractDocuments.contractId, documentName),
-    });
+    const start = Date.now();
+    try {
+      const row = await db.query.contractDocuments.findFirst({
+        where: eq(contractDocuments.contractId, documentName),
+      });
 
-    // Return null (not undefined) — Hocuspocus interprets null as "no data yet".
-    return row ? row.ydoc : null;
+      log.info({
+        event: "collab.persistence_fetch",
+        contractId: documentName,
+        found: !!row,
+        sizeBytes: row?.ydoc?.byteLength ?? 0,
+        durationMs: Date.now() - start,
+      });
+
+      // Return null (not undefined) — Hocuspocus interprets null as "no data yet".
+      return row ? row.ydoc : null;
+    } catch (err) {
+      log.error({
+        event: "collab.persistence_fetch_error",
+        contractId: documentName,
+        err,
+        durationMs: Date.now() - start,
+      });
+      throw err;
+    }
   },
 
   /**
@@ -37,19 +59,38 @@ export const databaseExtension = new Database({
    * first save creates the row and subsequent saves update it atomically.
    */
   async store({ documentName, state }) {
-    await db
-      .insert(contractDocuments)
-      .values({
-        contractId: documentName,
-        ydoc: state,
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: contractDocuments.contractId,
-        set: {
+    const start = Date.now();
+    try {
+      await db
+        .insert(contractDocuments)
+        .values({
+          contractId: documentName,
           ydoc: state,
           updatedAt: new Date(),
-        },
+        })
+        .onConflictDoUpdate({
+          target: contractDocuments.contractId,
+          set: {
+            ydoc: state,
+            updatedAt: new Date(),
+          },
+        });
+
+      log.info({
+        event: "collab.persistence_store",
+        contractId: documentName,
+        sizeBytes: state.byteLength,
+        durationMs: Date.now() - start,
       });
+    } catch (err) {
+      log.error({
+        event: "collab.persistence_store_error",
+        contractId: documentName,
+        sizeBytes: state.byteLength,
+        err,
+        durationMs: Date.now() - start,
+      });
+      throw err;
+    }
   },
 });
