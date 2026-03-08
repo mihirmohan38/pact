@@ -31,9 +31,15 @@ import RedlineRespondedEmail from "@/emails/redline-responded";
 import AccessRevokedEmail from "@/emails/access-revoked";
 import LinkExpiringSoonEmail from "@/emails/link-expiring-soon";
 
-// Resend client — initialised once at module load.
-// RESEND_API_KEY must be set in .env (see .env.example).
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Resend client — lazily initialised on first use to avoid crashing
+// during Next.js build when RESEND_API_KEY is not set.
+let _resend: Resend | null = null;
+function getResend(): Resend {
+  if (!_resend) {
+    _resend = new Resend(process.env.RESEND_API_KEY);
+  }
+  return _resend;
+}
 
 const FROM_ADDRESS = process.env.EMAIL_FROM ?? "Pact <noreply@usepact.app>";
 
@@ -46,7 +52,7 @@ export async function sendInvitationEmail(params: {
   role: string;
   magicLink: string;
 }): Promise<void> {
-  await resend.emails.send({
+  await getResend().emails.send({
     from: FROM_ADDRESS,
     to: params.to,
     subject: `${params.sharerName} shared "${params.contractTitle}" with you on Pact`,
@@ -63,7 +69,7 @@ export async function sendCounterpartyCommentedEmail(params: {
   commentBody: string;
   contractLink: string;
 }): Promise<void> {
-  await resend.emails.send({
+  await getResend().emails.send({
     from: FROM_ADDRESS,
     to: params.to,
     subject: `${params.commenterName} commented on "${params.contractTitle}"`,
@@ -80,7 +86,7 @@ export async function sendCounterpartyRedlinedEmail(params: {
   redlineText: string;
   contractLink: string;
 }): Promise<void> {
-  await resend.emails.send({
+  await getResend().emails.send({
     from: FROM_ADDRESS,
     to: params.to,
     subject: `${params.commenterName} proposed a change to "${params.contractTitle}"`,
@@ -99,7 +105,7 @@ export async function sendRedlineRespondedEmail(params: {
   contractLink: string;
 }): Promise<void> {
   const decisionText = params.decision === "accepted" ? "accepted" : "rejected";
-  await resend.emails.send({
+  await getResend().emails.send({
     from: FROM_ADDRESS,
     to: params.to,
     subject: `Your proposed change was ${decisionText} — "${params.contractTitle}"`,
@@ -113,7 +119,7 @@ export async function sendAccessRevokedEmail(params: {
   to: string;
   contractTitle: string;
 }): Promise<void> {
-  await resend.emails.send({
+  await getResend().emails.send({
     from: FROM_ADDRESS,
     to: params.to,
     subject: `Your access to "${params.contractTitle}" has been removed`,
@@ -129,7 +135,7 @@ export async function sendLinkExpiringSoonEmail(params: {
   expiresAt: string;
   manageLink: string;
 }): Promise<void> {
-  await resend.emails.send({
+  await getResend().emails.send({
     from: FROM_ADDRESS,
     to: params.to,
     subject: `Share access for "${params.contractTitle}" expires tomorrow`,
