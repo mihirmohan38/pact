@@ -287,23 +287,28 @@ export function AnnotationCard({
             <span className="text-[13px] font-semibold text-foreground truncate">
               {item.authorDisplayName}
             </span>
-            {/* Visibility badge — comments only */}
-            {!isRedline && item.comment && (
-              <span
-                className={cn(
-                  "text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0",
-                  item.comment.visibility === "external"
-                    ? "bg-[oklch(0.95_0.04_70)] text-[oklch(0.45_0.15_70)]"
-                    : "bg-[oklch(0.95_0.04_250)] text-[oklch(0.45_0.15_250)]",
-                )}
-              >
-                {item.comment.visibility === "external" ? "Shared" : "Internal"}
-              </span>
-            )}
             <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
               {formatTimestamp(item.createdAt)}
             </span>
           </div>
+          {/* Visibility badge — comments only, below name to save space */}
+          {!isRedline && item.comment && (
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 mt-0.5 text-[10px] font-medium",
+                item.comment.visibility === "external"
+                  ? "text-[oklch(0.45_0.15_70)]"
+                  : "text-[oklch(0.45_0.15_250)]",
+              )}
+            >
+              {item.comment.visibility === "internal" ? (
+                <Lock size={8} strokeWidth={2.5} />
+              ) : (
+                <Globe size={8} strokeWidth={2.5} />
+              )}
+              {item.comment.visibility === "external" ? "Shared" : "Internal"}
+            </span>
+          )}
 
           {/* Body */}
           {isRedline && redline ? (
