@@ -24,8 +24,8 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
-import { Lock, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { VisibilitySegmentedControl } from "./VisibilitySegmentedControl";
 
 interface InlineCommentComposerProps {
   editor: Editor;
@@ -50,9 +50,7 @@ export function InlineCommentComposer({
   isExternal = false,
 }: InlineCommentComposerProps) {
   const [text, setText] = useState("");
-  const [visibility, setVisibility] = useState<"internal" | "external">(
-    isExternal ? "external" : "internal"
-  );
+  const [visibility, setVisibility] = useState<"internal" | "external">("internal");
   const inputRef = useRef<HTMLInputElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -174,28 +172,12 @@ export function InlineCommentComposer({
         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:ring-1 focus:ring-ring"
       />
 
-      {/* Visibility toggle — hidden for external users (always external) */}
-      {!isExternal && (
-        <button
-          type="button"
-          onClick={() => setVisibility((v) => (v === "internal" ? "external" : "internal"))}
-          className={cn(
-            "mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors duration-150",
-            visibility === "internal"
-              ? "bg-[oklch(0.95_0.04_250)] text-[oklch(0.45_0.15_250)]"
-              : "bg-[oklch(0.95_0.04_70)] text-[oklch(0.45_0.15_70)]",
-          )}
-        >
-          {visibility === "internal" ? (
-            <Lock size={10} strokeWidth={2.5} />
-          ) : (
-            <Globe size={10} strokeWidth={2.5} />
-          )}
-          <span className="text-[11px] font-medium">
-            {visibility === "internal" ? "Only your team" : "Shared with all parties"}
-          </span>
-        </button>
-      )}
+      {/* Visibility toggle — both parties can post internal or shared comments */}
+      <VisibilitySegmentedControl
+        value={visibility}
+        onChange={setVisibility}
+        className="mt-2"
+      />
 
       {/* Actions */}
       <div className="mt-3 flex items-center justify-end gap-2">

@@ -127,11 +127,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     orgId: context.contract.orgId,
   });
 
-  // External sessions always post external-visibility comments regardless of body.
-  // Internal users can choose visibility freely (passed in body, already validated).
-  const effectiveVisibility: CommentVisibility = context.isExternal
-    ? "external"
-    : (visibility ?? "internal");
+  // Both parties can choose visibility freely. "internal" comments are scoped
+  // to the author's party at the SQL level (GET filter: visibility='external'
+  // OR (visibility='internal' AND party=$callerParty)), so data isolation is
+  // enforced regardless of which party creates the comment.
+  const effectiveVisibility: CommentVisibility = visibility ?? "internal";
 
   // Party is derived server-side — never accepted from the client.
   const party = context.party;

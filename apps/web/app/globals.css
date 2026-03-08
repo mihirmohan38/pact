@@ -495,12 +495,23 @@
 }
 
 .annotations-panel {
-  animation: slide-in-right 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slide-in-right 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Active annotation card — subtle left-accent transition */
-.annotation-card-active {
-  border-radius: 2px;
+/* Annotation card entry stagger — frosted cards fade in */
+.annotations-panel .flex.flex-col.gap-2 > * {
+  animation: card-appear 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.annotations-panel .flex.flex-col.gap-2 > *:nth-child(1) { animation-delay: 0.03s; }
+.annotations-panel .flex.flex-col.gap-2 > *:nth-child(2) { animation-delay: 0.06s; }
+.annotations-panel .flex.flex-col.gap-2 > *:nth-child(3) { animation-delay: 0.09s; }
+.annotations-panel .flex.flex-col.gap-2 > *:nth-child(4) { animation-delay: 0.12s; }
+.annotations-panel .flex.flex-col.gap-2 > *:nth-child(5) { animation-delay: 0.15s; }
+.annotations-panel .flex.flex-col.gap-2 > *:nth-child(n+6) { animation-delay: 0.18s; }
+
+@keyframes card-appear {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 /* Bubble dismiss animation — fade out + slide right + scale down */
