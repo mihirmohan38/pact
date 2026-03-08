@@ -45,10 +45,11 @@ import {
 } from "react";
 import type { Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
-import { Check, X } from "lucide-react";
+import { Check, X, Lock, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Comment, CommentThread } from "./hooks/useComments";
 import type { Redline, RedlineThread } from "./hooks/useRedlines";
+import { VisibilitySegmentedControl } from "./VisibilitySegmentedControl";
 
 // ---- Types ----------------------------------------------------------------
 
@@ -81,6 +82,11 @@ interface InlineAnnotationBubblesProps {
     visibility?: "internal" | "external"
   ) => Promise<void>;
   panelOpen?: boolean;
+  /**
+   * When true, the visibility toggle is hidden — external users always post
+   * external replies (the API enforces it server-side).
+   */
+  isExternal?: boolean;
 }
 
 // ---- Helpers ---------------------------------------------------------------
@@ -314,6 +320,32 @@ function TruncatedText({ text }: { text: string }) {
   );
 }
 
+// ---- Visibility badge -------------------------------------------------------
+
+function VisibilityBadge({
+  visibility,
+}: {
+  visibility: "internal" | "external";
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 text-[10px] font-medium",
+        visibility === "internal"
+          ? "text-[oklch(0.45_0.15_250)]"
+          : "text-[oklch(0.45_0.15_70)]",
+      )}
+    >
+      {visibility === "internal" ? (
+        <Lock size={9} strokeWidth={2.5} />
+      ) : (
+        <Globe size={9} strokeWidth={2.5} />
+      )}
+      {visibility === "internal" ? "Internal" : "Shared"}
+    </span>
+  );
+}
+
 // ---- Reply thread display --------------------------------------------------
 
 function ThreadReplies({
@@ -335,6 +367,9 @@ function ThreadReplies({
             <span className="text-[11px] text-foreground/30 tabular-nums">
               {formatTimestamp(reply.createdAt)}
             </span>
+            <span className="ml-auto shrink-0">
+              <VisibilityBadge visibility={reply.visibility} />
+            </span>
           </div>
           <div className="mt-1">
             <TruncatedText text={reply.body} />
@@ -350,9 +385,10 @@ function ThreadReplies({
 function ReplyInput({
   onSubmit,
 }: {
-  onSubmit: (body: string) => Promise<void>;
+  onSubmit: (body: string, visibility?: "internal" | "external") => Promise<void>;
 }) {
   const [value, setValue] = useState("");
+  const [visibility, setVisibility] = useState<"internal" | "external">("internal");
   const [submitting, setSubmitting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -361,7 +397,7 @@ function ReplyInput({
     if (!trimmed || submitting) return;
     setSubmitting(true);
     try {
-      await onSubmit(trimmed);
+      await onSubmit(trimmed, visibility);
       setValue("");
     } finally {
       setSubmitting(false);
@@ -369,8 +405,8 @@ function ReplyInput({
   };
 
   useEffect(() => {
-    const t = setTimeout(() => inputRef.current?.focus(), 50);
-    return () => clearTimeout(t);
+    // Don't auto-focus — keep cursor in the editor so the user can continue
+    // typing. The user can click the reply input when they want to reply.
   }, []);
 
   return (
@@ -393,6 +429,11 @@ function ReplyInput({
           onClick={(e) => e.stopPropagation()}
         />
       </form>
+      <VisibilitySegmentedControl
+        value={visibility}
+        onChange={setVisibility}
+        className="mt-2"
+      />
     </div>
   );
 }
@@ -408,6 +449,7 @@ function CommentBubble({
   onSetActive,
   onResolve,
   onReply,
+  isExternal = false,
 }: {
   comment: Comment;
   isActive: boolean;
@@ -416,7 +458,8 @@ function CommentBubble({
   isDismissing: boolean;
   onSetActive: () => void;
   onResolve: () => void;
-  onReply: (body: string) => Promise<void>;
+  onReply: (body: string, visibility?: "internal" | "external") => Promise<void>;
+  isExternal?: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   const firstThread = comment.threads[0];
@@ -427,7 +470,7 @@ function CommentBubble({
     <div
       data-bubble-id={bubbleId}
       className={cn(
-        "annotation-bubble absolute z-20 rounded-xl px-4 py-3 cursor-pointer",
+        "annotation-bubble absolute z-20 w-[280px] rounded-xl px-4 py-3 cursor-pointer",
         "backdrop-blur-md border border-black/[0.06]",
         comment.visibility === "external"
           ? isActive
@@ -444,7 +487,7 @@ function CommentBubble({
       onMouseLeave={() => setHovered(false)}
       onMouseDown={(e) => e.stopPropagation()}
     >
-      {/* Header: avatar + name + timestamp + resolve */}
+      {/* Header: avatar + name/time + visibility badge + resolve */}
       <div className="flex items-start gap-2.5">
         <AuthorAvatar name={comment.authorDisplayName} />
         <div className="min-w-0 flex-1">
@@ -455,18 +498,21 @@ function CommentBubble({
             {formatTimestamp(comment.createdAt)}
           </span>
         </div>
-        {showActions && !isDismissing && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onResolve();
-            }}
-            aria-label="Resolve comment"
-            className="rounded-md p-1 text-muted-foreground hover:text-primary hover:bg-[var(--toolbar-btn-hover)] transition-colors"
-          >
-            <Check size={15} strokeWidth={2.5} />
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          <VisibilityBadge visibility={comment.visibility} />
+          {showActions && !isDismissing && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onResolve();
+              }}
+              aria-label="Resolve comment"
+              className="rounded-md p-1 text-muted-foreground hover:text-primary hover:bg-[var(--toolbar-btn-hover)] transition-colors"
+            >
+              <Check size={15} strokeWidth={2.5} />
+            </button>
+          )}
+        </div>
       </div>
       {/* Body — flush left to use full bubble width */}
       {firstThread && (
@@ -477,13 +523,16 @@ function CommentBubble({
       {/* Replies always visible */}
       {!isDismissing && <ThreadReplies threads={replies} />}
       {/* Reply input only when active */}
-      {isActive && !isDismissing && <ReplyInput onSubmit={onReply} />}
+      {isActive && !isDismissing && (
+        <ReplyInput onSubmit={onReply} />
+      )}
     </div>
   );
 }
 
 function RedlineBubble({
   redline,
+  editor,
   isActive,
   style,
   bubbleId,
@@ -492,8 +541,10 @@ function RedlineBubble({
   onAccept,
   onReject,
   onReply,
+  isExternal = false,
 }: {
   redline: Redline;
+  editor: Editor | null;
   isActive: boolean;
   style: React.CSSProperties;
   bubbleId: string;
@@ -501,21 +552,41 @@ function RedlineBubble({
   onSetActive: () => void;
   onAccept: () => void;
   onReject: () => void;
-  onReply: (body: string) => Promise<void>;
+  onReply: (body: string, visibility?: "internal" | "external") => Promise<void>;
+  isExternal?: boolean;
 }) {
   const [hovered, setHovered] = useState(false);
   const isInsert = redline.changeType === "insert";
   const label = isInsert ? "Add" : "Delete";
-  const text = isInsert
-    ? redline.proposedText
-    : redline.originalText ?? redline.proposedText;
+
+  // For insertions, read live text from the document so the bubble updates
+  // when the user edits inside the mark (e.g. in Editing mode).
+  let text: string;
+  if (isInsert && editor && !editor.isDestroyed) {
+    const markType = editor.state.schema.marks["insertionMark"];
+    let liveText = "";
+    if (markType) {
+      editor.state.doc.descendants((node) => {
+        if (!node.isText) return;
+        const mark = node.marks.find(
+          (m) => m.type === markType && m.attrs.redlineId === redline.markId
+        );
+        if (mark) liveText += node.text ?? "";
+      });
+    }
+    text = liveText || redline.proposedText;
+  } else {
+    text = isInsert
+      ? redline.proposedText
+      : redline.originalText ?? redline.proposedText;
+  }
   const showActions = isActive || hovered;
 
   return (
     <div
       data-bubble-id={bubbleId}
       className={cn(
-        "annotation-bubble absolute z-20 rounded-xl px-4 py-3 cursor-pointer",
+        "annotation-bubble absolute z-20 w-[280px] rounded-xl px-4 py-3 cursor-pointer",
         "backdrop-blur-md border border-black/[0.06]",
         isActive
           ? "bg-white shadow-[0_1px_8px_oklch(0.50_0_0_/_0.06)]"
@@ -583,7 +654,9 @@ function RedlineBubble({
       {/* Replies always visible */}
       {!isDismissing && <ThreadReplies threads={redline.threads} />}
       {/* Reply input only when active */}
-      {isActive && !isDismissing && <ReplyInput onSubmit={onReply} />}
+      {isActive && !isDismissing && (
+        <ReplyInput onSubmit={onReply} />
+      )}
     </div>
   );
 }
@@ -767,6 +840,7 @@ export function InlineAnnotationBubbles({
   onRejectRedline,
   onReplyRedline,
   panelOpen = false,
+  isExternal = false,
 }: InlineAnnotationBubblesProps) {
   const [renderPositions, setRenderPositions] = useState<
     Array<BubblePosition & { height?: number }>
@@ -1107,7 +1181,10 @@ export function InlineAnnotationBubbles({
                   }
                 });
               }}
-              onReply={(body) => onReplyComment(comment.id, body)}
+              onReply={(body, visibility) =>
+                onReplyComment(comment.id, body, visibility)
+              }
+              isExternal={isExternal}
             />
           );
         }
@@ -1119,6 +1196,7 @@ export function InlineAnnotationBubbles({
             <RedlineBubble
               key={`redline-${bp.id}`}
               redline={redline}
+              editor={editor}
               bubbleId={bp.id}
               isActive={isThisActive}
               isDismissing={isDismissing}
@@ -1130,7 +1208,10 @@ export function InlineAnnotationBubbles({
               onReject={() => {
                 dismissBubble(bp.id, () => onRejectRedline(bp.id));
               }}
-              onReply={(body) => onReplyRedline(redline.id, body)}
+              onReply={(body, visibility) =>
+                onReplyRedline(redline.id, body, visibility)
+              }
+              isExternal={isExternal}
             />
           );
         }
