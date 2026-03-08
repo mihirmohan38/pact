@@ -1143,3 +1143,296 @@ describe("DocxImporter — XML entity decoding", () => {
     expect(allText).toContain('"');
   });
 });
+
+// ─── Tests: table import ───────────────────────────────────────────────────
+
+describe("DocxImporter — table import (prime-broker fixture)", () => {
+  it("produces table nodes in the Tiptap JSON", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const tables = findNodes(content as TiptapNode, "table");
+    // The prime-broker document has 22 tables.
+    expect(tables.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("each table contains tableRow children", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const tables = findNodes(content as TiptapNode, "table");
+    for (const table of tables) {
+      expect(table.content).toBeDefined();
+      expect(table.content!.length).toBeGreaterThan(0);
+      for (const row of table.content!) {
+        expect(row.type).toBe("tableRow");
+      }
+    }
+  });
+
+  it("each tableRow contains tableCell or tableHeader children", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const rows = findNodes(content as TiptapNode, "tableRow");
+    for (const row of rows) {
+      expect(row.content).toBeDefined();
+      expect(row.content!.length).toBeGreaterThan(0);
+      for (const cell of row.content!) {
+        expect(["tableCell", "tableHeader"]).toContain(cell.type);
+      }
+    }
+  });
+
+  it("every cell contains at least one paragraph (Tiptap schema requirement)", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) {
+      expect(cell.content).toBeDefined();
+      expect(cell.content!.length).toBeGreaterThanOrEqual(1);
+      // At least one child should be a paragraph.
+      const hasParagraph = cell.content!.some((c) => c.type === "paragraph");
+      expect(hasParagraph).toBe(true);
+    }
+  });
+
+  it("some cells have text content (not all empty)", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    const cellsWithText = cells.filter((cell) => {
+      const textNodes = collectTextNodes(cell);
+      return textNodes.some((t) => t.text && t.text.trim().length > 0);
+    });
+    expect(cellsWithText.length).toBeGreaterThan(0);
+  });
+
+  it("tables are siblings of paragraphs inside the page (not nested inside paragraphs)", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    // Tables should be direct children of the page node, not nested inside paragraphs.
+    const pages = findNodes(content as TiptapNode, "page");
+    expect(pages.length).toBe(1);
+    const pageChildren = pages[0]!.content ?? [];
+    const tableChildren = pageChildren.filter((c) => c.type === "table");
+    expect(tableChildren.length).toBeGreaterThan(0);
+  });
+
+  it("produces at least one table node from the prime-broker fixture", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const tables = findNodes(content as TiptapNode, "table");
+    // The prime-broker document has tables — verify at least one is imported.
+    expect(tables.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("DocxImporter — table cell attributes", () => {
+  it("some cells have colwidth attribute (column widths from tblGrid)", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    const withColwidth = cells.filter(
+      (c) => c.attrs?.colwidth != null && Array.isArray(c.attrs.colwidth)
+    );
+    // At least some cells should have column widths extracted from <w:tblGrid>.
+    expect(withColwidth.length).toBeGreaterThan(0);
+
+    // colwidth values should be positive pixel numbers.
+    for (const cell of withColwidth) {
+      const widths = cell.attrs!.colwidth as number[];
+      for (const w of widths) {
+        expect(typeof w).toBe("number");
+        expect(w).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("colspan values are integers > 1 when present", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    const withColspan = cells.filter(
+      (c) => c.attrs?.colspan != null && (c.attrs.colspan as number) > 1
+    );
+
+    // Colspan cells (if any) should have integer values > 1.
+    for (const cell of withColspan) {
+      const cs = cell.attrs!.colspan as number;
+      expect(Number.isInteger(cs)).toBe(true);
+      expect(cs).toBeGreaterThan(1);
+    }
+  });
+
+  it("rowspan values are integers > 1 when present", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    const withRowspan = cells.filter(
+      (c) => c.attrs?.rowspan != null && (c.attrs.rowspan as number) > 1
+    );
+
+    // Rowspan cells (if any) should have integer values > 1.
+    for (const cell of withRowspan) {
+      const rs = cell.attrs!.rowspan as number;
+      expect(Number.isInteger(rs)).toBe(true);
+      expect(rs).toBeGreaterThan(1);
+    }
+  });
+
+  it("background attribute is a valid hex color when present", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    const withBg = cells.filter((c) => c.attrs?.background != null);
+
+    for (const cell of withBg) {
+      const bg = cell.attrs!.background as string;
+      // Must be a hex color like "#FF0000" or "#abc123".
+      expect(bg).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    }
+  });
+
+  it("borderData attribute is valid JSON with correct shape when present", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    const cells = [
+      ...findNodes(content as TiptapNode, "tableCell"),
+      ...findNodes(content as TiptapNode, "tableHeader"),
+    ];
+    const withBorders = cells.filter((c) => c.attrs?.borderData != null);
+
+    for (const cell of withBorders) {
+      const raw = cell.attrs!.borderData as string;
+      expect(typeof raw).toBe("string");
+
+      // Must parse as JSON.
+      const parsed = JSON.parse(raw);
+      expect(typeof parsed).toBe("object");
+
+      // Each side should have style, width, color.
+      const validSides = new Set(["top", "bottom", "left", "right"]);
+      for (const [side, data] of Object.entries(parsed)) {
+        expect(validSides.has(side)).toBe(true);
+        const border = data as { style: string; width: number; color: string };
+        expect(typeof border.style).toBe("string");
+        expect(typeof border.width).toBe("number");
+        expect(border.width).toBeGreaterThan(0);
+        expect(typeof border.color).toBe("string");
+      }
+    }
+  });
+});
+
+describe("DocxImporter — table paragraph index alignment", () => {
+  it("paragraph count includes table cell paragraphs", async () => {
+    // Paragraph indices used by comment/redline injection must include
+    // table cell paragraphs. If buildTableNode() flattens or skips them,
+    // anchoring will drift for all content after the first table.
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    // Count paragraphs inside and outside tables.
+    const tables = findNodes(content as TiptapNode, "table");
+    const tableCells = tables.flatMap((t) => [
+      ...findNodes(t, "tableCell"),
+      ...findNodes(t, "tableHeader"),
+    ]);
+    const tableParagraphs = tableCells.flatMap((c) =>
+      findNodes(c, "paragraph")
+    );
+
+    const allParagraphs = findNodes(content as TiptapNode, "paragraph");
+
+    // Table cell paragraphs should be a subset of all paragraphs.
+    expect(tableParagraphs.length).toBeGreaterThan(0);
+    expect(allParagraphs.length).toBeGreaterThan(tableParagraphs.length);
+  });
+
+  it("redline marks inside table cells have valid redlineId attrs", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content } = await importer.import(buffer);
+
+    // Collect redline marks from table cells specifically.
+    const tables = findNodes(content as TiptapNode, "table");
+    const tableCells = tables.flatMap((t) => [
+      ...findNodes(t, "tableCell"),
+      ...findNodes(t, "tableHeader"),
+    ]);
+
+    const tableRedlineIds = new Set<string>();
+    for (const cell of tableCells) {
+      const textNodes = collectTextNodes(cell);
+      for (const tn of textNodes) {
+        for (const mark of tn.marks ?? []) {
+          if (mark.type === "insertionMark" || mark.type === "deletionMark") {
+            // Every redline mark must have a valid UUID redlineId.
+            expect(mark.attrs!.redlineId).toMatch(
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+            );
+            expect(mark.attrs!.authorName).toBeDefined();
+            tableRedlineIds.add(mark.attrs!.redlineId as string);
+          }
+        }
+      }
+    }
+
+    // Redlines inside tables may or may not exist depending on the fixture.
+    // This test validates their shape if they do exist.
+    expect(tableRedlineIds.size).toBeGreaterThanOrEqual(0);
+  });
+
+  it("comment marks inside table cells have valid commentId attrs", async () => {
+    const buffer = readFileSync(PB_FIXTURE_PATH);
+    const { content, comments } = await importer.import(buffer);
+
+    if (comments.length === 0) return;
+
+    const tables = findNodes(content as TiptapNode, "table");
+    const tableCells = tables.flatMap((t) => [
+      ...findNodes(t, "tableCell"),
+      ...findNodes(t, "tableHeader"),
+    ]);
+
+    for (const cell of tableCells) {
+      const textNodes = collectTextNodes(cell);
+      for (const tn of textNodes) {
+        for (const mark of tn.marks ?? []) {
+          if (mark.type === "commentMark") {
+            expect(mark.attrs!.commentId).toBeDefined();
+            expect(typeof mark.attrs!.commentId).toBe("string");
+          }
+        }
+      }
+    }
+  });
+});
