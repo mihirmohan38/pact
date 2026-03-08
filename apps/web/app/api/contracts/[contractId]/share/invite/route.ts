@@ -17,12 +17,11 @@
  * BACKLOG (Phase 7): Replace void sendEmail() calls with pg-boss job dispatch.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, contractAccesses, inviteTokens, auditLogs, organization } from "@pact/db";
+import { db, contractAccesses, inviteTokens, auditLogs } from "@pact/db";
 import { eq, and, isNull } from "drizzle-orm";
 import { InviteSchema } from "@pact/types";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
-import { hasFeature } from "@/lib/feature-flags";
 import { sendInvitationEmail } from "@/lib/email";
 
 type Params = { params: Promise<{ contractId: string }> };
@@ -39,14 +38,6 @@ export async function POST(request: NextRequest, { params }: Params) {
       { error: "External users cannot manage contract access" },
       { status: 403 }
     );
-  }
-
-  // Feature flag guard — sharing must be enabled for this org.
-  const org = await db.query.organization.findFirst({
-    where: eq(organization.id, context.contract.orgId),
-  });
-  if (!hasFeature(org?.features, "sharing")) {
-    return NextResponse.json({ error: "Sharing is not enabled for this organisation" }, { status: 403 });
   }
 
   const body = await request.json();

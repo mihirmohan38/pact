@@ -14,12 +14,11 @@
  * BACKLOG (Phase 7): Move email dispatch to pg-boss job.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, contractAccesses, auditLogs, organization } from "@pact/db";
+import { db, contractAccesses, auditLogs } from "@pact/db";
 import { eq, and } from "drizzle-orm";
 import { UpdateAccessSchema } from "@pact/types";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
-import { hasFeature } from "@/lib/feature-flags";
 import { sendAccessRevokedEmail } from "@/lib/email";
 
 type Params = { params: Promise<{ contractId: string; accessId: string }> };
@@ -47,13 +46,6 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   if (context.isExternal) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const org = await db.query.organization.findFirst({
-    where: eq(organization.id, context.contract.orgId),
-  });
-  if (!hasFeature(org?.features, "sharing")) {
-    return NextResponse.json({ error: "Sharing is not enabled for this organisation" }, { status: 403 });
   }
 
   const access = await resolveAccess(contractId, accessId);
@@ -111,13 +103,6 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
 
   if (context.isExternal) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const orgForDelete = await db.query.organization.findFirst({
-    where: eq(organization.id, context.contract.orgId),
-  });
-  if (!hasFeature(orgForDelete?.features, "sharing")) {
-    return NextResponse.json({ error: "Sharing is not enabled for this organisation" }, { status: 403 });
   }
 
   const access = await resolveAccess(contractId, accessId);

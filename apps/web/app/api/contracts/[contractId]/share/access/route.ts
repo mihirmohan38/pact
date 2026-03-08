@@ -7,10 +7,9 @@
  * External users are never allowed to see who else has access.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, contractAccesses, organization } from "@pact/db";
+import { db, contractAccesses } from "@pact/db";
 import { eq, desc } from "drizzle-orm";
 import { resolveContractAccess } from "@/lib/contract-access";
-import { hasFeature } from "@/lib/feature-flags";
 
 type Params = { params: Promise<{ contractId: string }> };
 
@@ -25,13 +24,6 @@ export async function GET(_request: NextRequest, { params }: Params) {
       { error: "External users cannot view the access list" },
       { status: 403 }
     );
-  }
-
-  const org = await db.query.organization.findFirst({
-    where: eq(organization.id, context.contract.orgId),
-  });
-  if (!hasFeature(org?.features, "sharing")) {
-    return NextResponse.json({ error: "Sharing is not enabled for this organisation" }, { status: 403 });
   }
 
   const accesses = await db.query.contractAccesses.findMany({
