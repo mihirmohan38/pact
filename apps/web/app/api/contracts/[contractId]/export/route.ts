@@ -23,6 +23,10 @@ import * as Y from "yjs";
 import { yDocToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { generateHTML } from "@tiptap/html";
 import StarterKit from "@tiptap/starter-kit";
+import { Table } from "@tiptap/extension-table";
+import { TableRow } from "@tiptap/extension-table-row";
+import { TableCell } from "@tiptap/extension-table-cell";
+import { TableHeader } from "@tiptap/extension-table-header";
 import { asBlob } from "html-docx-js-typescript";
 import { resolveContractAccess } from "@/lib/contract-access";
 import { stripPageWrappers } from "@/lib/docx-utils";
@@ -57,7 +61,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   ydoc.destroy();
 
   // Convert ProseMirror JSON → HTML using the same extensions as the editor.
-  const rawHtml = generateHTML(pmJSON, [StarterKit, Page]);
+  const rawHtml = generateHTML(pmJSON, [
+    StarterKit, Table, TableRow, TableCell, TableHeader, Page,
+  ]);
   const html = stripPageWrappers(rawHtml);
 
   // Convert HTML → .docx buffer.

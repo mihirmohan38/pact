@@ -33,6 +33,10 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
+import { Table } from "@tiptap/extension-table";
+import { TableRow } from "@tiptap/extension-table-row";
+import { TableCell } from "@tiptap/extension-table-cell";
+import { TableHeader } from "@tiptap/extension-table-header";
 import Collaboration from "@tiptap/extension-collaboration";
 import { yCursorPlugin } from "@tiptap/y-tiptap";
 import { Extension } from "@tiptap/core";
@@ -605,6 +609,14 @@ export function ContractEditor({
         // FontFamily is schema-only in Phase 1 (not populated during import).
         FontSize,
         FontFamily,
+        // ── Table extensions ──────────────────────────────────────────────
+        Table.configure({
+          resizable: true,
+          allowTableNodeSelection: true,
+        }),
+        TableRow,
+        TableCell,
+        TableHeader,
         // Comment anchoring — marks text ranges with a commentId UUID.
         // The actual comment data lives in Postgres; only the anchor lives in the CRDT.
         CommentMark,
