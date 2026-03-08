@@ -1,0 +1,35 @@
+# Fly.io configuration for the Hocuspocus collab server (apps/collab).
+#
+# Deploy from the repo root:
+#   fly deploy
+#
+# The Dockerfile build context is the repo root so workspace packages
+# (packages/db, packages/logger, packages/types) are available.
+#
+# Secrets to set before first deploy:
+#   fly secrets set DATABASE_URL="..." COLLAB_AUTH_SECRET="..."
+
+app = "pact-collab"
+primary_region = "iad"
+
+[build]
+  dockerfile = "apps/collab/Dockerfile"
+
+[http_service]
+  # Hocuspocus listens on 1234 by default (COLLAB_PORT env var).
+  internal_port = 1234
+  force_https = true
+  # Stop the machine when no WebSocket connections are open.
+  # Fly Proxy wakes it on the next incoming connection (~2-3s).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[http_service.concurrency]
+  type = "connections"
+  soft_limit = 50
+  hard_limit = 100
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

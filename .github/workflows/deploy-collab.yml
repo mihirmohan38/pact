@@ -1,0 +1,43 @@
+# Deploy the Hocuspocus collab server to Fly.io on pushes to master.
+#
+# Only runs when files in apps/collab/ or its workspace dependencies change.
+# Requires FLY_API_TOKEN secret in GitHub repo settings.
+#
+# This workflow ONLY deploys — it does not create apps, set secrets, or
+# modify any Fly.io configuration. The app must already exist (fly launch).
+
+name: Deploy collab server
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "apps/collab/**"
+      - "packages/db/**"
+      - "packages/logger/**"
+      - "packages/types/**"
+      - "fly.toml"
+
+# Prevent concurrent deploys — if a new push arrives while deploying,
+# cancel the in-progress deploy and start fresh.
+concurrency:
+  group: deploy-collab
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy to Fly.io
+    runs-on: ubuntu-latest
+    # Only deploy from master, never from PRs (even if paths match).
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      # --remote-only: build happens on Fly's builders, not on this runner.
+      # This avoids needing Docker installed on the GH Actions runner and
+      # keeps the workflow fast (~1-2 min).
+      - run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
