@@ -24,11 +24,11 @@ graph TD
         Web["apps/web\nNext.js 15\nFrontend + API routes"]
     end
 
-    subgraph "Railway (WebSocket)"
+    subgraph "Fly.io (WebSocket)"
         Collab["apps/collab\nHocuspocus\nReal-time CRDT server"]
     end
 
-    subgraph "Railway (Background)"
+    subgraph "Future (Background)"
         Worker["apps/worker\npg-boss consumer\nAI pipeline jobs"]
     end
 
@@ -52,9 +52,9 @@ graph TD
 | Server | Protocol | Hosting | Why separate? |
 |---|---|---|---|
 | `apps/web` | HTTP | Vercel | Serverless — request/response, no persistent connections |
-| `apps/collab` | WebSocket | Railway | Persistent connections required for real-time CRDT sync |
+| `apps/collab` | WebSocket | Fly.io | Persistent connections required for real-time CRDT sync |
 
-Vercel's serverless functions shut down after each request. WebSocket connections need to stay open for the lifetime of an editing session, so Hocuspocus must run on an always-on server (Railway, Fly.io, or any VPS).
+Vercel's serverless functions shut down after each request. WebSocket connections need to stay open for the lifetime of an editing session, so Hocuspocus must run on an always-on server (Fly.io, Railway, or any VPS).
 
 ### How a document edit flows
 
@@ -77,7 +77,7 @@ Comments and redlines are **not** sent through the WebSocket. Only cursor positi
 pact/
 ├── apps/
 │   ├── web/          Next.js 15 — frontend + API routes (Vercel)
-│   ├── collab/       Hocuspocus — WebSocket CRDT server (Railway)
+│   ├── collab/       Hocuspocus — WebSocket CRDT server (Fly.io)
 │   └── worker/       pg-boss consumer — async AI pipeline (Railway)
 ├── packages/
 │   ├── db/           Drizzle ORM schema + migrations (shared by all apps)
@@ -241,8 +241,8 @@ In production (Vercel, Railway), set environment variables directly in the platf
 | `DATABASE_URL_TEST` | ✅ | Test DB (used by integration tests) |
 | `BETTER_AUTH_SECRET` | ✅ | Random 32-byte secret for session signing |
 | `BETTER_AUTH_URL` | ✅ | App base URL (`http://localhost:3000`) |
-| `COLLAB_SECRET` | For collab | Shared secret for web↔collab auth tokens |
-| `COLLAB_URL` | For collab | Hocuspocus URL (`ws://localhost:1234` locally) |
+| `COLLAB_AUTH_SECRET` | For collab | Shared HMAC secret for web↔collab auth tokens |
+| `NEXT_PUBLIC_COLLAB_URL` | For collab | Hocuspocus URL (`ws://localhost:1234` locally, `wss://your-app.fly.dev` in prod) |
 | `ANTHROPIC_API_KEY` | For AI features | Claude API key |
 | `RESEND_API_KEY` | For email | Transactional email (share links, notifications) |
 | `R2_ACCOUNT_ID` | For file storage | Cloudflare R2 account |
@@ -312,6 +312,8 @@ Get connection strings from Supabase → Settings → Database → Connection st
 | `NEXT_PUBLIC_AUTH_URL` | `https://your-domain.vercel.app` | Client-side auth base URL. Inlined at build time. |
 | `GOOGLE_CLIENT_ID` | From Google Cloud Console | Optional — leave blank to disable Google OAuth. |
 | `GOOGLE_CLIENT_SECRET` | From Google Cloud Console | Optional. |
+| `COLLAB_AUTH_SECRET` | Output of `openssl rand -base64 32` | Shared HMAC secret — must match the value set on Fly.io. |
+| `NEXT_PUBLIC_COLLAB_URL` | `wss://pact-collab.fly.dev` | Collab server WebSocket URL. See [apps/collab → Fly.io](#appscollab--flyio). |
 | `NEXT_PUBLIC_SENTRY_DSN` | From Sentry project settings | Optional — leave blank to disable error tracking. |
 
 #### 4. Set GitHub Secrets (for CI)
@@ -322,6 +324,7 @@ Repo → Settings → Secrets and variables → Actions → New repository secre
 |---|---|---|
 | `DATABASE_DIRECT_URL` | `postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:5432/postgres` | **Session mode pooler** (port 5432). Used by CI to run migrations. Direct connection resolves to IPv6 which GitHub Actions doesn't support. |
 | `BETTER_AUTH_SECRET` | Same value as Vercel | Needed for E2E tests in CI. |
+| `FLY_API_TOKEN` | Output of `fly tokens create deploy -x 999999h` | Used by GitHub Actions to auto-deploy the collab server. See [apps/collab → Fly.io](#appscollab--flyio). |
 
 #### 5. Push to master
 
@@ -404,17 +407,136 @@ GitHub Actions runs on every push to `master`:
 | Migrate Production DB | Push to master only | Runs `drizzle-kit migrate` against Supabase |
 | Integration Tests | PRs only | Vitest with local Postgres |
 | E2E Tests | Push to master only | Playwright (runs after migration) |
+| Deploy collab server | Push to master (collab paths only) | Builds Docker image and deploys to Fly.io |
 
-### apps/collab + apps/worker → Railway (future)
+### apps/collab → Fly.io
 
-These services are not deployed yet. When ready:
+The collab server runs on Fly.io as a Docker container. It uses auto-stop/auto-start — the machine shuts down when no WebSocket connections are open and boots in ~1.4 seconds when the next user opens a contract. You only pay for actual compute time.
 
-1. Create a new Railway project at https://railway.app
-2. Add a service, point it at this repository, set the root directory to `apps/collab` (or `apps/worker`)
-3. Set environment variables in the Railway dashboard:
-   - `DATABASE_URL` — your Supabase transaction pooler URL
-   - `COLLAB_AUTH_SECRET` — same value as in your Vercel env vars
-4. Railway auto-deploys on `git push`
+#### First-time setup
+
+##### 1. Install the Fly CLI and log in
+
+```bash
+# macOS
+brew install flyctl
+
+# Sign up or log in (opens browser)
+fly auth signup   # or: fly auth login
+```
+
+##### 2. Create the Fly app
+
+```bash
+fly apps create pact-collab
+```
+
+You need a credit card on file at https://fly.io/dashboard — it's pay-as-you-go, nothing charges until compute is used. For light testing this costs pennies per month.
+
+##### 3. Generate a shared secret
+
+The web app and collab server authenticate via HMAC-signed tokens. They need the same secret.
+
+```bash
+openssl rand -base64 32
+```
+
+Save this value — you'll use it in both Fly and Vercel.
+
+##### 4. Set secrets on Fly
+
+```bash
+fly secrets set \
+  DATABASE_URL="postgresql://postgres.[ref]:[pw]@aws-0-[region].pooler.supabase.com:6543/postgres" \
+  COLLAB_AUTH_SECRET="paste-your-generated-secret-here"
+```
+
+Use the same `DATABASE_URL` as your Vercel deployment (the Supabase transaction pooler URL).
+
+##### 5. Deploy
+
+From the **repo root** (not `apps/collab/` — the Dockerfile needs workspace context):
+
+```bash
+fly deploy
+```
+
+This builds the Docker image on Fly's remote builders and deploys it. The first deploy takes ~2 minutes. You'll see output ending with:
+
+```
+Visit your newly deployed app at https://pact-collab.fly.dev/
+```
+
+##### 6. Verify it works
+
+```bash
+# Check the machine is running
+fly status --app pact-collab
+
+# Check logs — you should see "Hocuspocus v2.x.x running at: > WebSocket: ws://0.0.0.0:1234"
+fly logs --app pact-collab --no-tail
+```
+
+##### 7. Connect it to Vercel
+
+Add these environment variables in the Vercel dashboard (project → Settings → Environment Variables):
+
+| Variable | Value |
+|---|---|
+| `COLLAB_AUTH_SECRET` | The same secret from step 3 |
+| `NEXT_PUBLIC_COLLAB_URL` | `wss://pact-collab.fly.dev` |
+
+Then redeploy on Vercel. `NEXT_PUBLIC_COLLAB_URL` is inlined at build time, so a redeploy is required.
+
+##### 8. Set up auto-deploy via GitHub Actions
+
+Future pushes to master that change collab-related files auto-deploy via `.github/workflows/deploy-collab.yml`. To enable this:
+
+```bash
+# Generate a deploy token
+fly tokens create deploy -x 999999h --app pact-collab
+```
+
+Copy the full token (starts with `FlyV1 ...`) and add it as a GitHub secret:
+
+Repo → Settings → Secrets and variables → Actions → New repository secret → Name: `FLY_API_TOKEN`
+
+Now any push to master that changes `apps/collab/`, `packages/db/`, `packages/logger/`, `packages/types/`, or `fly.toml` automatically deploys to Fly.
+
+#### How it works
+
+The `fly.toml` at the repo root configures:
+
+- **`auto_stop_machines = "stop"`** — Fly stops the machine when all WebSocket connections close (no idle users)
+- **`auto_start_machines = true`** — Fly Proxy intercepts the next incoming connection, boots the machine (~1.4s), and completes the WebSocket handshake
+- **`min_machines_running = 0`** — allows full shutdown when idle (saves money)
+
+The Dockerfile uses esbuild to bundle the entire server into a single CJS file (`dist/server.bundle.cjs`). This eliminates module resolution overhead at runtime, which is why cold start is ~1.4s instead of ~40s.
+
+#### What happens without the collab server?
+
+If `COLLAB_AUTH_SECRET` and `NEXT_PUBLIC_COLLAB_URL` are not set in Vercel, the editor runs in **local-only mode** — a standalone Y.Doc with no real-time sync or persistence. Edits are lost on page refresh. This is the fallback, not the expected state.
+
+#### Redeploying manually
+
+```bash
+# From the repo root
+fly deploy
+```
+
+#### Viewing logs
+
+```bash
+# Tail live logs
+fly logs --app pact-collab
+
+# Recent logs (no streaming)
+fly logs --app pact-collab --no-tail
+```
+
+### apps/worker → future
+
+The background worker (`apps/worker`) is not deployed yet. It will handle AI pipeline jobs (clause classification, negotiation summaries, vector embeddings) via pg-boss. Deployment will follow a similar Docker + Fly.io pattern.
 
 ---
 
@@ -429,8 +551,17 @@ PostgreSQL isn't running. Run `brew services start postgresql@16` (macOS) and re
 **`pnpm dev:setup` fails with "extension pgvector does not exist"**
 pgvector isn't installed. Run `brew install pgvector`, then retry.
 
-**Editor shows "Connecting…" and never connects**
+**Editor shows "Connecting…" and never connects (local dev)**
 The Hocuspocus collab server (`apps/collab`) isn't running. Make sure `pnpm dev` started all three processes, or run `pnpm --filter @pact/collab dev` in a separate terminal.
+
+**Editor shows "Failed to connect" in production**
+The Fly.io collab server isn't reachable. Check: (1) `fly status --app pact-collab` shows machines exist, (2) `NEXT_PUBLIC_COLLAB_URL` is set correctly in Vercel (must be `wss://`, not `ws://`), (3) `COLLAB_AUTH_SECRET` matches between Vercel and Fly. Run `fly logs --app pact-collab --no-tail` to see auth errors.
+
+**Editor loads but edits aren't persisted (lost on refresh)**
+You're in local-only mode. This means `COLLAB_AUTH_SECRET` or `NEXT_PUBLIC_COLLAB_URL` is not set in Vercel. Add both env vars and redeploy.
+
+**Fly deploy fails with "pnpm-lock.yaml is not up to date"**
+You changed a `package.json` without running `pnpm install` locally. Run `pnpm install`, commit the updated `pnpm-lock.yaml`, and redeploy.
 
 **`BETTER_AUTH_SECRET` error on startup**
 You haven't filled in `.env`. Run `openssl rand -base64 32` and paste the output as `BETTER_AUTH_SECRET`.
