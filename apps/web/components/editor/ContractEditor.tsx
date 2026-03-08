@@ -35,8 +35,8 @@ import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
-import { TableCell } from "@tiptap/extension-table-cell";
-import { TableHeader } from "@tiptap/extension-table-header";
+import { TableCell } from "./extensions/TableCell";
+import { TableHeader } from "./extensions/TableHeader";
 import Collaboration from "@tiptap/extension-collaboration";
 import { yCursorPlugin } from "@tiptap/y-tiptap";
 import { Extension } from "@tiptap/core";
@@ -78,6 +78,7 @@ import { CommentMark } from "./extensions/CommentMark";
 import { InsertionMark } from "./extensions/InsertionMark";
 import { DeletionMark } from "./extensions/DeletionMark";
 import { PasteLinkOnSelection } from "./extensions/PasteLinkOnSelection";
+import { TableToolbar } from "./TableToolbar";
 import { FloatingContextBar } from "./FloatingContextBar";
 import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
@@ -151,6 +152,30 @@ function buildCollaborationSelection(
     style: `background-color: ${user.color}44`,
     class: "collaboration-cursor__selection",
   };
+}
+
+// ─── Editor mode ──────────────────────────────────────────────────────────────
+
+// ─── Table cell boundary helper ───────────────────────────────────────────────
+
+/**
+ * Find the depth of the closest tableCell or tableHeader ancestor.
+ * Returns null if the resolved position is not inside a table cell.
+ *
+ * Used by the suggesting-mode keystroke handler to prevent Backspace/Delete
+ * from creating redlines that span across table cell boundaries, which would
+ * corrupt the document structure.
+ */
+function findCellDepth(
+  $pos: { depth: number; node(depth: number): { type: { name: string } } },
+): number | null {
+  for (let d = $pos.depth; d > 0; d--) {
+    const node = $pos.node(d);
+    if (node.type.name === "tableCell" || node.type.name === "tableHeader") {
+      return d;
+    }
+  }
+  return null;
 }
 
 // ─── Editor mode ──────────────────────────────────────────────────────────────
@@ -1159,6 +1184,15 @@ export function ContractEditor({
 
         // ── Backspace (no selection) ──────────────────────────────────
         if (event.key === "Backspace" && from > 0) {
+          // ── Table cell boundary guard ──────────────────────────────────
+          // Prevent Backspace at the start of a table cell from crossing
+          // into the previous cell, which would create a corrupted redline.
+          const $backFrom = editor.state.doc.resolve(from);
+          const backCellDepth = findCellDepth($backFrom);
+          if (backCellDepth !== null && from === $backFrom.start(backCellDepth)) {
+            return true;
+          }
+
           const charBefore = editor.state.doc.textBetween(from - 1, from);
           if (!charBefore) return false; // paragraph boundary
 
@@ -1247,6 +1281,15 @@ export function ContractEditor({
 
         // ── Delete key (no selection) ─────────────────────────────────
         if (event.key === "Delete") {
+          // ── Table cell boundary guard ──────────────────────────────────
+          // Prevent Delete at the end of a table cell from crossing into
+          // the next cell, which would create a corrupted redline.
+          const $delFrom = editor.state.doc.resolve(from);
+          const delCellDepth = findCellDepth($delFrom);
+          if (delCellDepth !== null && from === $delFrom.end(delCellDepth)) {
+            return true;
+          }
+
           const docSize = editor.state.doc.content.size;
           if (from < docSize - 1) {
             const charAfter = editor.state.doc.textBetween(from, from + 1);
@@ -1852,6 +1895,9 @@ export function ContractEditor({
                 <EditorContent editor={editor} />
               )}
             </div>
+
+            {/* Table toolbar — floating bar above active table */}
+            {editor && <TableToolbar editor={editor} />}
 
             {/* Floating context bar — appears on text selection, right of page */}
             {!showCompose && (

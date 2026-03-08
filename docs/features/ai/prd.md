@@ -91,9 +91,9 @@ The AI activates at this moment — not before, not after. It meets the user exa
 
 ## Feature Set
 
-### Tier 1: Zero-History Features (Immediate Value)
+### Tier 1: Single-Document Analysis (Immediate Value)
 
-These require no prior data, no setup, no configuration. They work on the first document, first session.
+These require no prior data, no setup, no configuration. They work on the first document, first session. **Every feature in Tier 1 operates on a single document only — no external context, no other documents, no templates.**
 
 ---
 
@@ -261,6 +261,14 @@ Identify clauses within the same document that conflict with each other.
 - [ ] Explanation of how the clauses conflict
 - [ ] Works across the full document, not just adjacent sections
 - [ ] Prioritised by severity (material contradiction vs. minor inconsistency)
+
+---
+
+### Tier 1.5: Multi-Document Analysis (Requires External Context)
+
+These features analyse a single contract BUT require a second document or external input as a reference point. They don't need historical memory — just a comparison target.
+
+**Depends on:** Tier 1 pipeline + additional data model work (template selection, term sheet upload, multi-doc selection UI).
 
 ---
 
@@ -566,41 +574,46 @@ Future: "Push to AuditBoard" / "Create Jira tickets" buttons.
 
 ## Technical Architecture (High-Level)
 
-### AI Pipeline
+See `docs/features/ai/tdd.md` for the full technical design. Key decisions summarised here.
+
+### Decisions
+
+| Decision | Choice |
+|---|---|
+| Runtime | `apps/web` API routes (no separate service) |
+| Trigger | On demand (user clicks "AI Review") |
+| Delivery | SSE streaming (results appear progressively) |
+| Prompt strategy | One Claude API call per feature, run in parallel |
+| LLM provider | Claude API direct (Anthropic SDK) |
+| Caching | Postgres `contract_ai_analyses` table |
+| Schema validation | Zod from day one (typed result per feature) |
+| Doc format for Claude | Tiptap JSON → structured Markdown with inline redline/comment annotations |
+| Cache invalidation | SHA-256 content hash of document + redline statuses |
+
+### Pipeline
 
 ```
-Document opened
+User clicks "AI Review"
     │
     ▼
-Extract document content (Tiptap JSON → structured text with clause boundaries)
+Extract: Tiptap JSON + redlines + comments → structured Markdown
     │
     ▼
-Claude API call(s) — structured output
-    │
-    ├─→ Clause classification + risk assessment
-    ├─→ Change triage (if redlines present)
-    ├─→ Obligation extraction
-    ├─→ Contradiction detection
-    └─→ Missing clause detection
+Check cache: (contractId, contentHash, feature) → hit or miss
     │
     ▼
-Results cached in DB (per document version)
+For cache misses: parallel Claude API calls (one per feature)
+    │
+    ├─→ triageRedlines()         ─┐
+    ├─→ assessClauseRisk()        │  parallel, SSE streamed
+    ├─→ detectOneSided()          │  as each completes
+    └─→ detectMissingClauses()   ─┘
     │
     ▼
-Served to frontend via API
+Validate results (Zod) → cache in Postgres → stream to frontend
 ```
 
-### Key Technical Decisions (to be finalised)
-
-1. **Single large prompt vs. multiple focused prompts:** One call that does everything vs. separate calls for triage, risk, obligations, etc. Tradeoff: latency vs. accuracy vs. cost.
-
-2. **When does analysis run?** On document open (eager) vs. on user request (lazy). Eager is better UX but costs more. Could be eager for Tier 1 (triage) and lazy for deeper analysis.
-
-3. **Caching strategy:** Results should be cached per document version (snapshot). When the document changes, cache invalidates. For Tier 2 memory features, historical data lives in pgvector.
-
-4. **Streaming vs. batch:** Triage summary could stream in progressively (feels fast) vs. batch (all-or-nothing). Streaming is better for perceived performance.
-
-5. **Rate limiting and cost controls:** AI features consume API tokens. Need per-org rate limits, usage tracking, and potentially tiered access (basic analysis free, deep analysis paid).
+On-demand features (obligations, contradictions, translation) run separately when the user requests them.
 
 ---
 
@@ -615,7 +628,7 @@ Served to frontend via API
 
 ## Rollout Plan
 
-### Phase 7a: Tier 1 AI (Zero-History)
+### Phase 7a: Tier 1 — Single-Document Analysis
 
 **Priority order:**
 
@@ -628,23 +641,30 @@ Served to frontend via API
 | 5 | F5: Plain English Translation | Widens user base beyond lawyers. |
 | 6 | F6: Obligation Extraction | High value for fintech compliance. |
 | 7 | F7: Contradiction Detection | Cross-reference within single doc. |
+
+### Phase 7b: Tier 1.5 — Multi-Document Analysis
+
+| Order | Feature | Rationale |
+|---|---|---|
 | 8 | F8: Template Semantic Diff | Requires template selection in data model. |
-| 9 | F9: Negotiation Prep Sheet | Aggregation of F1–F4 outputs. |
+| 9 | F9: Negotiation Prep Sheet | Aggregation of Tier 1 outputs + suggested counter-positions. |
 | 10 | F10: Term Sheet Gap Analysis | Requires term sheet upload flow. |
 | 11 | F11: Multi-Contract Consistency | Requires multi-doc selection UI. |
 
-### Phase 7b: Memory Pipeline
+### Phase 7c: Memory Pipeline
 
 Build the NegotiationRecord model, clause classification taxonomy, and pgvector storage. Every signed contract feeds the pipeline. Cold start bridges (template inference, playbook upload, historical backfill) ship here.
 
-### Phase 8: Tier 2 AI (Memory-Powered)
+### Phase 8: Tier 2 — Memory-Powered
 
-F12–F16. Depends on accumulated deal data from Phase 7b. Features roll out as the memory engine has enough data to be useful.
+F12–F16. Depends on accumulated deal data from Phase 7c. Features roll out as the memory engine has enough data to be useful.
 
 ---
 
-## Out of Scope (v1)
+## Out of Scope (Phase 7a)
 
+- **Multi-document features** (template diff, term sheet gap analysis, multi-contract consistency) — deferred to Phase 7b. Tier 1 is single-document only.
+- **Negotiation prep sheet** — requires Tier 1 outputs + suggested counter-positions. Deferred to Phase 7b.
 - **Auto-accept "safe" redlines** — AI advises, human decides. No automated actions on the document.
 - **AI-generated contract drafts** — analysis and suggestions only, not generation from scratch.
 - **External integrations** (AuditBoard, Jira, Slack) — export as structured data is v1; direct connectors are future.

@@ -18,6 +18,7 @@
  * circular dependencies between the menu and the editor.
  */
 
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Editor } from "@tiptap/react";
 import {
@@ -317,6 +318,52 @@ function ViewMenu({
   );
 }
 
+// ── TableGridPicker — interactive 8×8 grid for choosing table dimensions ─────
+
+function TableGridPicker({ editor }: { editor: Editor | null }) {
+  const [hoverRow, setHoverRow] = useState(0);
+  const [hoverCol, setHoverCol] = useState(0);
+
+  const handleInsert = useCallback(
+    (rows: number, cols: number) => {
+      editor
+        ?.chain()
+        .focus()
+        .insertTable({ rows, cols, withHeaderRow: true })
+        .run();
+    },
+    [editor],
+  );
+
+  return (
+    <div className="px-2 py-1.5">
+      <div className="grid gap-[3px]" style={{ gridTemplateColumns: "repeat(8, 18px)" }}>
+        {Array.from({ length: 64 }, (_, i) => {
+          const row = Math.floor(i / 8) + 1;
+          const col = (i % 8) + 1;
+          const isHighlighted = row <= hoverRow && col <= hoverCol;
+          return (
+            <button
+              key={i}
+              type="button"
+              className={`h-[18px] w-[18px] rounded-[3px] border transition-colors ${
+                isHighlighted
+                  ? "border-primary/40 bg-primary/15"
+                  : "border-border bg-background"
+              }`}
+              onMouseEnter={() => { setHoverRow(row); setHoverCol(col); }}
+              onClick={() => handleInsert(row, col)}
+            />
+          );
+        })}
+      </div>
+      <p className="mt-1.5 text-center text-xs text-muted-foreground">
+        {hoverRow > 0 && hoverCol > 0 ? `${hoverCol} × ${hoverRow}` : "Select size"}
+      </p>
+    </div>
+  );
+}
+
 // ── InsertMenu ────────────────────────────────────────────────────────────────
 
 function InsertMenu({ editor }: Pick<EditorMenuBarProps, "editor">) {
@@ -340,6 +387,12 @@ function InsertMenu({ editor }: Pick<EditorMenuBarProps, "editor">) {
           Link
           <DropdownMenuShortcut>⌘K</DropdownMenuShortcut>
         </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>Table</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="p-0">
+            <TableGridPicker editor={editor} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onClick={() => editor?.chain().focus().splitPage().run()}

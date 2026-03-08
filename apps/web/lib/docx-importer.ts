@@ -1128,41 +1128,48 @@ function buildTiptapContent(
   const bodyMatch = documentXml.match(/<w:body[^>]*>([\s\S]*)<\/w:body>/);
   const bodyXml = bodyMatch?.[1] ?? documentXml;
 
-  // ── Pass 1: Extract all ParagraphFormats ─────────────────────────────────
+  // ── Single-pass: collect top-level elements (tables and paragraphs) ─────
+  //
+  // Tables are emitted as proper table nodes; paragraphs go through the
+  // existing extractParagraphFormat → normalizeIndents → buildParagraphNode
+  // pipeline. We use placeholder slots so that indent normalization runs
+  // only on top-level paragraphs (table cells rarely have numbered lists).
   const topLevelRegex = /<w:tbl[\s\S]*?<\/w:tbl>|<w:p[ >][\s\S]*?<\/w:p>/g;
-  const formats: ParagraphFormat[] = [];
   let match: RegExpExecArray | null;
 
-  while ((match = topLevelRegex.exec(bodyXml)) !== null) {
-    const xml = match[0];
+  const blocks: JSONContent[] = [];
+  const topLevelFormats: ParagraphFormat[] = [];
+  const topLevelIndices: number[] = []; // block index for each top-level paragraph
 
-    if (xml.startsWith("<w:tbl")) {
-      // Flatten table into constituent paragraphs. The editor does not register
-      // Table/TableRow/TableCell extensions (Phase 2), so table nodes in the
-      // JSON would cause setContent() to throw "Unknown node type: table".
-      const cellParaRegex = /<w:p[ >][\s\S]*?<\/w:p>/g;
-      let cellMatch: RegExpExecArray | null;
-      while ((cellMatch = cellParaRegex.exec(xml)) !== null) {
-        formats.push(extractParagraphFormat(cellMatch[0], relsMap, styleProps));
-      }
-    } else {
-      formats.push(extractParagraphFormat(xml, relsMap, styleProps));
-    }
-  }
-
-  // ── Normalize indents across same numbering levels ───────────────────────
-  normalizeIndents(formats);
-
-  // ── Pass 2: Build Tiptap nodes from normalized formats ───────────────────
   const state: NumberingState = {
     counters: new Map(),
     lastIlvl: new Map(),
     contextIndentLeft: null,
   };
 
-  const blocks: JSONContent[] = [];
-  for (const fmt of formats) {
-    blocks.push(buildParagraphNode(fmt, docDefaults, numbering, state));
+  while ((match = topLevelRegex.exec(bodyXml)) !== null) {
+    const xml = match[0];
+    if (xml.startsWith("<w:tbl")) {
+      blocks.push(buildTableNode(xml, docDefaults, numbering, relsMap, styleProps, state));
+    } else {
+      const fmt = extractParagraphFormat(xml, relsMap, styleProps);
+      topLevelFormats.push(fmt);
+      topLevelIndices.push(blocks.length);
+      blocks.push(null as unknown as JSONContent); // placeholder — filled below
+    }
+  }
+
+  // ── Normalize indents only for top-level paragraphs ───────────────────────
+  normalizeIndents(topLevelFormats);
+
+  // ── Build paragraph nodes and fill in placeholders ────────────────────────
+  for (let i = 0; i < topLevelFormats.length; i++) {
+    blocks[topLevelIndices[i]!] = buildParagraphNode(
+      topLevelFormats[i]!,
+      docDefaults,
+      numbering,
+      state
+    );
   }
 
   return {
@@ -1327,60 +1334,220 @@ function buildParagraphNode(
 
 /**
  * Build a Tiptap table node from a <w:tbl>...</w:tbl> XML string.
+ *
  * Parses rows (<w:tr>), cells (<w:tc>), and cell paragraphs (<w:p>).
+ * Handles:
+ *   - Column widths from <w:tblGrid>
+ *   - Colspan from <w:gridSpan>
+ *   - Rowspan from <w:vMerge> (restart / continuation)
+ *   - Cell shading from <w:shd>
+ *   - Cell borders from <w:tcBorders>
+ *   - Header row detection from <w:tblHeader>
  */
 function buildTableNode(
   tblXml: string,
   docDefaults: DocDefaults,
   numbering: NumberingData,
   relsMap: Map<string, string>,
+  styleProps: StylePropsMap | undefined,
   state: NumberingState
 ): JSONContent {
-  const rows: JSONContent[] = [];
+  // ── Extract column widths from <w:tblGrid> ──────────────────────────────
+  const gridMatch = tblXml.match(/<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/);
+  const colWidths: number[] = [];
+  if (gridMatch) {
+    const colRegex = /<w:gridCol\s+w:w="(\d+)"/g;
+    let colMatch: RegExpExecArray | null;
+    while ((colMatch = colRegex.exec(gridMatch[1]!)) !== null) {
+      colWidths.push(Math.round(parseInt(colMatch[1]!, 10) / 15)); // twips → px
+    }
+  }
+
+  // ── Pre-scan rows and cells for vMerge (rowspan) mapping ────────────────
+  //
+  // OOXML encodes vertical merges with two markers:
+  //   <w:vMerge w:val="restart"/> → starts a new vertical merge group
+  //   <w:vMerge/>                 → continuation cell (merged into the starter)
+  //
+  // We pre-scan to build a map: mergeStarters[col] → { startRow, rowspan }.
+  // During node construction, starter cells get the computed rowspan and
+  // continuation cells are skipped entirely.
+  interface VMergeInfo {
+    startRow: number;
+    rowspan: number;
+  }
+
+  // Collect raw row/cell XML for two-pass processing.
+  const rowXmls: string[] = [];
   const trRegex = /<w:tr[ >][\s\S]*?<\/w:tr>/g;
   let trMatch: RegExpExecArray | null;
-
   while ((trMatch = trRegex.exec(tblXml)) !== null) {
-    const trXml = trMatch[0];
+    rowXmls.push(trMatch[0]);
+  }
+
+  // mergeMap: key "rowIdx:gridCol" → VMergeInfo for the starter cell.
+  // activeMerge: key gridCol → starter key in mergeMap (tracks the current active merge per column).
+  const mergeMap = new Map<string, VMergeInfo>();
+  const activeMerge = new Map<number, string>();
+
+  for (let rowIdx = 0; rowIdx < rowXmls.length; rowIdx++) {
+    const trXml = rowXmls[rowIdx]!;
+    const tcRegex = /<w:tc[ >][\s\S]*?<\/w:tc>/g;
+    let tcMatch: RegExpExecArray | null;
+    let gridCol = 0;
+
+    while ((tcMatch = tcRegex.exec(trXml)) !== null) {
+      const tcPrMatch = tcMatch[0].match(/<w:tcPr>([\s\S]*?)<\/w:tcPr>/);
+      const tcPrXml = tcPrMatch?.[1] ?? "";
+
+      // Determine how many grid columns this cell spans.
+      const gridSpanMatch = tcPrXml.match(/<w:gridSpan\s+w:val="(\d+)"/);
+      const span = gridSpanMatch ? parseInt(gridSpanMatch[1]!, 10) : 1;
+
+      const vMergeMatch = tcPrXml.match(/<w:vMerge(?:\s+w:val="([^"]*)")?/);
+      if (vMergeMatch) {
+        const val = vMergeMatch[1]; // "restart" or undefined (continuation)
+        if (val === "restart") {
+          // Start a new vertical merge group.
+          const key = `${rowIdx}:${gridCol}`;
+          mergeMap.set(key, { startRow: rowIdx, rowspan: 1 });
+          activeMerge.set(gridCol, key);
+        } else {
+          // Continuation cell — increment rowspan on the starter.
+          const starterKey = activeMerge.get(gridCol);
+          if (starterKey) {
+            const info = mergeMap.get(starterKey)!;
+            info.rowspan++;
+          }
+        }
+      } else {
+        // No vMerge — end any active merge on this column.
+        activeMerge.delete(gridCol);
+      }
+
+      gridCol += span;
+    }
+  }
+
+  // ── Build table rows ────────────────────────────────────────────────────
+  const rows: JSONContent[] = [];
+
+  for (let rowIdx = 0; rowIdx < rowXmls.length; rowIdx++) {
+    const trXml = rowXmls[rowIdx]!;
+
+    // Detect header row from <w:tblHeader> in row properties.
+    const trPrMatch = trXml.match(/<w:trPr>([\s\S]*?)<\/w:trPr>/);
+    const isHeader = trPrMatch ? /<w:tblHeader/.test(trPrMatch[1] ?? "") : false;
+
     const cells: JSONContent[] = [];
     const tcRegex = /<w:tc[ >][\s\S]*?<\/w:tc>/g;
     let tcMatch: RegExpExecArray | null;
+    let gridCol = 0;
 
     while ((tcMatch = tcRegex.exec(trXml)) !== null) {
       const tcXml = tcMatch[0];
+      const tcPrMatch = tcXml.match(/<w:tcPr>([\s\S]*?)<\/w:tcPr>/);
+      const tcPrXml = tcPrMatch?.[1] ?? "";
+
+      // Colspan from <w:gridSpan>.
+      const gridSpanMatch = tcPrXml.match(/<w:gridSpan\s+w:val="(\d+)"/);
+      const colSpan = gridSpanMatch ? parseInt(gridSpanMatch[1]!, 10) : 1;
+
+      // Check vMerge — skip continuation cells.
+      const vMergeMatch = tcPrXml.match(/<w:vMerge(?:\s+w:val="([^"]*)")?/);
+      const isContinuation = vMergeMatch && vMergeMatch[1] !== "restart";
+
+      if (isContinuation) {
+        gridCol += colSpan;
+        continue; // skip — rowspan is set on the starter cell
+      }
+
+      // ── Build cell content (paragraphs) ──────────────────────────────
       const cellContent: JSONContent[] = [];
       const pRegex = /<w:p[ >][\s\S]*?<\/w:p>/g;
       let pMatch: RegExpExecArray | null;
 
       while ((pMatch = pRegex.exec(tcXml)) !== null) {
-        const fmt = extractParagraphFormat(pMatch[0], relsMap);
+        const fmt = extractParagraphFormat(pMatch[0], relsMap, styleProps);
         const paraNode = buildParagraphNode(fmt, docDefaults, numbering, state);
         cellContent.push(paraNode);
       }
 
-      // Table cells must have at least one paragraph (Tiptap schema requirement).
+      // Tiptap schema requires at least one paragraph in every cell.
       if (cellContent.length === 0) {
         cellContent.push({ type: "paragraph" });
       }
 
-      // Extract colspan from <w:gridSpan> in table cell properties.
-      const tcPrMatch = tcXml.match(/<w:tcPr>([\s\S]*?)<\/w:tcPr>/);
-      const tcPrXml = tcPrMatch?.[1] ?? "";
-      const gridSpanMatch = tcPrXml.match(/<w:gridSpan\s+w:val="(\d+)"/);
-      const colSpan = gridSpanMatch ? parseInt(gridSpanMatch[1]!, 10) : 1;
+      // ── Cell attributes ──────────────────────────────────────────────
+      const cellAttrs: Record<string, unknown> = {};
 
-      const cellNode: JSONContent = {
-        type: "tableCell",
-        content: cellContent,
-      };
-      if (colSpan > 1) {
-        cellNode.attrs = { colspan: colSpan };
+      // Colspan.
+      if (colSpan > 1) cellAttrs.colspan = colSpan;
+
+      // Rowspan from pre-scanned merge map.
+      const mergeKey = `${rowIdx}:${gridCol}`;
+      const mergeInfo = mergeMap.get(mergeKey);
+      if (mergeInfo && mergeInfo.rowspan > 1) {
+        cellAttrs.rowspan = mergeInfo.rowspan;
       }
 
+      // Column widths: build array of px widths for each grid column this cell spans.
+      if (colWidths.length > 0) {
+        const widths: number[] = [];
+        for (let c = gridCol; c < gridCol + colSpan && c < colWidths.length; c++) {
+          widths.push(colWidths[c]!);
+        }
+        if (widths.length > 0) cellAttrs.colwidth = widths;
+      }
+
+      // Cell shading (background color) from <w:shd>.
+      const shdMatch = tcPrXml.match(/<w:shd[^>]+w:fill="([0-9A-Fa-f]{6})"/);
+      if (shdMatch && shdMatch[1] !== "auto") {
+        cellAttrs.background = `#${shdMatch[1]}`;
+      }
+
+      // Cell borders from <w:tcBorders>.
+      const bordersMatch = tcPrXml.match(/<w:tcBorders>([\s\S]*?)<\/w:tcBorders>/);
+      if (bordersMatch) {
+        const borderData: Record<string, { style: string; width: number; color: string }> = {};
+        const sides = ["top", "bottom", "left", "right"] as const;
+        for (const side of sides) {
+          const sideMatch = bordersMatch[1]!.match(
+            new RegExp(`<w:${side}\\s([^>]*?)/>`)
+          );
+          if (sideMatch) {
+            const attrs = sideMatch[1]!;
+            const valMatch = attrs.match(/w:val="([^"]+)"/);
+            const szMatch = attrs.match(/w:sz="(\d+)"/);
+            const colorMatch = attrs.match(/w:color="([^"]+)"/);
+            if (valMatch) {
+              borderData[side] = {
+                style: valMatch[1]!,
+                width: szMatch ? parseInt(szMatch[1]!, 10) / 8 : 1, // 1/8pt → pt
+                color: colorMatch?.[1] ?? "000000",
+              };
+            }
+          }
+        }
+        if (Object.keys(borderData).length > 0) {
+          cellAttrs.borderData = JSON.stringify(borderData);
+        }
+      }
+
+      // ── Assemble cell node ───────────────────────────────────────────
+      const cellNode: JSONContent = {
+        type: isHeader ? "tableHeader" : "tableCell",
+        content: cellContent,
+        ...(Object.keys(cellAttrs).length > 0 ? { attrs: cellAttrs } : {}),
+      };
+
       cells.push(cellNode);
+      gridCol += colSpan;
     }
 
-    rows.push({ type: "tableRow", content: cells });
+    if (cells.length > 0) {
+      rows.push({ type: "tableRow", content: cells });
+    }
   }
 
   return { type: "table", content: rows };
