@@ -23,7 +23,7 @@
  *   can also be called from the File menu → Download item).
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, useEffect } from "react";
 import { toast } from "sonner";
 import type { Editor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/react";
@@ -51,6 +51,7 @@ import {
   ChevronsUpDown,
   Indent,
   Outdent,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Separator } from "@/components/ui/separator";
@@ -115,6 +116,8 @@ interface EditorToolbarProps {
   editorMode?: EditorMode;
   /** Called when the user selects a different editor mode. */
   onModeChange?: (mode: EditorMode) => void;
+  /** Open the annotations panel on the AI Review tab. */
+  onOpenAiReview?: () => void;
 }
 
 // ── ToolbarButton ─────────────────────────────────────────────────────────────
@@ -241,6 +244,7 @@ export function EditorToolbar({
   onAddComment,
   editorMode = "editing",
   onModeChange,
+  onOpenAiReview,
 }: EditorToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showLinkPopover, setShowLinkPopover] = useState(false);
@@ -759,8 +763,13 @@ export function EditorToolbar({
         </ToolbarButton>
       )}
 
-      {/* Spacer — pushes editing mode to the right */}
+      {/* Spacer — pushes right-aligned controls */}
       <div className="flex-1" />
+
+      {/* AI Review button — opens annotations panel on AI Review tab */}
+      {onOpenAiReview && (
+        <AiReviewButton onOpenAiReview={onOpenAiReview} />
+      )}
 
       {/* Editor mode dropdown — Editing / Suggesting / Viewing */}
       <DropdownMenu>
@@ -821,4 +830,94 @@ export function EditorToolbar({
       />
     </div>
   );
+}
+
+// ─── AiReviewButton ──────────────────────────────────────────────────────────
+
+const AI_REVIEW_USED_KEY = "pact:ai-review-used";
+
+/**
+ * AI Review button with first-time hint popover.
+ *
+ * On first use (per browser), shows a pulse ring around the Sparkles icon
+ * and a floating popover below it explaining what the button does.
+ * The hint disappears permanently once the user runs their first AI review
+ * (tracked via localStorage). Clicking "Got it" or the button itself also
+ * dismisses the popover for the current session.
+ */
+function AiReviewButton({ onOpenAiReview }: { onOpenAiReview: () => void }) {
+  const [showHint, setShowHint] = useState(false);
+
+  // Check localStorage on mount — only show hint if user has never run AI review.
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem(AI_REVIEW_USED_KEY)) {
+        setShowHint(true);
+      }
+    } catch {
+      // localStorage unavailable (SSR, private browsing) — skip hint.
+    }
+  }, []);
+
+  const handleClick = () => {
+    setShowHint(false);
+    onOpenAiReview();
+  };
+
+  const handleDismiss = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setShowHint(false);
+  };
+
+  return (
+    <div className="relative">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            aria-label="AI Review"
+            onClick={handleClick}
+            className={cn(
+              "relative inline-flex items-center gap-1.5 rounded px-2.5",
+              "h-[30px] text-[13px] font-medium",
+              "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+              "transition-colors duration-100",
+            )}
+          >
+            {/* Pulse ring — only when hint is active */}
+            {showHint && (
+              <span className="absolute inset-0 rounded ring-2 ring-primary/40 animate-pulse pointer-events-none" />
+            )}
+            <Sparkles size={14} strokeWidth={2.5} />
+          </button>
+        </TooltipTrigger>
+        {!showHint && (
+          <TooltipContent side="bottom">AI Review</TooltipContent>
+        )}
+      </Tooltip>
+
+      {/* First-time hint popover */}
+      {showHint && (
+        <div className="absolute top-full right-0 mt-2 z-50 w-[220px] rounded-lg bg-white border border-border shadow-sm p-4 animate-in fade-in slide-in-from-top-1 duration-200">
+          <p className="text-[13px] text-foreground leading-relaxed">
+            Click to analyze this contract for risks, one-sided terms, and missing clauses.
+          </p>
+          <button
+            onClick={handleDismiss}
+            className="mt-3 text-xs font-medium text-primary hover:text-primary/80 transition-colors duration-150"
+          >
+            Got it
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Mark AI review as used — call after first successful analysis. */
+export function markAiReviewUsed(): void {
+  try {
+    localStorage.setItem(AI_REVIEW_USED_KEY, "1");
+  } catch {
+    // localStorage unavailable — no-op.
+  }
 }

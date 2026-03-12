@@ -15,10 +15,11 @@
  */
 
 import { useState, useRef, useEffect } from "react";
-import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare, Undo2, Lock, Globe } from "lucide-react";
+import { Check, X, ChevronDown, ChevronUp, CornerDownRight, Trash2, MessageSquare, Undo2, Lock, Globe, AlertTriangle, CheckCircle2, MinusCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Comment } from "./hooks/useComments";
 import type { Redline } from "./hooks/useRedlines";
+import type { TriageCategory, TriageItem } from "./hooks/useAiAnalysis";
 
 // ─── Shared types ────────────────────────────────────────────────────────────
 
@@ -38,6 +39,8 @@ export interface AnnotationItem {
   /** Raw data for type-specific rendering. */
   comment?: Comment;
   redline?: Redline;
+  /** AI triage info — only present for redlines after analysis is run. */
+  triage?: (TriageItem & { category: TriageCategory }) | undefined;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -159,6 +162,8 @@ interface AnnotationCardProps {
   onRejectRedline?: (redlineId: string) => Promise<void>;
   onWithdrawRedline?: (redlineId: string) => Promise<void>;
   onReplyRedline?: (redlineId: string, body: string, visibility?: "internal" | "external") => Promise<void>;
+  /** Navigate the editor to this annotation's mark in the document. */
+  onNavigate?: (item: AnnotationItem) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -175,6 +180,7 @@ export function AnnotationCard({
   onRejectRedline,
   onWithdrawRedline,
   onReplyRedline,
+  onNavigate,
 }: AnnotationCardProps) {
   const [showReplies, setShowReplies] = useState(false);
   const [replyText, setReplyText] = useState("");
@@ -216,7 +222,7 @@ export function AnnotationCard({
     return (
       <div
         ref={cardRef}
-        className="group flex items-center gap-2.5 px-5 py-2.5 transition-all duration-200 hover:bg-[var(--toolbar-btn-hover)]"
+        className="group flex items-center gap-3 px-6 py-3 transition-all duration-200 rounded-lg mx-1 hover:bg-black/[0.025]"
         data-annotation-id={item.id}
         data-annotation-type={item.type}
       >
@@ -254,19 +260,21 @@ export function AnnotationCard({
       ref={cardRef}
       data-annotation-id={item.id}
       data-annotation-type={item.type}
+      onClick={() => onNavigate?.(item)}
       className={cn(
-        "group relative px-5 py-4 transition-all duration-200",
+        "group relative px-6 py-5 transition-all duration-200 rounded-lg mx-1",
+        onNavigate && "cursor-pointer",
         // Active card gets a white lift + left accent
         isActive
-          ? "bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)] annotation-card-active"
-          : "hover:bg-[var(--toolbar-btn-hover)]",
+          ? "bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)] annotation-card-active"
+          : "hover:bg-black/[0.025]",
         isDismissing && "annotation-card-dismiss",
       )}
     >
       {/* Left accent bar for active card */}
       <div
         className={cn(
-          "absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full transition-all duration-200",
+          "absolute left-0 top-4 bottom-4 w-[3px] rounded-r-full transition-all duration-200",
           isActive
             ? isRedline
               ? redline?.changeType === "insert"
@@ -280,11 +288,11 @@ export function AnnotationCard({
       />
 
       {/* Header row: avatar + name + time */}
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-start gap-3">
         <AuthorAvatar name={item.authorDisplayName} />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="text-[13px] font-semibold text-foreground truncate">
+            <span className="text-sm font-semibold text-foreground truncate">
               {item.authorDisplayName}
             </span>
             <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
@@ -309,35 +317,6 @@ export function AnnotationCard({
               {item.comment.visibility === "external" ? "Shared" : "Internal"}
             </span>
           )}
-
-          {/* Body */}
-          {isRedline && redline ? (
-            <div className="mt-1.5">
-              <div
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
-                  redline.changeType === "insert"
-                    ? "bg-[oklch(0.95_0.06_145)] text-[oklch(0.35_0.12_145)]"
-                    : "bg-[oklch(0.95_0.06_25)] text-[oklch(0.40_0.14_25)]",
-                )}
-              >
-                {redline.changeType === "insert" ? "Insert" : "Delete"}
-              </div>
-              <p className="mt-1 text-[13px] text-muted-foreground leading-relaxed">
-                &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
-              </p>
-              {/* Status label — shown when the redline is pending review */}
-              {redline.statusLabel && (
-                <p className="mt-1.5 text-[11px] font-medium text-foreground/40 italic">
-                  {redline.statusLabel}
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="mt-1 text-[13px] text-muted-foreground leading-[1.6]">
-              {item.body}
-            </p>
-          )}
         </div>
 
         {/* Action buttons — revealed on hover for comments, always visible when actions exist */}
@@ -354,7 +333,7 @@ export function AnnotationCard({
             <>
               {canAccept && onAcceptRedline && (
                 <button
-                  onClick={() => onAcceptRedline(item.id)}
+                  onClick={(e) => { e.stopPropagation(); onAcceptRedline(item.id); }}
                   aria-label="Accept suggestion"
                   className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_145)] hover:text-[oklch(0.35_0.12_145)] transition-colors duration-150"
                 >
@@ -363,7 +342,7 @@ export function AnnotationCard({
               )}
               {canReject && onRejectRedline && (
                 <button
-                  onClick={() => onRejectRedline(item.id)}
+                  onClick={(e) => { e.stopPropagation(); onRejectRedline(item.id); }}
                   aria-label="Reject suggestion"
                   className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-[oklch(0.40_0.14_25)] transition-colors duration-150"
                 >
@@ -372,7 +351,7 @@ export function AnnotationCard({
               )}
               {canWithdraw && onWithdrawRedline && (
                 <button
-                  onClick={() => onWithdrawRedline(item.id)}
+                  onClick={(e) => { e.stopPropagation(); onWithdrawRedline(item.id); }}
                   aria-label="Withdraw suggestion"
                   title="Withdraw your suggestion"
                   className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors duration-150"
@@ -385,7 +364,7 @@ export function AnnotationCard({
             <>
               {onResolveComment && (
                 <button
-                  onClick={() => onResolveComment(item.id, true)}
+                  onClick={(e) => { e.stopPropagation(); onResolveComment(item.id, true); }}
                   aria-label="Resolve comment"
                   className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--toolbar-btn-active)] hover:text-primary transition-colors duration-150"
                 >
@@ -394,7 +373,7 @@ export function AnnotationCard({
               )}
               {onDeleteComment && (
                 <button
-                  onClick={() => onDeleteComment(item.id)}
+                  onClick={(e) => { e.stopPropagation(); onDeleteComment(item.id); }}
                   aria-label="Delete comment"
                   className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-destructive transition-colors duration-150"
                 >
@@ -406,10 +385,49 @@ export function AnnotationCard({
         </div>
       </div>
 
+      {/* Body — full width below the header row */}
+      {isRedline && redline ? (
+        <div className="mt-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <div
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+                redline.changeType === "insert"
+                  ? "bg-[oklch(0.95_0.06_145)] text-[oklch(0.35_0.12_145)]"
+                  : "bg-[oklch(0.95_0.06_25)] text-[oklch(0.40_0.14_25)]",
+              )}
+            >
+              {redline.changeType === "insert" ? "Insert" : "Delete"}
+            </div>
+            {/* AI triage badge — shows category after analysis */}
+            {item.triage && <TriageBadge category={item.triage.category} />}
+          </div>
+          <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed">
+            &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
+          </p>
+          {/* AI triage summary — shown below the quoted text */}
+          {item.triage && (
+            <p className="mt-1 text-[11px] text-muted-foreground/80 leading-relaxed italic">
+              {item.triage.summary}
+            </p>
+          )}
+          {/* Status label — shown when the redline is pending review */}
+          {redline.statusLabel && (
+            <p className="mt-1.5 text-[11px] font-medium text-foreground/40 italic">
+              {redline.statusLabel}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground leading-[1.6]">
+          {item.body}
+        </p>
+      )}
+
       {/* Replies toggle */}
       {replies.length > 0 && (
         <button
-          onClick={() => setShowReplies((v) => !v)}
+          onClick={(e) => { e.stopPropagation(); setShowReplies((v) => !v); }}
           className="mt-3 flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors duration-150"
         >
           {showReplies ? <ChevronUp size={12} strokeWidth={2.5} /> : <ChevronDown size={12} strokeWidth={2.5} />}
@@ -457,7 +475,8 @@ export function AnnotationCard({
       </div>
 
       {/* Reply composer — expands on focus */}
-      <div className="mt-3">
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+      <div className="mt-3" onClick={(e) => e.stopPropagation()}>
         <div
           className={cn(
             "flex items-center gap-2 rounded-lg border transition-all duration-200",
@@ -480,13 +499,13 @@ export function AnnotationCard({
               }
             }}
             placeholder="Reply..."
-            className="flex-1 bg-transparent px-2.5 py-1.5 text-xs text-foreground placeholder:text-foreground/30 focus:outline-none"
+            className="flex-1 bg-transparent px-3 py-2 text-[13px] text-foreground placeholder:text-foreground/30 focus:outline-none"
           />
           <button
             onClick={handleReply}
             disabled={submitting || !replyText.trim()}
             className={cn(
-              "mr-1.5 flex h-6 items-center rounded-md px-2.5 text-[11px] font-semibold transition-all duration-150",
+              "mr-2 flex h-7 items-center rounded-md px-3 text-xs font-semibold transition-all duration-150",
               replyText.trim()
                 ? "bg-primary text-primary-foreground hover:bg-primary/90"
                 : "text-foreground/30 cursor-default",
@@ -520,4 +539,32 @@ export function AnnotationCard({
       </div>
     </div>
   );
+}
+
+// ─── TriageBadge ─────────────────────────────────────────────────────────────
+
+export function TriageBadge({ category }: { category: TriageCategory }) {
+  switch (category) {
+    case "needsReview":
+      return (
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.04_25)] px-1.5 py-0.5 text-[10px] font-semibold text-[oklch(0.50_0.18_25)]">
+          <AlertTriangle size={9} strokeWidth={2.5} />
+          Review
+        </span>
+      );
+    case "standard":
+      return (
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.04_145)] px-1.5 py-0.5 text-[10px] font-semibold text-[oklch(0.45_0.15_145)]">
+          <CheckCircle2 size={9} strokeWidth={2.5} />
+          Standard
+        </span>
+      );
+    case "cosmetic":
+      return (
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[10px] font-semibold text-foreground/40">
+          <MinusCircle size={9} strokeWidth={2.5} />
+          Cosmetic
+        </span>
+      );
+  }
 }
