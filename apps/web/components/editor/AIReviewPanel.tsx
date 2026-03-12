@@ -45,6 +45,17 @@ const LOADING_MESSAGES = [
   "Finalizing analysis...",
 ];
 
+const QUIRKY_MESSAGES = [
+  "This might take a minute — go grab a coffee ☕",
+  "Or maybe crack open a cold one 🍺",
+  "Perfect time to blend some sweet greens 🥬",
+  "We're reading the fine print so you don't have to",
+  "Maybe go pet your dog? 🐕",
+  "Sneak in a quick stretch 🧘",
+  "Or treat yourself to a snack 🍪",
+  "We promise we're working hard back here",
+];
+
 // ─── Props ──────────────────────────────────────────────────────────────────────
 
 interface AIReviewPanelProps {
@@ -421,13 +432,32 @@ function FindingSeverityGroup({
  * Animated loading state with rotating status messages and a progress indicator.
  */
 function LoadingState() {
-  // Cycle through messages using an interval-driven index.
   const [messageIndex, setMessageIndex] = useState(0);
+  const [quirkyIndex, setQuirkyIndex] = useState(0);
+  const [quirkyVisible, setQuirkyVisible] = useState(true);
+  const [statusVisible, setStatusVisible] = useState(true);
 
+  // Cycle technical status messages every 3s with fade
   useEffect(() => {
     const interval = setInterval(() => {
-      setMessageIndex((prev) => (prev + 1) % LOADING_MESSAGES.length);
+      setStatusVisible(false);
+      setTimeout(() => {
+        setMessageIndex((prev) => (prev + 1) % LOADING_MESSAGES.length);
+        setStatusVisible(true);
+      }, 200);
     }, 3000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Cycle quirky messages every 4s (offset rhythm) with fade
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setQuirkyVisible(false);
+      setTimeout(() => {
+        setQuirkyIndex((prev) => (prev + 1) % QUIRKY_MESSAGES.length);
+        setQuirkyVisible(true);
+      }, 200);
+    }, 4000);
     return () => clearInterval(interval);
   }, []);
 
@@ -437,10 +467,16 @@ function LoadingState() {
         <Loader2 size={28} className="animate-spin text-primary" strokeWidth={1.5} />
       </div>
       <div>
-        <p className="text-sm font-medium text-foreground">
-          Analyzing contract...
+        <p
+          className="text-sm font-medium text-foreground min-h-[1.5em] transition-opacity duration-200"
+          style={{ opacity: quirkyVisible ? 1 : 0 }}
+        >
+          {QUIRKY_MESSAGES[quirkyIndex]}
         </p>
-        <p className="mt-2.5 text-[13px] text-muted-foreground leading-relaxed min-h-[2em] transition-opacity duration-300">
+        <p
+          className="mt-2.5 text-[13px] text-muted-foreground leading-relaxed min-h-[2em] transition-opacity duration-200"
+          style={{ opacity: statusVisible ? 1 : 0 }}
+        >
           {LOADING_MESSAGES[messageIndex]}
         </p>
       </div>
