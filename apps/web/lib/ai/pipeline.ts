@@ -201,8 +201,8 @@ async function callClaude(params: {
       messages: params.messages,
       ...(params.thinking ? { thinking: params.thinking } : {}),
       output_config: outputConfig,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any);
+    // Cast needed: output_config.json_schema is a beta API field not yet in SDK types.
+    } as any); // eslint-disable-line
 
     const finalMessage = await stream.finalMessage();
 
