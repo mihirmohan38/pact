@@ -15,5 +15,6 @@ export * from "./redlines";
 export * from "./sharing";
 export * from "./snapshots";
 export * from "./ai";
+export * from "./contract-ai-analyses"; // AI analysis cache (per-feature, per-party)
 export * from "./audit";
 export * from "./waitlist";

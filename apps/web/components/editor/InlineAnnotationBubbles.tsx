@@ -45,10 +45,11 @@ import {
 } from "react";
 import type { Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
-import { Check, X, Lock, Globe } from "lucide-react";
+import { Check, X, Lock, Globe, AlertTriangle, CheckCircle2, MinusCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Comment, CommentThread } from "./hooks/useComments";
 import type { Redline, RedlineThread } from "./hooks/useRedlines";
+import type { TriageCategory, TriageItem } from "./hooks/useAiAnalysis";
 import { VisibilitySegmentedControl } from "./VisibilitySegmentedControl";
 
 // ---- Types ----------------------------------------------------------------
@@ -87,6 +88,8 @@ interface InlineAnnotationBubblesProps {
    * external replies (the API enforces it server-side).
    */
   isExternal?: boolean;
+  /** AI triage data — maps redline markId → triage info. */
+  triageMap?: Map<string, TriageItem & { category: TriageCategory }>;
 }
 
 // ---- Helpers ---------------------------------------------------------------
@@ -542,6 +545,7 @@ function RedlineBubble({
   onReject,
   onReply,
   isExternal = false,
+  triageInfo,
 }: {
   redline: Redline;
   editor: Editor | null;
@@ -554,6 +558,7 @@ function RedlineBubble({
   onReject: () => void;
   onReply: (body: string, visibility?: "internal" | "external") => Promise<void>;
   isExternal?: boolean;
+  triageInfo?: (TriageItem & { category: TriageCategory }) | undefined;
 }) {
   const [hovered, setHovered] = useState(false);
   const isInsert = redline.changeType === "insert";
@@ -636,21 +641,33 @@ function RedlineBubble({
         )}
       </div>
       {/* Body — flush left to use full bubble width */}
-      <p className="mt-2 text-[13px] leading-relaxed">
-        <span
-          className={cn(
-            "font-semibold",
-            isInsert
-              ? "text-[oklch(0.35_0.12_145)]"
-              : "text-[oklch(0.40_0.14_25)]"
-          )}
-        >
-          {label}:
-        </span>{" "}
-        <span className="text-muted-foreground">
-          &ldquo;{text}&rdquo;
-        </span>
-      </p>
+      <div className="mt-2">
+        {triageInfo && (
+          <div className="mb-1.5">
+            <BubbleTriageBadge category={triageInfo.category} />
+          </div>
+        )}
+        <p className="text-[13px] leading-relaxed">
+          <span
+            className={cn(
+              "font-semibold",
+              isInsert
+                ? "text-[oklch(0.35_0.12_145)]"
+                : "text-[oklch(0.40_0.14_25)]"
+            )}
+          >
+            {label}:
+          </span>{" "}
+          <span className="text-muted-foreground">
+            &ldquo;{text}&rdquo;
+          </span>
+        </p>
+        {triageInfo && (
+          <p className="mt-1 text-[11px] text-muted-foreground/80 leading-relaxed italic">
+            {triageInfo.summary}
+          </p>
+        )}
+      </div>
       {/* Replies always visible */}
       {!isDismissing && <ThreadReplies threads={redline.threads} />}
       {/* Reply input only when active */}
@@ -841,6 +858,7 @@ export function InlineAnnotationBubbles({
   onReplyRedline,
   panelOpen = false,
   isExternal = false,
+  triageMap,
 }: InlineAnnotationBubblesProps) {
   const [renderPositions, setRenderPositions] = useState<
     Array<BubblePosition & { height?: number }>
@@ -1212,6 +1230,7 @@ export function InlineAnnotationBubbles({
                 onReplyRedline(redline.id, body, visibility)
               }
               isExternal={isExternal}
+              triageInfo={triageMap?.get(redline.markId)}
             />
           );
         }
@@ -1220,4 +1239,32 @@ export function InlineAnnotationBubbles({
       })}
     </div>
   );
+}
+
+// ─── BubbleTriageBadge ──────────────────────────────────────────────────────
+
+function BubbleTriageBadge({ category }: { category: TriageCategory }) {
+  switch (category) {
+    case "needsReview":
+      return (
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.04_25)] px-1.5 py-0.5 text-[10px] font-semibold text-[oklch(0.50_0.18_25)]">
+          <AlertTriangle size={9} strokeWidth={2.5} />
+          Needs review
+        </span>
+      );
+    case "standard":
+      return (
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.04_145)] px-1.5 py-0.5 text-[10px] font-semibold text-[oklch(0.45_0.15_145)]">
+          <CheckCircle2 size={9} strokeWidth={2.5} />
+          Standard
+        </span>
+      );
+    case "cosmetic":
+      return (
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[10px] font-semibold text-foreground/40">
+          <MinusCircle size={9} strokeWidth={2.5} />
+          Cosmetic
+        </span>
+      );
+  }
 }

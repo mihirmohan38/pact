@@ -84,6 +84,11 @@ import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { useComments } from "./hooks/useComments";
 import { useRedlines } from "./hooks/useRedlines";
+import { useAiAnalysis } from "./hooks/useAiAnalysis";
+import type { ReviewFinding } from "./hooks/useAiAnalysis";
+import { useApplyFinding } from "./hooks/useApplyFinding";
+import { TriageSummaryBar } from "./TriageSummaryBar";
+import type { TriageFilter } from "./TriageSummaryBar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { stripPageWrappers } from "@/lib/docx-utils";
@@ -328,6 +333,8 @@ export function ContractEditor({
   const [editorMode, setEditorMode] = useState<EditorMode>("editing");
   // Controls the ShareDialog — opened by the Share button in the header.
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  // Controls which tab the annotations panel opens to ("annotations" | "ai-review").
+  const [panelInitialTab, setPanelInitialTab] = useState<"annotations" | "ai-review">("annotations");
 
   // ── Presence state ──────────────────────────────────────────────────────
   // Tracks other connected collaborators for the header avatar row.
@@ -381,6 +388,110 @@ export function ContractEditor({
     addReply: addRedlineReply,
     refetch: refetchRedlines,
   } = useRedlines(contractId, { onMutate: broadcastAnnotationChange });
+
+  // ── AI analysis state ───────────────────────────────────────────────────
+  const {
+    status: triageStatus,
+    triageMap,
+    triageCounts,
+    errorMessage: triageErrorMessage,
+    analyze: analyzeTriage,
+    reviewStatus,
+    reviewResult,
+    anchorMap,
+    reviewErrorMessage,
+    analyzeReview,
+    dismissedFindings,
+    appliedFindings,
+    dismissFinding,
+    markFindingApplied,
+    reviewCounts,
+    stale: reviewStale,
+    analysisCreatedAt,
+  } = useAiAnalysis(contractId);
+
+  // Triage bar visibility — dismissed by user or hidden when no redlines.
+  const [triageBarDismissed, setTriageBarDismissed] = useState(false);
+  const [triageFilter, setTriageFilter] = useState<TriageFilter>("all");
+
+  // Active finding anchor — set when cursor is inside a paragraph that has a finding.
+  const [activeFindingAnchorId, setActiveFindingAnchorId] = useState<string | null>(null);
+
+  /** Ref to the live editor instance — set after useEditor, used by
+   *  anchor navigation and the apply-finding flow. */
+  const editorForAnchorRef = useRef<ReturnType<typeof useEditor>>(null);
+  const anchorMapRef = useRef(anchorMap);
+  anchorMapRef.current = anchorMap;
+
+  /** Apply fix: creates redlines from AI-suggested language.
+   *  Uses the useApplyFinding hook for anchor resolution, text matching,
+   *  transaction building, and undo support. */
+  const { applyFinding: handleApplyFinding } = useApplyFinding({
+    editorRef: editorForAnchorRef,
+    authorDisplayName,
+    createRedline,
+    markFindingApplied,
+  });
+
+  /** Handle "Go to anchor" from the AI Review panel — resolve the anchor's
+   *  path to a ProseMirror position and scroll the document to it. */
+
+  const handleGoToAnchor = useCallback((anchorId: string) => {
+    const ed = editorForAnchorRef.current;
+    if (!ed || ed.isDestroyed) return;
+
+    // Build anchor→position map directly from the live ProseMirror doc.
+    // This mirrors the server-side extractForAi numbering: every non-empty
+    // heading, paragraph, list-item paragraph, and table cell paragraph
+    // gets a sequential ¶N anchor. Building from the live doc avoids any
+    // staleness from server-side extraction.
+    const anchorPositions = new Map<string, number>();
+    let anchorIndex = 1;
+
+    const doc = ed.state.doc;
+    doc.descendants((node, pos) => {
+      // Skip wrapper nodes — only anchor leaf block nodes with text content
+      const type = node.type.name;
+
+      if (type === "heading") {
+        anchorPositions.set(`¶${anchorIndex}`, pos + 1);
+        anchorIndex++;
+        return false; // don't descend into heading inline content
+      }
+
+      if (type === "paragraph" && node.textContent.trim()) {
+        // Check parent: if inside a listItem or tableCell/tableHeader, still anchor it
+        anchorPositions.set(`¶${anchorIndex}`, pos + 1);
+        anchorIndex++;
+        return false;
+      }
+
+      // For table cells: descend so we hit paragraphs inside them
+      // For doc/page/list/listItem/blockquote/table/tableRow: descend
+      return true;
+    });
+
+    const targetPos = anchorPositions.get(anchorId);
+    if (targetPos === undefined) return;
+
+    const clampedPos = Math.min(targetPos, doc.content.size);
+    const { tr } = ed.state;
+    const selection = TextSelection.create(doc, clampedPos);
+    ed.view.dispatch(tr.setSelection(selection));
+
+    // ProseMirror's scrollIntoView() only scrolls the editor element itself,
+    // but the actual scroll container is .editor-canvas. Use the DOM
+    // coordinates of the resolved position to scroll the correct container.
+    const coords = ed.view.coordsAtPos(clampedPos);
+    const scrollContainer = ed.view.dom.closest(".editor-canvas");
+    if (scrollContainer) {
+      const containerRect = scrollContainer.getBoundingClientRect();
+      // Scroll so the target is ~1/3 from the top of the viewport
+      const targetY = coords.top - containerRect.top + scrollContainer.scrollTop - containerRect.height / 3;
+      scrollContainer.scrollTo({ top: targetY, behavior: "smooth" });
+    }
+    ed.view.focus();
+  }, []);
 
   // ── Provider refs ─────────────────────────────────────────────────────────
   //
@@ -687,6 +798,61 @@ export function ContractEditor({
     [ydocRef.current]
   );
 
+  // Keep the anchor-navigation ref in sync with the current editor instance.
+  editorForAnchorRef.current = editor;
+
+  // ── Bidirectional nav: track which finding the cursor is inside ──────────
+  // Listens to editor selection changes. On each change, walks the doc to
+  // determine which ¶ anchor the cursor is in, then checks if any AI
+  // finding references that anchor. Sets activeFindingAnchorId so the
+  // corresponding card in the AI Review panel highlights + scrolls into view.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !reviewResult) return;
+
+    const findingAnchorIds = new Set(
+      reviewResult.findings.map((f) => f.anchorId).filter(Boolean),
+    );
+    if (findingAnchorIds.size === 0) return;
+
+    const handleSelectionUpdate = () => {
+      const { from } = editor.state.selection;
+      let anchorIndex = 1;
+      let matchedAnchorId: string | null = null;
+
+      editor.state.doc.descendants((node, pos) => {
+        if (matchedAnchorId) return false;
+        const type = node.type.name;
+
+        if (type === "heading") {
+          const end = pos + node.nodeSize;
+          if (from >= pos && from < end) {
+            const id = `¶${anchorIndex}`;
+            if (findingAnchorIds.has(id)) matchedAnchorId = id;
+          }
+          anchorIndex++;
+          return false;
+        }
+
+        if (type === "paragraph" && node.textContent.trim()) {
+          const end = pos + node.nodeSize;
+          if (from >= pos && from < end) {
+            const id = `¶${anchorIndex}`;
+            if (findingAnchorIds.has(id)) matchedAnchorId = id;
+          }
+          anchorIndex++;
+          return false;
+        }
+
+        return true;
+      });
+
+      setActiveFindingAnchorId(matchedAnchorId);
+    };
+
+    editor.on("selectionUpdate", handleSelectionUpdate);
+    return () => { editor.off("selectionUpdate", handleSelectionUpdate); };
+  }, [editor, reviewResult]);
+
   // ── Pending import: apply sessionStorage content on first connect ────────
   //
   // When a .docx is uploaded from the dashboard (NewContractDialog), the import
@@ -910,6 +1076,18 @@ export function ContractEditor({
     // Show the inline composer (positioned near the selection).
     setShowCompose(true);
   }, [editor]);
+
+  /** Open the annotations panel directly to the AI Review tab.
+   *  If already open on AI Review, close the panel (toggle behavior). */
+  const handleOpenAiReview = useCallback(() => {
+    if (showComments && panelInitialTab === "ai-review") {
+      setShowComments(false);
+      setPanelInitialTab("annotations");
+    } else {
+      setPanelInitialTab("ai-review");
+      setShowComments(true);
+    }
+  }, [showComments, panelInitialTab]);
 
   /** Called when the inline compose card is submitted. */
   const handleSubmitNewComment = useCallback(
@@ -1752,7 +1930,15 @@ export function ContractEditor({
             {/* Comments icon button — toggles the right panel */}
             {/* Bigger (h-10 w-10) and clearly padded to declutter the right side */}
             <button
-              onClick={() => setShowComments((v) => !v)}
+              onClick={() => {
+                if (showComments && panelInitialTab !== "annotations") {
+                  // Panel is open on AI Review — switch to annotations instead of closing
+                  setPanelInitialTab("annotations");
+                } else {
+                  setPanelInitialTab("annotations");
+                  setShowComments((v) => !v);
+                }
+              }}
               aria-label="Toggle comments panel"
               aria-pressed={showComments}
               className={cn(
@@ -1838,7 +2024,14 @@ export function ContractEditor({
           showRuler={showRuler}
           showComments={showComments}
           onToggleRuler={() => setShowRuler((v) => !v)}
-          onToggleComments={() => setShowComments((v) => !v)}
+          onToggleComments={() => {
+            if (showComments && panelInitialTab !== "annotations") {
+              setPanelInitialTab("annotations");
+            } else {
+              setPanelInitialTab("annotations");
+              setShowComments((v) => !v);
+            }
+          }}
           onToggleFindReplace={() => setShowFindReplace((v) => !v)}
           onExport={handleExport}
         />
@@ -1854,6 +2047,7 @@ export function ContractEditor({
           onAddComment={handleStartComment}
           editorMode={editorMode}
           onModeChange={handleModeChange}
+          onOpenAiReview={handleOpenAiReview}
         />
 
         {/* ── 4. Find & Replace bar (conditional) ──────────────────────── */}
@@ -1866,6 +2060,21 @@ export function ContractEditor({
 
         {/* ── 5. Ruler (conditional) ───────────────────────────────────── */}
         {showRuler && <EditorRuler />}
+
+        {/* ── 5b. AI Triage bar — hidden pending UX redesign ────────── */}
+        {/* TODO: re-enable with updated UX — feature code preserved in TriageSummaryBar.tsx
+        {!triageBarDismissed && redlinesList.length > 0 && (
+          <TriageSummaryBar
+            status={triageStatus}
+            triageCounts={triageCounts}
+            errorMessage={triageErrorMessage}
+            onAnalyze={() => analyzeTriage(["triage"])}
+            onDismiss={() => setTriageBarDismissed(true)}
+            activeFilter={triageFilter}
+            onFilterChange={setTriageFilter}
+          />
+        )}
+        */}
 
         </div>{/* end sticky chrome wrapper */}
 
@@ -1948,8 +2157,9 @@ export function ContractEditor({
 
           {showComments && (
             <AnnotationsPanel
-              onClose={() => setShowComments(false)}
+              onClose={() => { setShowComments(false); setPanelInitialTab("annotations"); }}
               isExternal={isExternal}
+              initialTab={panelInitialTab}
               comments={commentsList}
               commentsLoading={commentsLoading}
               activeCommentId={activeCommentId}
@@ -1966,6 +2176,21 @@ export function ContractEditor({
               onBulkAccept={handleBulkAccept}
               onBulkReject={handleBulkReject}
               onNavigate={handleNavigateToAnnotation}
+              contractId={contractId}
+              reviewResult={reviewResult}
+              anchorMap={anchorMap}
+              reviewStatus={reviewStatus}
+              reviewErrorMessage={reviewErrorMessage}
+              dismissedFindings={dismissedFindings}
+              appliedFindings={appliedFindings}
+              reviewCounts={reviewCounts}
+              onAnalyzeReview={analyzeReview}
+              onApplyFinding={handleApplyFinding}
+              onDismissFinding={dismissFinding}
+              onGoToAnchor={handleGoToAnchor}
+              activeFindingAnchorId={activeFindingAnchorId}
+              isStale={reviewStale}
+              analysisCreatedAt={analysisCreatedAt}
             />
           )}
         </div>

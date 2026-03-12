@@ -13,6 +13,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.78.0",
     "@hocuspocus/provider": "^3.4.4",
     "@pact/db": "workspace:*",
     "@pact/logger": "workspace:*",
