@@ -89,13 +89,10 @@ export function PartyConfirmationDialog({
 
         const { contract } = await res.json();
 
-        // Pick up party names from contract row (may have been set by regex)
-        if (!parties && (contract.userPartyName || contract.counterpartyName)) {
-          setParties({
-            user: contract.userPartyName || "",
-            counterparty: contract.counterpartyName || "",
-          });
-        }
+        // Don't populate fields from regex-set party names on the contract row.
+        // Regex names are often dirty (include parenthetical terms, partial matches).
+        // Wait for the quick scan to arrive with clean AI-extracted names.
+        // Regex names stay in the DB as a silent fallback only.
 
         if (contract.quickScan) {
           const parsed = quickScanResultSchema.safeParse(contract.quickScan);
@@ -131,6 +128,22 @@ export function PartyConfirmationDialog({
       }
 
       if (Date.now() - pollStartRef.current > POLL_TIMEOUT_MS) {
+        // Quick scan didn't arrive in time — fall back to regex names from DB
+        // so the user at least has something to work with.
+        try {
+          const res = await fetch(`/api/contracts/${contractId}`);
+          if (res.ok) {
+            const { contract } = await res.json();
+            if (!parties && (contract.userPartyName || contract.counterpartyName)) {
+              setParties({
+                user: contract.userPartyName || "",
+                counterparty: contract.counterpartyName || "",
+              });
+            }
+          }
+        } catch {
+          // Non-critical — fields stay empty, user can type manually.
+        }
         setIsPolling(false);
       }
     }
