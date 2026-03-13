@@ -44,6 +44,12 @@ export function LandingFooter() {
               </a>
             ))}
             <Link
+              href="/changelog"
+              className="font-sans text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Changelog
+            </Link>
+            <Link
               href="/login"
               className="font-sans text-sm text-muted-foreground transition-colors hover:text-foreground"
             >

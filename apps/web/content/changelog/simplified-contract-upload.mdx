@@ -1,0 +1,58 @@
+---
+title: "Zero-Friction Contract Upload"
+slug: simplified-contract-upload
+date: "2026-03-13"
+category: improvement
+summary: "We removed every form field from the new contract dialog. Drop a .docx or start blank — Pact handles the rest."
+seoKeywords:
+  - upload contract quickly
+  - drag and drop contract upload
+  - contract management no forms
+  - fastest way to upload legal documents
+  - docx contract import
+  - simple contract creation
+  - contract title auto detection
+personas:
+  - in-house counsel
+  - legal operations
+  - paralegals
+  - startup founders
+---
+
+## What we built
+
+We gutted the new contract dialog. No title field. No contract type dropdown. Just two paths: drop a .docx file, or click "Start blank."
+
+When you upload a file, Pact extracts the title from the filename automatically — `Prime_Broker_Agreement.docx` becomes "Prime Broker Agreement." Start blank and it creates an "Untitled" document you can rename later. If a title already exists, the server appends (1), (2), etc. — no duplicate name errors, no interruptions.
+
+The entire dialog surface is a drag-and-drop zone. Drag a file anywhere on it and you'll see visual feedback before you drop. One action, straight to the editor.
+
+## Why we built this
+
+We watched early users interact with the old dialog and noticed the same pattern: they'd pause at the title field, type something generic like "NDA Draft," skip the contract type dropdown entirely, then upload their file. Two of the three form fields were friction that added nothing.
+
+The title already exists in the filename. The contract type can be detected by AI during analysis. Asking users to manually enter metadata they'll never reference is wasted effort — especially for legal teams processing dozens of contracts a week.
+
+## Who needs this
+
+- **In-house counsel** juggling 50+ contracts a month — every saved click compounds across your portfolio
+- **Paralegals and legal ops** doing bulk uploads during onboarding — drag, drop, move on
+- **Startup founders** who just received a contract and want to get it into Pact immediately without thinking about categorization
+
+## Common questions
+
+### What happens to the contract title?
+
+Pact extracts it from your filename. Underscores and hyphens become spaces, the .docx extension is stripped. You can always rename it later in the editor.
+
+### What if I upload two files with the same name?
+
+The server handles this automatically. The second upload becomes "Prime Broker Agreement (1)", the third becomes "Prime Broker Agreement (2)", and so on. No error dialogs, no manual renaming.
+
+### Can I still choose a contract type?
+
+Contract type detection now happens automatically during AI analysis. When you run AI Review, Pact identifies the contract type and tailors its analysis accordingly — no manual selection needed.
+
+### Does drag-and-drop work on mobile?
+
+The file picker button works on all devices. Drag-and-drop is available on desktop browsers that support the HTML5 Drag and Drop API.

@@ -1,0 +1,63 @@
+---
+title: "AI Contract Review Is Here"
+slug: ai-contract-review
+date: "2026-03-13"
+category: feature
+summary: "Drop a contract into Pact and get clause-by-clause risk analysis, negotiation suggestions, and plain English summaries — powered by Claude."
+seoKeywords:
+  - ai contract review
+  - automated contract analysis
+  - contract risk assessment
+  - clause risk scoring
+  - legal ai tool
+  - contract review software
+personas:
+  - in-house counsel
+  - legal operations
+  - startup founders
+---
+
+## What we built
+
+We shipped AI-powered contract review this week. Drop any contract into Pact and get a full analysis: every clause scored for risk, specific negotiation suggestions with replacement language, and a plain English summary that anyone on your team can understand.
+
+The AI reads your contract the way an experienced lawyer would — flagging aggressive indemnification clauses, spotting missing limitation of liability caps, calling out one-sided termination rights. But instead of waiting three days for a memo, you get results in under two minutes.
+
+## Why we built this
+
+The #1 request from early users was: "I know something in this contract is off, but I don't have time to read 40 pages to find it."
+
+In-house counsel at growth-stage companies are reviewing 50+ contracts a month. They can't send every vendor agreement to outside counsel at $800/hour, but they also can't afford to miss a problematic clause. AI review fills that gap — a first pass that catches what matters so you can focus your expertise where it counts.
+
+## Who needs this
+
+- **In-house counsel** reviewing counterparty markup on NDAs, MSAs, and vendor agreements — get a risk assessment before you start reading
+- **Legal ops teams** managing high contract volumes — triage which contracts need deep review vs. which are standard
+- **Startup founders** negotiating without outside counsel — understand what you're signing before you sign it
+
+## How it works
+
+1. Open any contract in Pact
+2. Click the AI Review button in the toolbar
+3. Get a structured analysis: risk findings, suggested changes, and a plain English summary
+4. Accept suggestions directly as redlines, dismiss findings you've already addressed, or add them to your negotiation notes
+
+Every finding links back to the exact clause in your document. Click a finding and the editor scrolls to the relevant text, highlighted.
+
+## Common questions
+
+### How accurate is the AI review?
+
+We tested against the CUAD benchmark dataset — 510 contracts, 41 clause categories. The AI catches clause-level risks that match what experienced attorneys flag. It's not a replacement for legal judgment, but it's a reliable first pass.
+
+### Does the AI see my contracts?
+
+Pact uses Claude (Anthropic) for analysis. Your contract text is sent to the API for analysis and is not used for training. We don't store contract content on third-party servers — results are cached in your Pact database.
+
+### How long does analysis take?
+
+Under two minutes for most contracts. A 30-page MSA typically analyzes in 60-90 seconds. We're actively optimizing this — prompt caching and tiered analysis are in progress.
+
+### Can I use this on any contract type?
+
+Yes. The AI adapts its analysis based on contract type — it won't flag M&A-specific issues in a SaaS agreement. It handles NDAs, MSAs, vendor agreements, licensing agreements, employment contracts, and more.

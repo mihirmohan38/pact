@@ -37,6 +37,13 @@ export function LandingNav() {
               {label}
             </a>
           ))}
+          <Link
+            href="/changelog"
+            className="relative font-sans text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Changelog
+            <span className="absolute -right-2 -top-0.5 h-1.5 w-1.5 rounded-full bg-primary" />
+          </Link>
         </nav>
 
         {/* Actions */}
