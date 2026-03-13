@@ -44,7 +44,7 @@ interface PartyConfirmationDialogProps {
 // ─── Constants ──────────────────────────────────────────────────────────────────
 
 const POLL_INTERVAL_MS = 2000;
-const POLL_TIMEOUT_MS = 15000;
+const POLL_TIMEOUT_MS = 30000; // 30s — generous for Vercel cold starts + Haiku latency
 
 // ─── Component ──────────────────────────────────────────────────────────────────
 

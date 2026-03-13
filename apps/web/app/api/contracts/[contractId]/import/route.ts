@@ -10,6 +10,7 @@
  * the resulting Yjs state automatically on the next sync.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { after } from "next/server";
 import { db, comments, commentThreads, contracts, redlines } from "@pact/db";
 import { eq } from "drizzle-orm";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
@@ -193,23 +194,24 @@ export async function POST(request: NextRequest, { params }: Params) {
       .where(eq(contracts.id, contractId));
   }
 
-  // Tier 2: Fire-and-forget quick scan (background, ~3-5s)
+  // Tier 2: Background quick scan (~3-5s via Haiku)
   // Always fires (unless rate-limited) — results land on contract row.
-  // Pass regex-found org name as hint so Haiku can confirm + find counterparty.
-  if (!quickScanThrottle.isExceeded(context.contract.orgId)) {
-    const regexHint = regexFoundRealNames && detectedParties
-      ? detectedParties.user
-      : undefined;
+  // Uses next/server `after()` so Vercel keeps the function alive after
+  // the response is sent. Without this, serverless functions terminate
+  // on response and the quick scan never completes.
+  const regexHint = regexFoundRealNames && detectedParties
+    ? detectedParties.user
+    : undefined;
+  const shouldRunQuickScan = !quickScanThrottle.isExceeded(context.contract.orgId);
 
-    void runQuickScanAndStore(
-      contractId,
-      plainText,
-      orgName,
-      regexHint,
-      log
-    ).catch((err) => {
-      console.error("[quick-scan] Background quick scan failed:", err);
-      log.warn({ event: "quick_scan.failed", contractId, err: String(err) });
+  if (shouldRunQuickScan) {
+    after(async () => {
+      try {
+        await runQuickScanAndStore(contractId, plainText, orgName, regexHint, log);
+      } catch (err) {
+        console.error("[quick-scan] Background quick scan failed:", err);
+        log.warn({ event: "quick_scan.failed", contractId, err: String(err) });
+      }
     });
   }
 
