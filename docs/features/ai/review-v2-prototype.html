@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pact — AI Review v2 Walkthrough Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  /* ─── Pact Design Tokens (from DESIGN.md) ─────────────────────────── */
+  :root {
+    --background: oklch(0.97 0.004 85);
+    --white: oklch(1 0 0);
+    --primary: oklch(0.32 0.10 145);
+    --foreground: oklch(0.145 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --foreground-30: oklch(0.145 0 0 / 0.3);
+    --border: oklch(0.922 0 0);
+
+    /* Severity colors */
+    --critical-text: oklch(0.40 0.14 25);
+    --critical-bg: oklch(0.95 0.06 25);
+    --critical-wash: oklch(0.98 0.015 25);
+    --critical-accent: oklch(0.55 0.18 25);
+
+    --notable-text: oklch(0.45 0.12 70);
+    --notable-bg: oklch(0.95 0.06 70);
+    --notable-wash: oklch(0.98 0.01 70);
+    --notable-accent: oklch(0.55 0.12 70);
+
+    --info-text: oklch(0.556 0 0);
+    --info-bg: oklch(0.96 0.01 0);
+
+    /* Semantic */
+    --ok-text: oklch(0.45 0.15 145);
+    --ok-icon: oklch(0.60 0.12 145);
+    --ok-bg: oklch(0.97 0.02 145);
+
+    --alert-text: oklch(0.50 0.18 25);
+    --alert-bg: oklch(0.97 0.02 25);
+    --alert-icon: oklch(0.55 0.18 25);
+
+    /* Quote block borders */
+    --quote-current-border: oklch(0.60 0.14 25);
+    --quote-current-bg: oklch(0.97 0.02 25);
+    --quote-suggested-border: oklch(0.55 0.15 145);
+    --quote-suggested-bg: oklch(0.97 0.02 145);
+    --quote-fallback-border: oklch(0.60 0.10 70);
+    --quote-fallback-bg: oklch(0.97 0.01 70);
+
+    --panel-bg: oklch(0.98 0.003 85 / 0.92);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Inter', -apple-system, sans-serif;
+    background: var(--background);
+    color: var(--foreground);
+    display: flex;
+    justify-content: center;
+    padding: 40px 20px;
+    min-height: 100vh;
+  }
+
+  /* ─── Page layout: fake editor + panel ──────────────────────────── */
+  .page-frame {
+    display: flex;
+    width: 1200px;
+    max-width: 100%;
+    height: 90vh;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.04);
+  }
+
+  /* Fake editor area (left) */
+  .editor-area {
+    flex: 1;
+    background: var(--white);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .editor-toolbar {
+    height: 52px;
+    border-bottom: 1px solid rgba(0,0,0,0.06);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .toolbar-title {
+    font-family: 'Lora', serif;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .toolbar-spacer { flex: 1; }
+  .toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    border: none;
+    cursor: pointer;
+    transition: all 0.15s;
+    background: oklch(0.87 0.04 145);
+    color: var(--primary);
+  }
+  .toolbar-btn:hover { background: oklch(0.92 0.02 145); }
+
+  .editor-body {
+    flex: 1;
+    padding: 60px 80px;
+    overflow-y: auto;
+    font-family: 'Lora', serif;
+    font-size: 14px;
+    line-height: 1.8;
+    color: var(--muted-foreground);
+    position: relative;
+  }
+  .editor-body h2 {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--foreground);
+    margin: 28px 0 12px;
+  }
+  .editor-body p { margin-bottom: 12px; }
+
+  /* Margin indicators */
+  .margin-dot {
+    position: absolute;
+    left: 44px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    transition: opacity 0.15s;
+  }
+  .margin-dot.ok { background: var(--ok-icon); opacity: 0.45; }
+  .margin-dot.critical { background: var(--critical-accent); }
+  .margin-dot.notable { background: var(--notable-accent); }
+  .margin-dot.resolved { background: var(--ok-text); }
+
+  /* ─── Panel ─────────────────────────────────────────────────────── */
+  .panel {
+    width: 510px;
+    flex-shrink: 0;
+    background: var(--panel-bg);
+    backdrop-filter: blur(20px);
+    border-left: 1px solid rgba(0,0,0,0.08);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  /* Panel header */
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 24px 12px;
+    flex-shrink: 0;
+  }
+  .panel-header h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+    letter-spacing: -0.01em;
+  }
+  .close-btn {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    border: none;
+    background: none;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    transition: all 0.15s;
+    font-size: 14px;
+  }
+  .close-btn:hover { background: rgba(0,0,0,0.04); color: var(--foreground); }
+
+  /* Tab switcher */
+  .tab-switcher {
+    margin: 0 24px 16px;
+    display: flex;
+    border-radius: 12px;
+    background: rgba(0,0,0,0.04);
+    padding: 4px;
+    flex-shrink: 0;
+  }
+  .tab-btn {
+    flex: 1;
+    padding: 8px 0;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 500;
+    border: none;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: none;
+    color: var(--muted-foreground);
+    position: relative;
+  }
+  .tab-btn.active {
+    background: var(--white);
+    color: var(--foreground);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.03);
+  }
+  .tab-btn svg { vertical-align: -2px; margin-right: 5px; }
+  .tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--critical-accent);
+    color: white;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 0 5px;
+    margin-left: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ─── Scrollable content area ───────────────────────────────────── */
+  .panel-scroll {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+    position: relative;
+  }
+
+  /* ─── Sticky walkthrough header ─────────────────────────────────── */
+  .walkthrough-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--white);
+    padding: 16px 24px 14px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .wh-row1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .wh-contract-type {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .wh-risk-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .wh-risk-badge.high {
+    background: var(--critical-bg);
+    color: oklch(0.45 0.18 25);
+  }
+  .wh-risk-badge.medium {
+    background: var(--notable-bg);
+    color: var(--notable-text);
+  }
+  .wh-risk-badge.low {
+    background: oklch(0.95 0.04 145);
+    color: var(--ok-text);
+  }
+  .wh-issues {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .wh-issues strong {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .wh-party {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .wh-party-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--primary);
+    flex-shrink: 0;
+  }
+
+  /* Executive summary (collapsible) */
+  .wh-summary {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--muted-foreground);
+  }
+  .wh-summary.collapsed { display: none; }
+  .wh-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--foreground-30);
+    border: none;
+    background: none;
+    cursor: pointer;
+    padding: 4px 0 0;
+    transition: color 0.15s;
+  }
+  .wh-toggle:hover { color: var(--muted-foreground); }
+
+  /* Filter toggle */
+  .wh-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(0,0,0,0.05);
+  }
+  .wh-filter input[type="checkbox"] {
+    accent-color: var(--primary);
+    width: 14px;
+    height: 14px;
+    cursor: pointer;
+  }
+  .wh-filter label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* ─── Walkthrough list ──────────────────────────────────────────── */
+  .walkthrough-list {
+    padding: 8px 0 0;
+  }
+
+  /* ─── Acceptable clause row ─────────────────────────────────────── */
+  .clause-ok {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 24px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .clause-ok:hover { background: rgba(0,0,0,0.02); }
+  .clause-ok-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    color: var(--ok-icon);
+  }
+  .clause-ok-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--foreground);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .clause-ok-summary {
+    font-size: 13px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* ─── Finding card ──────────────────────────────────────────────── */
+  .finding-card {
+    position: relative;
+    margin: 4px 4px;
+    padding: 16px 24px 16px 20px;
+    border-radius: 10px;
+    transition: all 0.2s;
+    cursor: pointer;
+  }
+  .finding-card:hover { box-shadow: 0 1px 4px rgba(0,0,0,0.04); }
+
+  /* Left accent bar */
+  .finding-card::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 14px;
+    bottom: 14px;
+    width: 4px;
+    border-radius: 0 4px 4px 0;
+  }
+
+  /* Severity backgrounds */
+  .finding-card.critical { background: var(--critical-wash); }
+  .finding-card.critical::before { background: var(--critical-accent); }
+  .finding-card.notable { background: var(--notable-wash); }
+  .finding-card.notable::before { background: var(--notable-accent); }
+  .finding-card.informational { background: transparent; }
+  .finding-card.informational::before { background: oklch(0.75 0 0); }
+
+  /* Muted state (applied / accepted) */
+  .finding-card.muted { opacity: 0.55; }
+  .finding-card.muted:hover { box-shadow: none; }
+
+  /* Card header */
+  .fc-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .fc-header-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .fc-header-right {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  /* Severity badge */
+  .severity-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .severity-badge.critical { background: var(--critical-bg); color: var(--critical-text); }
+  .severity-badge.notable { background: var(--notable-bg); color: var(--notable-text); }
+  .severity-badge.informational { background: var(--info-bg); color: var(--info-text); }
+
+  /* Category label */
+  .fc-category {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--foreground-30);
+    flex-shrink: 0;
+  }
+
+  /* Clause name */
+  .fc-clause {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--foreground-30);
+  }
+
+  /* Expand toggle */
+  .expand-btn {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    border: none;
+    background: none;
+    color: var(--muted-foreground);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .expand-btn:hover { background: rgba(0,0,0,0.04); color: var(--foreground); }
+
+  /* Status badge (applied/accepted) */
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .status-badge.applied { color: var(--ok-text); }
+  .status-badge.accepted { color: var(--ok-text); }
+
+  /* Finding one-liner */
+  .fc-finding {
+    margin-top: 8px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--foreground);
+  }
+
+  /* Action buttons row */
+  .fc-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  .action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    border: none;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .action-btn.primary {
+    background: var(--primary);
+    color: var(--white);
+  }
+  .action-btn.primary:hover { opacity: 0.9; }
+  .action-btn.ghost {
+    background: none;
+    color: var(--muted-foreground);
+  }
+  .action-btn.ghost:hover { background: rgba(255,255,255,0.6); color: var(--foreground); }
+  .action-btn svg { flex-shrink: 0; }
+
+  /* ─── Level 1 expanded detail ───────────────────────────────────── */
+  .fc-detail {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .detail-section-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--foreground-30);
+    margin-bottom: 4px;
+  }
+  .detail-section-body {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--muted-foreground);
+  }
+
+  /* Quoted language block */
+  .quote-block {
+    border-left: 2px solid;
+    padding: 8px 16px;
+    border-radius: 0 6px 6px 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--muted-foreground);
+  }
+  .quote-block.current {
+    border-color: var(--quote-current-border);
+    background: var(--quote-current-bg);
+  }
+  .quote-block.suggested {
+    border-color: var(--quote-suggested-border);
+    background: var(--quote-suggested-bg);
+  }
+  .quote-block.fallback {
+    border-color: var(--quote-fallback-border);
+    background: var(--quote-fallback-bg);
+  }
+
+  /* More context link */
+  .more-context-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    border: none;
+    background: none;
+    cursor: pointer;
+    padding: 4px 0;
+    transition: color 0.15s;
+  }
+  .more-context-btn:hover { color: var(--foreground); }
+
+  /* Level 2 context */
+  .fc-context {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 4px;
+  }
+  .negotiability-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .neg-badge {
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .neg-badge.high { color: var(--ok-text); }
+  .neg-badge.medium { color: var(--notable-text); }
+  .neg-badge.low { color: var(--critical-text); }
+
+  /* ─── Accepted note ─────────────────────────────────────────────── */
+  .accepted-note {
+    margin-top: 8px;
+    font-size: 12px;
+    font-style: italic;
+    color: var(--muted-foreground);
+    line-height: 1.4;
+  }
+  .note-input {
+    margin-top: 8px;
+    width: 100%;
+    font-size: 12px;
+    font-family: 'Inter', sans-serif;
+    color: var(--muted-foreground);
+    border: none;
+    border-bottom: 1px solid rgba(0,0,0,0.08);
+    background: transparent;
+    padding: 4px 0;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .note-input::placeholder { color: var(--foreground-30); }
+  .note-input:focus { border-color: oklch(0.32 0.05 145 / 0.4); }
+
+  /* ─── Pre-signing alert row ─────────────────────────────────────── */
+  .alert-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 4px 12px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: var(--alert-bg);
+  }
+  .alert-icon {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--alert-icon);
+    margin-top: 1px;
+  }
+  .alert-type {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--alert-text);
+  }
+  .alert-desc {
+    font-size: 13px;
+    color: var(--muted-foreground);
+    line-height: 1.45;
+    margin-top: 3px;
+  }
+
+  /* ─── Footer disclaimer ─────────────────────────────────────────── */
+  .panel-footer {
+    padding: 16px 24px 20px;
+    border-top: 1px solid rgba(0,0,0,0.06);
+    flex-shrink: 0;
+  }
+  .panel-footer p {
+    font-size: 11px;
+    color: var(--foreground-30);
+    line-height: 1.5;
+  }
+
+  /* ─── Divider ───────────────────────────────────────────────────── */
+  .section-divider {
+    height: 1px;
+    background: rgba(0,0,0,0.05);
+    margin: 6px 24px;
+  }
+
+  /* ─── SVG icon helper ───────────────────────────────────────────── */
+  .icon { display: inline-block; vertical-align: middle; }
+
+  /* ─── Scrollbar ─────────────────────────────────────────────────── */
+  .panel-scroll::-webkit-scrollbar { width: 6px; }
+  .panel-scroll::-webkit-scrollbar-track { background: transparent; }
+  .panel-scroll::-webkit-scrollbar-thumb {
+    background: rgba(0,0,0,0.1);
+    border-radius: 3px;
+  }
+  .panel-scroll::-webkit-scrollbar-thumb:hover { background: rgba(0,0,0,0.18); }
+  .editor-body::-webkit-scrollbar { width: 6px; }
+  .editor-body::-webkit-scrollbar-track { background: transparent; }
+  .editor-body::-webkit-scrollbar-thumb {
+    background: rgba(0,0,0,0.08);
+    border-radius: 3px;
+  }
+</style>
+</head>
+<body>
+
+<div class="page-frame">
+  <!-- ═══════ FAKE EDITOR AREA ═══════ -->
+  <div class="editor-area">
+    <div class="editor-toolbar">
+      <span class="toolbar-title">MSA — Wise × BlackRock</span>
+      <div class="toolbar-spacer"></div>
+      <button class="toolbar-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+        AI Review
+      </button>
+    </div>
+    <div class="editor-body">
+      <!-- Margin indicators -->
+      <div class="margin-dot ok" style="top: 118px;"></div>
+      <div class="margin-dot ok" style="top: 168px;"></div>
+      <div class="margin-dot ok" style="top: 218px;"></div>
+      <div class="margin-dot critical" style="top: 310px;"></div>
+      <div class="margin-dot notable" style="top: 460px;"></div>
+      <div class="margin-dot ok" style="top: 568px;"></div>
+      <div class="margin-dot resolved" style="top: 640px;"></div>
+      <div class="margin-dot ok" style="top: 714px;"></div>
+
+      <h2>1. Definitions</h2>
+      <p>"Agreement" means this Master Services Agreement between Wise Payments Ltd ("Client") and BlackRock Fund Advisors LLC ("Service Provider"), including all Exhibits, Schedules, and Statements of Work incorporated herein by reference.</p>
+
+      <h2>2. Services</h2>
+      <p>Service Provider shall provide the investment management and advisory services described in Exhibit A (the "Services") in accordance with the terms and conditions set forth herein and in each applicable Statement of Work.</p>
+
+      <h2>3. Confidentiality</h2>
+      <p>"Confidential Information" means all information disclosed by either party to the other party, whether orally or in writing, that is designated as confidential or that reasonably should be understood to be confidential given the nature of the information and the circumstances of disclosure.</p>
+
+      <h2>4. Term and Termination</h2>
+      <p>This Agreement shall commence on the Effective Date and continue for an initial term of three (3) years (the "Initial Term"). Unless either party provides written notice of non-renewal at least ninety (90) days prior to the end of the then-current term, this Agreement shall automatically renew for successive one (1) year periods.</p>
+
+      <h2>5. Fees and Payment</h2>
+      <p>Client shall pay Service Provider the fees set forth in Exhibit B. All fees are exclusive of applicable taxes. Payment shall be due within thirty (30) days of receipt of a proper invoice. Late payments shall accrue interest at the rate of 1.5% per month or the maximum rate permitted by law, whichever is less.</p>
+
+      <h2>6. Indemnification</h2>
+      <p>Client shall indemnify, defend, and hold harmless Service Provider and its officers, directors, employees, agents, successors, and assigns from and against any and all losses, damages, liabilities, deficiencies, claims, actions, judgments, settlements, interest, awards, penalties, fines, costs, or expenses of whatever kind.</p>
+
+      <h2>7. Limitation of Liability</h2>
+      <p>In no event shall Service Provider's aggregate liability under this Agreement exceed the fees paid by Client during the twelve (12) month period immediately preceding the event giving rise to such liability. In no event shall Service Provider be liable for any indirect, incidental, special, consequential, or punitive damages.</p>
+
+      <h2>8. Governing Law</h2>
+      <p>This Agreement shall be governed by and construed in accordance with the laws of the State of New York, without giving effect to any choice or conflict of law provision or rule.</p>
+
+      <h2>9. Intellectual Property</h2>
+      <p>All intellectual property rights in the deliverables created by Service Provider in the course of performing the Services shall vest exclusively in Service Provider. Client is granted a non-exclusive, non-transferable license to use such deliverables solely for its internal business purposes.</p>
+
+      <h2>10. Force Majeure</h2>
+      <p>Neither party shall be liable for any failure or delay in performing its obligations under this Agreement where such failure or delay results from Force Majeure Events including but not limited to acts of God, fire, flood, earthquake, pandemic, war, terrorism, or governmental action.</p>
+    </div>
+  </div>
+
+  <!-- ═══════ AI REVIEW PANEL ═══════ -->
+  <div class="panel">
+    <!-- Panel header -->
+    <div class="panel-header">
+      <h2>AI Review</h2>
+      <button class="close-btn">✕</button>
+    </div>
+
+    <!-- Tab switcher -->
+    <div class="tab-switcher">
+      <button class="tab-btn">Annotations</button>
+      <button class="tab-btn active">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+        AI Review
+      </button>
+    </div>
+
+    <!-- Scrollable content -->
+    <div class="panel-scroll">
+
+      <!-- ═══ STICKY WALKTHROUGH HEADER ═══ -->
+      <div class="walkthrough-header">
+        <!-- Row 1: contract type + risk -->
+        <div class="wh-row1">
+          <span class="wh-contract-type">Master Services Agreement</span>
+          <span class="wh-risk-badge medium">Medium risk</span>
+        </div>
+
+        <!-- Issues remaining -->
+        <div class="wh-issues"><strong>3</strong> issues remaining</div>
+
+        <!-- Party context -->
+        <div class="wh-party">
+          <span class="wh-party-dot"></span>
+          Reviewing as <strong style="font-weight: 600; color: var(--foreground); margin-left: 3px;">Wise Payments Ltd</strong>
+          <span style="margin: 0 2px;">·</span>
+          Counterparty: BlackRock Fund Advisors
+        </div>
+
+        <!-- Executive summary -->
+        <div class="wh-summary" id="exec-summary">
+          This MSA contains several clauses that disproportionately favor BlackRock, particularly around indemnification (unilateral) and limitation of liability (applies only to BlackRock). IP assignment to the service provider is unusual for this contract type and should be negotiated.
+        </div>
+        <button class="wh-toggle" onclick="toggleSummary()">
+          <span id="toggle-text">Hide summary</span>
+          <svg id="toggle-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+        </button>
+
+        <!-- Filter toggle -->
+        <div class="wh-filter">
+          <input type="checkbox" id="show-ok" checked onchange="toggleOkClauses()">
+          <label for="show-ok">Show OK clauses</label>
+        </div>
+      </div>
+
+      <!-- ═══ WALKTHROUGH LIST ═══ -->
+      <div class="walkthrough-list">
+
+        <!-- ─── §1 Definitions — OK ─────────────────────────── -->
+        <div class="clause-ok ok-clause">
+          <svg class="clause-ok-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span class="clause-ok-name">Definitions (§1)</span>
+          <span class="clause-ok-summary">Standard definitions. Parties clearly identified.</span>
+        </div>
+
+        <!-- ─── §2 Services — OK ─────────────────────────────── -->
+        <div class="clause-ok ok-clause">
+          <svg class="clause-ok-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span class="clause-ok-name">Services (§2)</span>
+          <span class="clause-ok-summary">Scope defined by Exhibit A reference.</span>
+        </div>
+
+        <!-- ─── §3 Confidentiality — OK ──────────────────────── -->
+        <div class="clause-ok ok-clause">
+          <svg class="clause-ok-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span class="clause-ok-name">Confidentiality (§3)</span>
+          <span class="clause-ok-summary">Mutual obligations, standard scope.</span>
+        </div>
+
+        <!-- ─── §4 Term — OK ─────────────────────────────────── -->
+        <div class="clause-ok ok-clause">
+          <svg class="clause-ok-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span class="clause-ok-name">Term & Termination (§4)</span>
+          <span class="clause-ok-summary">3-year initial term, 90-day notice, auto-renewal.</span>
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- ─── §5 Fees — Notable finding (collapsed) ────────── -->
+        <div class="finding-card notable">
+          <div class="fc-header">
+            <div class="fc-header-left">
+              <span class="severity-badge notable">Notable</span>
+              <span class="fc-category">Risk</span>
+              <span class="fc-clause">Fees & Payment (§5)</span>
+            </div>
+            <div class="fc-header-right">
+              <button class="expand-btn" onclick="this.closest('.finding-card').classList.toggle('show-detail')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+            </div>
+          </div>
+          <p class="fc-finding">Late payment interest rate of 1.5% per month (18% annual) exceeds market standard and may be unenforceable in some jurisdictions.</p>
+          <div class="fc-actions">
+            <button class="action-btn primary">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+              Apply fix
+            </button>
+            <button class="action-btn ghost">Accept risk</button>
+            <button class="action-btn ghost">Dismiss</button>
+          </div>
+        </div>
+
+        <!-- ─── §6 Indemnification — CRITICAL (expanded L1) ──── -->
+        <div class="finding-card critical">
+          <div class="fc-header">
+            <div class="fc-header-left">
+              <span class="severity-badge critical">Critical</span>
+              <span class="fc-category">One-sided</span>
+              <span class="fc-clause">Indemnification (§6)</span>
+            </div>
+            <div class="fc-header-right">
+              <button class="expand-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+              </button>
+            </div>
+          </div>
+          <p class="fc-finding">Indemnification is entirely one-sided — only Wise indemnifies BlackRock. BlackRock has no reciprocal obligation.</p>
+
+          <!-- Level 1 detail -->
+          <div class="fc-detail">
+            <div>
+              <div class="detail-section-label">Why it matters</div>
+              <div class="detail-section-body">This creates unlimited, unilateral exposure for Wise. If BlackRock's services cause third-party claims (data breach, regulatory action), Wise has no contractual right to seek indemnification from BlackRock. Standard MSAs include mutual indemnification.</div>
+            </div>
+
+            <div>
+              <div class="detail-section-label">Current language</div>
+              <div class="quote-block current">"Client shall indemnify, defend, and hold harmless Service Provider and its officers, directors, employees, agents, successors, and assigns from and against any and all losses, damages, liabilities..."</div>
+            </div>
+
+            <div>
+              <div class="detail-section-label">Suggested language</div>
+              <div class="quote-block suggested">"Each party shall indemnify, defend, and hold harmless the other party and its officers, directors, employees, and agents from and against any and all third-party claims, losses, damages, and liabilities arising from the indemnifying party's breach of this Agreement or negligent acts or omissions."</div>
+            </div>
+
+            <!-- More context trigger -->
+            <button class="more-context-btn" onclick="document.getElementById('ctx-indem').style.display = document.getElementById('ctx-indem').style.display === 'none' ? 'flex' : 'none'">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              More context
+            </button>
+
+            <!-- Level 2 context (hidden by default) -->
+            <div class="fc-context" id="ctx-indem" style="display: none;">
+              <div>
+                <div class="detail-section-label">Market standard</div>
+                <div class="detail-section-body">Mutual indemnification is standard in MSAs. Over 90% of CUAD-analyzed agreements include reciprocal indemnification obligations, typically covering breach, negligence, and IP infringement.</div>
+              </div>
+              <div class="negotiability-row">
+                <span class="detail-section-label" style="margin-bottom: 0;">Negotiability:</span>
+                <span class="neg-badge high">Highly negotiable</span>
+              </div>
+              <div>
+                <div class="detail-section-label">Fallback (compromise)</div>
+                <div class="quote-block fallback">"Each party shall indemnify the other party against third-party claims arising from the indemnifying party's gross negligence or willful misconduct, subject to the limitation of liability in Section 7."</div>
+              </div>
+            </div>
+
+            <div class="fc-actions" style="margin-top: 4px;">
+              <button class="action-btn primary">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+                Apply fix
+              </button>
+              <button class="action-btn ghost">Accept risk</button>
+              <button class="action-btn ghost">Dismiss</button>
+              <button class="action-btn ghost">
+                Go to
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ─── §7 Liability — CRITICAL (expanded L2, showing all context) ── -->
+        <div class="finding-card critical">
+          <div class="fc-header">
+            <div class="fc-header-left">
+              <span class="severity-badge critical">Critical</span>
+              <span class="fc-category">One-sided</span>
+              <span class="fc-clause">Limitation of Liability (§7)</span>
+            </div>
+            <div class="fc-header-right">
+              <button class="expand-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+              </button>
+            </div>
+          </div>
+          <p class="fc-finding">Liability cap and consequential damages exclusion apply only to BlackRock — Wise has no equivalent protection.</p>
+
+          <!-- Level 1 detail -->
+          <div class="fc-detail">
+            <div>
+              <div class="detail-section-label">Why it matters</div>
+              <div class="detail-section-body">BlackRock's aggregate liability is capped at 12 months of fees, but Wise's liability is uncapped. Combined with the one-sided indemnification in §6, this exposes Wise to potentially unlimited financial risk while BlackRock's exposure is strictly bounded.</div>
+            </div>
+
+            <div>
+              <div class="detail-section-label">Current language</div>
+              <div class="quote-block current">"In no event shall Service Provider's aggregate liability under this Agreement exceed the fees paid by Client during the twelve (12) month period immediately preceding the event giving rise to such liability."</div>
+            </div>
+
+            <div>
+              <div class="detail-section-label">Suggested language</div>
+              <div class="quote-block suggested">"In no event shall either party's aggregate liability under this Agreement exceed the total fees paid or payable during the twelve (12) month period immediately preceding the event giving rise to such liability. Neither party shall be liable for any indirect, incidental, special, consequential, or punitive damages."</div>
+            </div>
+
+            <!-- Level 2 context (shown for this card) -->
+            <div class="fc-context">
+              <div>
+                <div class="detail-section-label">Market standard</div>
+                <div class="detail-section-body">Mutual liability caps are standard (typically 12-24 months of fees). CUAD benchmark: 85% of reviewed MSAs apply the cap bilaterally. Mutual consequential damages exclusions are nearly universal.</div>
+              </div>
+              <div class="negotiability-row">
+                <span class="detail-section-label" style="margin-bottom: 0;">Negotiability:</span>
+                <span class="neg-badge high">Highly negotiable</span>
+              </div>
+              <div>
+                <div class="detail-section-label">Fallback (compromise)</div>
+                <div class="quote-block fallback">"Each party's aggregate liability shall not exceed two times (2x) the fees paid or payable in the twelve (12) months preceding the claim. Carve-outs for indemnification obligations, breach of confidentiality, and willful misconduct."</div>
+              </div>
+            </div>
+
+            <div class="fc-actions" style="margin-top: 4px;">
+              <button class="action-btn primary">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+                Apply fix
+              </button>
+              <button class="action-btn ghost">Accept risk</button>
+              <button class="action-btn ghost">Dismiss</button>
+              <button class="action-btn ghost">
+                Go to
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-divider"></div>
+
+        <!-- ─── §8 Governing Law — OK ────────────────────────── -->
+        <div class="clause-ok ok-clause">
+          <svg class="clause-ok-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span class="clause-ok-name">Governing Law (§8)</span>
+          <span class="clause-ok-summary">NY law, standard for financial services.</span>
+        </div>
+
+        <!-- ─── §9 IP — ACCEPTED with note ────────────────────── -->
+        <div class="finding-card notable muted">
+          <div class="fc-header">
+            <div class="fc-header-left">
+              <span class="severity-badge notable">Notable</span>
+              <span class="fc-category">Risk</span>
+              <span class="fc-clause">Intellectual Property (§9)</span>
+            </div>
+            <div class="fc-header-right">
+              <span class="status-badge accepted">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                Accepted
+              </span>
+            </div>
+          </div>
+          <p class="fc-finding">All deliverable IP vests in BlackRock. Wise receives only a non-exclusive, non-transferable license for internal use.</p>
+          <div class="accepted-note">"Standard for advisory services — we don't need ownership of BlackRock's models."</div>
+        </div>
+
+        <!-- ─── Pre-signing alert (inline) ───────────────────── -->
+        <div class="alert-row">
+          <svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div>
+            <div class="alert-type">Missing exhibit</div>
+            <div class="alert-desc">Exhibit B (Fee Schedule) is referenced in §5 but not attached to the document.</div>
+          </div>
+        </div>
+
+        <!-- ─── §10 Force Majeure — OK ───────────────────────── -->
+        <div class="clause-ok ok-clause">
+          <svg class="clause-ok-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span class="clause-ok-name">Force Majeure (§10)</span>
+          <span class="clause-ok-summary">Standard mutual force majeure, includes pandemic.</span>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="panel-footer">
+      <p>AI analysis is informational only — not legal advice. Review with qualified counsel.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+  function toggleSummary() {
+    const summary = document.getElementById('exec-summary');
+    const text = document.getElementById('toggle-text');
+    const icon = document.getElementById('toggle-icon');
+    if (summary.classList.contains('collapsed')) {
+      summary.classList.remove('collapsed');
+      text.textContent = 'Hide summary';
+      icon.innerHTML = '<polyline points="18 15 12 9 6 15"/>';
+    } else {
+      summary.classList.add('collapsed');
+      text.textContent = 'Show summary';
+      icon.innerHTML = '<polyline points="6 9 12 15 18 9"/>';
+    }
+  }
+
+  function toggleOkClauses() {
+    const checked = document.getElementById('show-ok').checked;
+    document.querySelectorAll('.ok-clause').forEach(el => {
+      el.style.display = checked ? 'flex' : 'none';
+    });
+  }
+</script>
+
+</body>
+</html>
