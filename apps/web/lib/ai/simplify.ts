@@ -100,13 +100,18 @@ export function computeSimplifyHash(
 export function buildSimplifyPrompt(
   selectedText: string,
   contractType: string | null,
+  partyNames?: { userPartyName: string; counterpartyName: string } | null,
 ): { system: string; user: string } {
   const contractContext = contractType
     ? `Contract type: ${contractType}.`
     : "Contract type: unknown.";
 
-  const system = `You translate contract clauses into plain English. ${contractContext}
+  const partyContext = partyNames
+    ? `You are advising ${partyNames.userPartyName}. The counterparty is ${partyNames.counterpartyName}. Frame translations from ${partyNames.userPartyName}'s perspective — use "you" for their obligations and rights, and refer to the counterparty by name.`
+    : "";
 
+  const system = `You translate contract clauses into plain English. ${contractContext}
+${partyContext ? `\n${partyContext}\n` : ""}
 Rules:
 - Plain, jargon-free English. No legalese.
 - Accurate to the legal meaning.

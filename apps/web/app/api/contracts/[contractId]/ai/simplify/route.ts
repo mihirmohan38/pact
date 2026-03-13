@@ -122,9 +122,16 @@ export async function POST(request: NextRequest, { params }: Params) {
   // ── Stream from Haiku ──────────────────────────────────────────────────
   // Return an SSE stream so the popover can show text as it arrives.
 
+  // Inject party names from the contract row (set during import or party confirmation).
+  const partyNames =
+    context.contract.userPartyName && context.contract.counterpartyName
+      ? { userPartyName: context.contract.userPartyName, counterpartyName: context.contract.counterpartyName }
+      : null;
+
   const prompt = buildSimplifyPrompt(
     validation.trimmedText!,
     contractType ?? null,
+    partyNames,
   );
   const model = AI_MODELS.translation;
   const maxTokens = AI_MAX_TOKENS.translation;

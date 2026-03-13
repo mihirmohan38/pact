@@ -180,6 +180,27 @@ describe("buildSimplifyPrompt", () => {
     expect(prompt.system).not.toContain("JSON");
     expect(prompt.system).not.toContain("json");
   });
+
+  it("includes party context when party names are provided", () => {
+    const prompt = buildSimplifyPrompt(sampleText, "MSA", {
+      userPartyName: "Acme Corp",
+      counterpartyName: "Wise US Assets Inc.",
+    });
+    expect(prompt.system).toContain("Acme Corp");
+    expect(prompt.system).toContain("Wise US Assets Inc.");
+    expect(prompt.system).toContain("advising Acme Corp");
+  });
+
+  it("omits party context when party names are null", () => {
+    const prompt = buildSimplifyPrompt(sampleText, "MSA", null);
+    expect(prompt.system).not.toContain("advising");
+    expect(prompt.system).not.toContain("counterparty is");
+  });
+
+  it("omits party context when party names are not provided", () => {
+    const prompt = buildSimplifyPrompt(sampleText, "MSA");
+    expect(prompt.system).not.toContain("advising");
+  });
 });
 
 // ─── Translation Result Schema ──────────────────────────────────────────────
