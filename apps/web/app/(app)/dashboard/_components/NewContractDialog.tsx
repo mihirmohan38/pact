@@ -11,11 +11,12 @@
  * Party detection happens silently during import (regex sets names on
  * the contract row). The Haiku quick scan runs in the background and
  * the party confirmation dialog appears in the editor once results land.
+ *
+ * Import logic is shared with GlobalDropZone via useContractImport hook.
  */
 
 import { useRef, useState, useCallback } from "react";
 import { Plus, Upload, FileText } from "lucide-react";
-import { useRouter } from "next/navigation";
 import {
   Dialog,
   DialogContent,
@@ -23,143 +24,23 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useContractImport } from "./useContractImport";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-type DialogState =
-  | { step: "idle" }
-  | { step: "ready" }
-  | { step: "creating" }
-  | { step: "importing" }
-  | { step: "done" };
 
 interface NewContractDialogProps {
   orgId: string;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/** Strip .docx extension and replace underscores/hyphens with spaces. */
-function titleFromFilename(filename: string): string {
-  return filename
-    .replace(/\.docx$/i, "")
-    .replace(/[_-]+/g, " ")
-    .trim();
-}
-
 // ─── NewContractDialog ────────────────────────────────────────────────────────
 
 export function NewContractDialog({ orgId }: NewContractDialogProps) {
-  const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { importFile, startBlank, isImporting, label, error, reset } =
+    useContractImport(orgId);
 
-  const [state, setState] = useState<DialogState>({ step: "idle" });
-  const [error, setError] = useState<string | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
-
-  const isOpen = state.step !== "idle" && state.step !== "done";
-  const isLoading = state.step === "creating" || state.step === "importing";
-
-  // ── Create contract (server handles title dedup) ──────────────────────────
-
-  const createContract = useCallback(
-    async (title?: string): Promise<string | null> => {
-      setState({ step: "creating" });
-      setError(null);
-
-      const res = await fetch(`/api/orgs/${orgId}/contracts`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: title || undefined,
-        }),
-      });
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "Unknown error" }));
-        setError(body.error ?? "Failed to create contract");
-        setState({ step: "ready" });
-        return null;
-      }
-
-      const { contract } = await res.json();
-      return contract.id;
-    },
-    [orgId]
-  );
-
-  // ── Start blank ───────────────────────────────────────────────────────────
-
-  const handleStartBlank = useCallback(async () => {
-    const contractId = await createContract();
-    if (!contractId) return;
-
-    setState({ step: "done" });
-    router.push(`/contracts/${contractId}`);
-  }, [createContract, router]);
-
-  // ── Import a file (from click or drag-drop) ───────────────────────────────
-
-  const importFile = useCallback(
-    async (file: File) => {
-      const title = titleFromFilename(file.name);
-
-      // 1. Create the contract record with the extracted title.
-      const contractId = await createContract(title);
-      if (!contractId) return;
-
-      // 2. Upload the .docx file.
-      setState({ step: "importing" });
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch(`/api/contracts/${contractId}/import`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: "Unknown error" }));
-        setError(
-          `Import failed: ${body.error ?? "Unknown error"}. Continuing with blank editor.`
-        );
-        setState({ step: "done" });
-        router.push(`/contracts/${contractId}`);
-        return;
-      }
-
-      // Store the Tiptap JSON in sessionStorage so the editor can apply it
-      // on first connect. The editor reads this key on the first "connected"
-      // event and calls setContent() if the doc is empty.
-      try {
-        const body = await res.json();
-        if (body.json) {
-          sessionStorage.setItem(
-            `pact-import-${contractId}`,
-            JSON.stringify({
-              json: body.json,
-              docDefaultFont: body.docDefaultFont ?? null,
-              pageSetup: body.pageSetup ?? null,
-            })
-          );
-        }
-      } catch {
-        // sessionStorage write failure — editor will open blank.
-      }
-
-      // Signal editor to show party confirmation card immediately
-      // (quick scan is still running in background).
-      try {
-        sessionStorage.setItem(`pact-quickscan-pending-${contractId}`, "1");
-      } catch {
-        // Non-critical — card will still appear on returning visit via DB check.
-      }
-
-      setState({ step: "done" });
-      router.push(`/contracts/${contractId}`);
-    },
-    [createContract, router]
-  );
 
   // ── File input handler (click-to-upload path) ─────────────────────────────
 
@@ -178,15 +59,15 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
     [importFile]
   );
 
-  // ── Drag-and-drop handlers ────────────────────────────────────────────────
+  // ── Drag-and-drop handlers (within the dialog) ─────────────────────────────
 
   const handleDragOver = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!isLoading) setIsDragOver(true);
+      if (!isImporting) setIsDragOver(true);
     },
-    [isLoading]
+    [isImporting]
   );
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
@@ -201,7 +82,7 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
       e.stopPropagation();
       setIsDragOver(false);
 
-      if (isLoading) return;
+      if (isImporting) return;
 
       const file = e.dataTransfer.files?.[0];
       if (!file) return;
@@ -212,36 +93,27 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
         file.type !==
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       ) {
-        setError("Only .docx files are supported.");
         return;
       }
 
       importFile(file);
     },
-    [isLoading, importFile]
+    [isImporting, importFile]
   );
 
   // ── Open/close ────────────────────────────────────────────────────────────
 
   const handleOpen = () => {
-    setError(null);
+    reset();
     setIsDragOver(false);
-    setState({ step: "ready" });
+    setIsOpen(true);
   };
 
   const handleClose = () => {
-    if (isLoading) return; // prevent closing mid-request
-    setState({ step: "idle" });
+    if (isImporting) return; // prevent closing mid-request
+    setIsOpen(false);
+    reset();
   };
-
-  // ── Loading label ─────────────────────────────────────────────────────────
-
-  const loadingLabel =
-    state.step === "creating"
-      ? "Creating…"
-      : state.step === "importing"
-        ? "Importing…"
-        : null;
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -270,19 +142,19 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
 
           <div className="py-4">
             {/* Loading state */}
-            {isLoading && (
+            {isImporting && (
               <div className="flex items-center justify-center py-8">
-                <p className="text-sm text-muted-foreground">{loadingLabel}</p>
+                <p className="text-sm text-muted-foreground">{label}</p>
               </div>
             )}
 
             {/* Ready state — buttons + drop zone */}
-            {!isLoading && (
+            {!isImporting && (
               <div
                 className={`
                   flex flex-col items-center gap-5 rounded-xl border-2 border-dashed
                   px-6 py-8 transition-colors
-                  ${isDragOver ? "border-primary bg-primary/5" : "border-border"}
+                  ${isDragOver ? "border-foreground/30 bg-muted/50" : "border-border"}
                 `}
               >
                 <div className="flex flex-col items-center gap-1.5 text-center">
@@ -304,7 +176,7 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
                     <Upload className="h-3.5 w-3.5" strokeWidth={2.5} />
                     Upload .docx
                   </Button>
-                  <Button onClick={handleStartBlank}>Start blank</Button>
+                  <Button onClick={startBlank}>Start blank</Button>
                 </div>
               </div>
             )}

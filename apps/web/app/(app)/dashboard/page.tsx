@@ -32,6 +32,7 @@ import { requireSession } from "@/lib/auth-session";
 import { db, contracts, member, session as sessionTable, contractAccesses } from "@pact/db";
 import { eq, and, isNull, inArray, or } from "drizzle-orm";
 import { ContractList } from "./_components/ContractList";
+import { GlobalDropZone } from "./_components/GlobalDropZone";
 import { AppHeader } from "@/components/layout/AppHeader";
 import Link from "next/link";
 
@@ -232,25 +233,27 @@ export default async function DashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <AppHeader email={auth.user.email} orgId={activeOrgId} />
+    <GlobalDropZone orgId={activeOrgId}>
+      <div className="min-h-screen bg-background">
+        <AppHeader email={auth.user.email} orgId={activeOrgId} />
 
-      <main className="mx-auto max-w-5xl px-6 py-10">
-        <h1 className="mb-6 text-2xl font-semibold tracking-tight">
-          All contracts
-        </h1>
-        <ContractList contracts={contractRows} />
+        <main className="mx-auto max-w-5xl px-6 py-10">
+          <h1 className="mb-6 text-2xl font-semibold tracking-tight">
+            All contracts
+          </h1>
+          <ContractList contracts={contractRows} />
 
-        {sharedContracts.length > 0 && (
-          <>
-            <h2 className="mb-6 mt-10 text-xl font-semibold tracking-tight text-foreground">
-              Shared with you
-            </h2>
-            <ContractList contracts={sharedContracts} />
-          </>
-        )}
-      </main>
-    </div>
+          {sharedContracts.length > 0 && (
+            <>
+              <h2 className="mb-6 mt-10 text-xl font-semibold tracking-tight text-foreground">
+                Shared with you
+              </h2>
+              <ContractList contracts={sharedContracts} />
+            </>
+          )}
+        </main>
+      </div>
+    </GlobalDropZone>
   );
 }
 
