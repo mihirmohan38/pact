@@ -10,10 +10,20 @@
  * the resulting Yjs state automatically on the next sync.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, comments, commentThreads, redlines } from "@pact/db";
+import { db, comments, commentThreads, contracts, redlines } from "@pact/db";
+import { eq } from "drizzle-orm";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
 import { DocxImporter } from "@/lib/docx-importer";
+import { extractTextContent } from "@/lib/ai/hash";
+import {
+  detectPartiesFromPreamble,
+  isGenericPartyName,
+  extractQuickScanInput,
+  fuzzyMatchOrgName,
+  quickScanThrottle,
+} from "@/lib/ai/party-detection";
+import { runQuickScan } from "@/lib/ai/quick-scan";
 
 type Params = { params: Promise<{ contractId: string }> };
 
@@ -147,8 +157,62 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
   }
 
-  // Return both the Tiptap JSON (used by the editor immediately) and the
-  // metadata (stored by the client / surfaced in contract details — Phase 2).
+  // ── Party Detection (v2) ─────────────────────────────────────────────
+  // Tier 1: Regex extraction from contract preamble (~0ms, synchronous).
+  //   If regex finds the org name → silently set userPartyName +
+  //   counterpartyName on the contract row. No user-facing prompt.
+  // Tier 2: Haiku quick scan (~3-5s, fire-and-forget background).
+  //   Returns proper party names, contract type, risk. Stored on the
+  //   contract row. Editor shows confirmation dialog when results land.
+
+  const plainText = extractTextContent(importResult.content);
+  const orgName = context.contract.orgId
+    ? (await db.query.organization.findFirst({
+        where: (org, { eq }) => eq(org.id, context.contract.orgId),
+        columns: { name: true },
+      }))?.name ?? ""
+    : "";
+
+  // Tier 1: Regex party detection (instant, silent)
+  const preambleText = plainText.slice(0, 1000);
+  const detectedParties = detectPartiesFromPreamble(preambleText, orgName);
+
+  const regexFoundRealNames =
+    detectedParties !== null &&
+    !isGenericPartyName(detectedParties.user) &&
+    !isGenericPartyName(detectedParties.counterparty);
+
+  // Silently set party names on the contract row if regex found real names
+  if (regexFoundRealNames && detectedParties) {
+    await db
+      .update(contracts)
+      .set({
+        userPartyName: detectedParties.user,
+        counterpartyName: detectedParties.counterparty,
+      })
+      .where(eq(contracts.id, contractId));
+  }
+
+  // Tier 2: Fire-and-forget quick scan (background, ~3-5s)
+  // Always fires (unless rate-limited) — results land on contract row.
+  // Pass regex-found org name as hint so Haiku can confirm + find counterparty.
+  if (!quickScanThrottle.isExceeded(context.contract.orgId)) {
+    const regexHint = regexFoundRealNames && detectedParties
+      ? detectedParties.user
+      : undefined;
+
+    void runQuickScanAndStore(
+      contractId,
+      plainText,
+      orgName,
+      regexHint,
+      log
+    ).catch((err) => {
+      console.error("[quick-scan] Background quick scan failed:", err);
+      log.warn({ event: "quick_scan.failed", contractId, err: String(err) });
+    });
+  }
+
   return NextResponse.json({
     json: importResult.content,
     metadata: importResult.metadata,
@@ -156,5 +220,46 @@ export async function POST(request: NextRequest, { params }: Params) {
     redlineCount: importResult.redlines.length,
     docDefaultFont: importResult.docDefaultFont,
     pageSetup: importResult.pageSetup,
+  });
+}
+
+// ─── Background Quick Scan ──────────────────────────────────────────────────
+
+/**
+ * Runs the Haiku quick scan in the background and stores results on the
+ * contract row. Non-blocking — the import response has already been sent.
+ *
+ * The quick scan returns userPartyName/counterpartyName directly. If these
+ * differ from what regex set, they overwrite — Haiku is more reliable.
+ */
+async function runQuickScanAndStore(
+  contractId: string,
+  plainText: string,
+  orgName: string,
+  regexHint: string | undefined,
+  log: ReturnType<typeof createChildLogger>
+) {
+  const smartText = extractQuickScanInput(plainText);
+  const quickScan = await runQuickScan(smartText, orgName, regexHint);
+
+  // Store quick scan JSONB + update party names and contract type
+  await db
+    .update(contracts)
+    .set({
+      quickScan,
+      contractType: quickScan.contractType,
+      // Haiku-identified party names — overwrites regex if different
+      ...(quickScan.userPartyName ? { userPartyName: quickScan.userPartyName } : {}),
+      ...(quickScan.counterpartyName ? { counterpartyName: quickScan.counterpartyName } : {}),
+    })
+    .where(eq(contracts.id, contractId));
+
+  log.info({
+    event: "quick_scan.completed",
+    contractId,
+    contractType: quickScan.contractType,
+    userPartyName: quickScan.userPartyName,
+    counterpartyName: quickScan.counterpartyName,
+    riskLevel: quickScan.overallRisk,
   });
 }

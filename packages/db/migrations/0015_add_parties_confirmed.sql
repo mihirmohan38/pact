@@ -1,0 +1,1 @@
+ALTER TABLE "contracts" ADD COLUMN "parties_confirmed" boolean DEFAULT false;

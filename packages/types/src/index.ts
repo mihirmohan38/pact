@@ -123,6 +123,8 @@ export const UpdateContractSchema = z.object({
   // v2: Party names — set during import (regex detection) or via party confirmation dialog
   userPartyName: z.string().max(200).optional(),
   counterpartyName: z.string().max(200).optional(),
+  // True after user explicitly confirms parties in the confirmation dialog
+  partiesConfirmed: z.boolean().optional(),
 });
 
 export const CreateCommentSchema = z.object({

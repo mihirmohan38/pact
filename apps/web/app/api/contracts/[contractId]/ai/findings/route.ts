@@ -1,12 +1,15 @@
 /**
  * PATCH /api/contracts/[contractId]/ai/findings
  *
- * Update finding actions (dismissed/applied) for a specific analysis row.
- * Called by the frontend when a user dismisses or applies a finding —
- * debounced to batch rapid clicks into a single request.
+ * Update finding actions for a specific analysis row.
+ * Called by the frontend when a user dismisses, applies, or accepts
+ * risk on a finding — debounced to batch rapid clicks into a single request.
  *
- * Request body:
- *   { analysisId: string, actions: Record<string, "dismissed" | "applied"> }
+ * Request body (v2 — composite keys + object values):
+ *   {
+ *     analysisId: string,
+ *     actions: Record<string, { action: "dismissed" | "applied" | "accepted_risk"; note?: string }>
+ *   }
  *
  * Security: validates that the analysisId belongs to the given contractId
  * before updating. Requires editor/owner role (viewers cannot modify).
@@ -18,9 +21,14 @@ import { updateFindingActions } from "@/lib/ai/cache";
 
 type Params = { params: Promise<{ contractId: string }> };
 
+const findingActionSchema = z.object({
+  action: z.enum(["dismissed", "applied", "accepted_risk"]),
+  note: z.string().optional(),
+});
+
 const patchSchema = z.object({
   analysisId: z.string().uuid(),
-  actions: z.record(z.string(), z.enum(["dismissed", "applied"])),
+  actions: z.record(z.string(), findingActionSchema),
 });
 
 export async function PATCH(request: NextRequest, { params }: Params) {
@@ -53,7 +61,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   const { analysisId, actions } = parsed.data;
 
-  const updated = await updateFindingActions(analysisId, contractId, actions);
+  const updated = await updateFindingActions(analysisId, contractId, actions as Record<string, import("@/lib/ai/walkthrough").FindingAction>);
   if (!updated) {
     return NextResponse.json(
       { error: "Analysis not found for this contract" },

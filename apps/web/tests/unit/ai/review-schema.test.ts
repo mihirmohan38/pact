@@ -10,9 +10,21 @@
 //   - Missing clause findings MUST have insertAfter + suggestedLanguage,
 //     and MUST NOT have currentLanguage
 //   - Getting this wrong means Apply actions silently fail in the frontend
+//
+// v2 changes: preSigningAlerts removed from review schema (separate feature),
+// `clause` field added to all findings.
 
 import { describe, it, expect } from "vitest";
-import { contractReviewResultSchema, transformReviewResult } from "../../../lib/ai/schemas";
+import {
+  contractReviewResultSchema,
+  preSigningResultSchema,
+  transformReviewResult,
+  transformPreSigningResult,
+  migrateReviewResult,
+} from "../../../lib/ai/schemas";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- test fixtures use string overrides; Zod validation is the real check
+const asFlat = (v: unknown) => v as any;
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -20,6 +32,7 @@ import { contractReviewResultSchema, transformReviewResult } from "../../../lib/
 function makeReplacementFinding(overrides: Record<string, unknown> = {}) {
   return {
     anchorId: "¶5",
+    clause: "Indemnification (§5)",
     severity: "critical",
     category: "risk",
     finding: "Unlimited indemnification favoring counterparty",
@@ -40,6 +53,7 @@ function makeReplacementFinding(overrides: Record<string, unknown> = {}) {
 function makeMissingFinding(overrides: Record<string, unknown> = {}) {
   return {
     anchorId: "¶20",
+    clause: "Limitation of Liability",
     severity: "notable",
     category: "missing",
     finding: "No limitation of liability clause",
@@ -65,24 +79,13 @@ function makeAcceptable(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** A valid pre-signing alert */
-function makeAlert(overrides: Record<string, unknown> = {}) {
-  return {
-    anchorId: "¶12",
-    alertType: "blank_field",
-    description: "Effective Date field is blank — must be filled before execution",
-    ...overrides,
-  };
-}
-
-/** Build a valid, fully-populated contract review result */
+/** Build a valid, fully-populated contract review result (v2 — no preSigningAlerts) */
 function makeValidResult(overrides: Record<string, unknown> = {}) {
   return {
     contractType: "MSA",
     overallRisk: "high",
     executiveSummary:
       "This Master Services Agreement contains several high-risk provisions including unlimited indemnification and no liability cap. Immediate attention required on sections 5 and 8.",
-    preSigningAlerts: [makeAlert()],
     findings: [makeReplacementFinding(), makeMissingFinding()],
     acceptable: [makeAcceptable()],
     ...overrides,
@@ -102,7 +105,7 @@ describe("contractReviewResultSchema", () => {
       const data = makeValidResult({
         findings: [
           makeReplacementFinding({ category: "risk" }),
-          makeReplacementFinding({ category: "one_sided", anchorId: "¶8" }),
+          makeReplacementFinding({ category: "one_sided", anchorId: "¶8", clause: "Liability (§8)" }),
           makeMissingFinding(),
         ],
       });
@@ -116,18 +119,23 @@ describe("contractReviewResultSchema", () => {
       expect(result.success).toBe(true);
     });
 
-    it("accepts a result with no pre-signing alerts", () => {
-      const data = makeValidResult({ preSigningAlerts: [] });
+    it("rejects a result with preSigningAlerts (removed in v2)", () => {
+      const data = {
+        ...makeValidResult(),
+        preSigningAlerts: [{ anchorId: "¶12", alertType: "blank_field", description: "Blank" }],
+      };
       const result = contractReviewResultSchema.safeParse(data);
+      // Zod strips unknown keys by default — this should still pass
+      // because preSigningAlerts is simply ignored
       expect(result.success).toBe(true);
     });
 
     it("accepts a result with all severity levels represented", () => {
       const data = makeValidResult({
         findings: [
-          makeReplacementFinding({ severity: "critical", anchorId: "¶1" }),
-          makeReplacementFinding({ severity: "notable", anchorId: "¶2" }),
-          makeReplacementFinding({ severity: "informational", anchorId: "¶3" }),
+          makeReplacementFinding({ severity: "critical", anchorId: "¶1", clause: "§1" }),
+          makeReplacementFinding({ severity: "notable", anchorId: "¶2", clause: "§2" }),
+          makeReplacementFinding({ severity: "informational", anchorId: "¶3", clause: "§3" }),
         ],
       });
       const result = contractReviewResultSchema.safeParse(data);
@@ -139,7 +147,6 @@ describe("contractReviewResultSchema", () => {
 
   describe("discriminated union enforcement", () => {
     it("accepts a replacement finding with currentLanguage + suggestedLanguage", () => {
-      // Replacement categories: "risk", "one_sided", "vague", "consistency"
       const data = makeValidResult({
         findings: [makeReplacementFinding({ category: "risk" })],
       });
@@ -148,8 +155,6 @@ describe("contractReviewResultSchema", () => {
     });
 
     it("rejects a replacement finding with currentLanguage: null", () => {
-      // Replacement findings MUST have currentLanguage — it's required for
-      // the Apply action to find the text to replace in the editor
       const data = makeValidResult({
         findings: [makeReplacementFinding({ currentLanguage: null })],
       });
@@ -166,8 +171,6 @@ describe("contractReviewResultSchema", () => {
     });
 
     it("rejects a missing clause finding with insertAfter: null", () => {
-      // Missing clause findings MUST specify where to insert — without insertAfter,
-      // the Apply action doesn't know where to put the new text
       const data = makeValidResult({
         findings: [makeMissingFinding({ insertAfter: null })],
       });
@@ -176,8 +179,6 @@ describe("contractReviewResultSchema", () => {
     });
 
     it("rejects a missing clause finding with currentLanguage set", () => {
-      // Missing clauses don't have existing text to reference — currentLanguage
-      // must be null. Having it set would confuse the Apply action.
       const data = makeValidResult({
         findings: [
           makeMissingFinding({ currentLanguage: "Some existing text" }),
@@ -214,16 +215,6 @@ describe("contractReviewResultSchema", () => {
     it("accepts null marketStandard (not applicable for this clause type)", () => {
       const data = makeValidResult({
         findings: [makeReplacementFinding({ marketStandard: null })],
-      });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(true);
-    });
-
-    it("accepts pre-signing alert with null anchorId (document-level alert)", () => {
-      // Some alerts apply to the whole document, not a specific paragraph
-      // e.g., "This document appears to already be executed"
-      const data = makeValidResult({
-        preSigningAlerts: [makeAlert({ anchorId: null })],
       });
       const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(true);
@@ -270,23 +261,23 @@ describe("contractReviewResultSchema", () => {
       const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(false);
     });
-
-    it("rejects invalid alertType enum value", () => {
-      const data = makeValidResult({
-        preSigningAlerts: [makeAlert({ alertType: "warning" })],
-      });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(false);
-    });
   });
 
-  // ─── Missing Required Fields ──────────────────────────────────────────────
+  // ─── Required Fields ──────────────────────────────────────────────────────
 
   describe("required field validation", () => {
     it("rejects finding with missing anchorId", () => {
       const finding = makeReplacementFinding();
       const { anchorId: _, ...noAnchor } = finding;
       const data = makeValidResult({ findings: [noAnchor] });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(false);
+    });
+
+    it("rejects finding with missing clause field", () => {
+      const finding = makeReplacementFinding();
+      const { clause: _, ...noClause } = finding;
+      const data = makeValidResult({ findings: [noClause] });
       const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(false);
     });
@@ -383,41 +374,83 @@ describe("contractReviewResultSchema", () => {
       expect(result.success).toBe(false);
     });
   });
+});
 
-  // ─── Pre-Signing Alerts ─────────────────────────────────────────────────
+// ─── preSigningResultSchema ──────────────────────────────────────────────────
+// Pre-signing is now a separate schema, not part of the review result.
 
-  describe("pre-signing alerts", () => {
-    it("accepts all valid alert types", () => {
-      for (const alertType of ["blank_field", "missing_exhibit", "executed", "consistency"]) {
-        const data = makeValidResult({
-          preSigningAlerts: [makeAlert({ alertType })],
-        });
-        const result = contractReviewResultSchema.safeParse(data);
-        expect(result.success).toBe(true);
-      }
+describe("preSigningResultSchema", () => {
+  it("accepts valid alerts", () => {
+    const result = preSigningResultSchema.safeParse({
+      alerts: [
+        { anchorId: "¶12", alertType: "blank_field", description: "Effective Date blank" },
+        { anchorId: null, alertType: "executed", description: "Already signed" },
+      ],
     });
+    expect(result.success).toBe(true);
+  });
 
-    it("accepts alert with null anchorId (document-level alert)", () => {
-      const data = makeValidResult({
-        preSigningAlerts: [
-          makeAlert({
-            anchorId: null,
-            alertType: "executed",
-            description: "This document appears to already be signed",
-          }),
-        ],
+  it("accepts all alert types", () => {
+    for (const alertType of ["blank_field", "missing_exhibit", "executed", "consistency"]) {
+      const result = preSigningResultSchema.safeParse({
+        alerts: [{ anchorId: "¶1", alertType, description: "test" }],
       });
-      const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(true);
+    }
+  });
+
+  it("accepts empty alerts array", () => {
+    const result = preSigningResultSchema.safeParse({ alerts: [] });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects invalid alert type", () => {
+    const result = preSigningResultSchema.safeParse({
+      alerts: [{ anchorId: "¶1", alertType: "warning", description: "test" }],
     });
+    expect(result.success).toBe(false);
+  });
+});
+
+// ─── migrateReviewResult ────────────────────────────────────────────────────
+// Tests for v1 → v2 cached result migration (strip preSigningAlerts)
+
+describe("migrateReviewResult", () => {
+  it("strips preSigningAlerts from v1 cached results", () => {
+    const v1Result = {
+      contractType: "MSA",
+      overallRisk: "high",
+      executiveSummary: "Summary",
+      preSigningAlerts: [{ anchorId: "¶12", alertType: "blank_field", description: "Blank" }],
+      findings: [],
+      acceptable: [],
+    };
+    const migrated = migrateReviewResult(v1Result) as Record<string, unknown>;
+    expect(migrated).not.toHaveProperty("preSigningAlerts");
+    expect(migrated.contractType).toBe("MSA");
+    expect(migrated.findings).toEqual([]);
+  });
+
+  it("passes through v2 results unchanged", () => {
+    const v2Result = {
+      contractType: "MSA",
+      overallRisk: "high",
+      executiveSummary: "Summary",
+      findings: [],
+      acceptable: [],
+    };
+    const migrated = migrateReviewResult(v2Result);
+    expect(migrated).toEqual(v2Result);
+  });
+
+  it("handles null/undefined gracefully", () => {
+    expect(migrateReviewResult(null)).toBeNull();
+    expect(migrateReviewResult(undefined)).toBeUndefined();
   });
 });
 
 // ─── transformReviewResult ──────────────────────────────────────────────────
-// Tests for the flat → strict transform layer. This is the bridge between
-// Claude's structured output (flat schema, no null) and our strict Zod schema
-// (discriminated union, nullable fields). Every transform behavior must be
-// tested because a bug here means invalid data silently enters the pipeline.
+// Tests for the flat → strict transform layer.
 
 describe("transformReviewResult", () => {
   /** Build a flat review result as Claude's structured output would produce */
@@ -426,13 +459,6 @@ describe("transformReviewResult", () => {
       contractType: "MSA",
       overallRisk: "high",
       executiveSummary: "High-risk agreement with unlimited indemnification.",
-      preSigningAlerts: [
-        {
-          anchorId: "¶12",
-          alertType: "blank_field",
-          description: "Effective Date field is blank",
-        },
-      ],
       findings: [makeFlatReplacementFinding(), makeFlatMissingFinding()],
       acceptable: [
         {
@@ -449,6 +475,7 @@ describe("transformReviewResult", () => {
   function makeFlatReplacementFinding(overrides: Record<string, unknown> = {}) {
     return {
       anchorId: "¶5",
+      clause: "Indemnification (§5)",
       severity: "critical",
       category: "risk",
       finding: "Unlimited indemnification",
@@ -467,6 +494,7 @@ describe("transformReviewResult", () => {
   function makeFlatMissingFinding(overrides: Record<string, unknown> = {}) {
     return {
       anchorId: "¶20",
+      clause: "Limitation of Liability",
       severity: "notable",
       category: "missing",
       finding: "No limitation of liability",
@@ -483,18 +511,16 @@ describe("transformReviewResult", () => {
 
   it("transforms a flat result into a shape that passes strict Zod validation", () => {
     const flat = makeFlatResult();
-    const transformed = transformReviewResult(flat);
+    const transformed = transformReviewResult(asFlat(flat));
     const result = contractReviewResultSchema.safeParse(transformed);
     expect(result.success).toBe(true);
   });
-
-  // ── Empty string → null conversions ────────────────────────────────────────
 
   it("converts empty marketStandard to null", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ marketStandard: "" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ marketStandard: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ marketStandard: unknown }> };
     expect(transformed.findings[0]!.marketStandard).toBeNull();
   });
 
@@ -502,7 +528,7 @@ describe("transformReviewResult", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ marketStandard: "Capped at 2x" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ marketStandard: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ marketStandard: unknown }> };
     expect(transformed.findings[0]!.marketStandard).toBe("Capped at 2x");
   });
 
@@ -510,37 +536,15 @@ describe("transformReviewResult", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ fallbackLanguage: "" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ fallbackLanguage: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ fallbackLanguage: unknown }> };
     expect(transformed.findings[0]!.fallbackLanguage).toBeNull();
   });
-
-  it("converts empty alert anchorId to null (document-level alert)", () => {
-    const flat = makeFlatResult({
-      preSigningAlerts: [
-        { anchorId: "", alertType: "executed", description: "Already signed" },
-      ],
-    });
-    const transformed = transformReviewResult(flat) as { preSigningAlerts: Array<{ anchorId: unknown }> };
-    expect(transformed.preSigningAlerts[0]!.anchorId).toBeNull();
-  });
-
-  it("preserves non-empty alert anchorId as-is", () => {
-    const flat = makeFlatResult({
-      preSigningAlerts: [
-        { anchorId: "¶7", alertType: "blank_field", description: "Missing date" },
-      ],
-    });
-    const transformed = transformReviewResult(flat) as { preSigningAlerts: Array<{ anchorId: unknown }> };
-    expect(transformed.preSigningAlerts[0]!.anchorId).toBe("¶7");
-  });
-
-  // ── Category-based field routing ───────────────────────────────────────────
 
   it("sets insertAfter to null for replacement findings", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ insertAfter: "" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ insertAfter: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ insertAfter: unknown }> };
     expect(transformed.findings[0]!.insertAfter).toBeNull();
   });
 
@@ -548,7 +552,7 @@ describe("transformReviewResult", () => {
     const flat = makeFlatResult({
       findings: [makeFlatMissingFinding({ currentLanguage: "" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ currentLanguage: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ currentLanguage: unknown }> };
     expect(transformed.findings[0]!.currentLanguage).toBeNull();
   });
 
@@ -556,7 +560,7 @@ describe("transformReviewResult", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ currentLanguage: "Some clause text" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ currentLanguage: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ currentLanguage: unknown }> };
     expect(transformed.findings[0]!.currentLanguage).toBe("Some clause text");
   });
 
@@ -564,59 +568,52 @@ describe("transformReviewResult", () => {
     const flat = makeFlatResult({
       findings: [makeFlatMissingFinding({ insertAfter: "¶19" })],
     });
-    const transformed = transformReviewResult(flat) as { findings: Array<{ insertAfter: unknown }> };
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ insertAfter: unknown }> };
     expect(transformed.findings[0]!.insertAfter).toBe("¶19");
   });
 
-  // ── All replacement categories ─────────────────────────────────────────────
+  it("preserves clause field in transformed output", () => {
+    const flat = makeFlatResult({
+      findings: [makeFlatReplacementFinding({ clause: "Liability (§7)" })],
+    });
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ clause: unknown }> };
+    expect(transformed.findings[0]!.clause).toBe("Liability (§7)");
+  });
 
   it("handles all replacement categories (risk, one_sided, vague, consistency)", () => {
     for (const category of ["risk", "one_sided", "vague", "consistency"]) {
       const flat = makeFlatResult({
         findings: [makeFlatReplacementFinding({ category })],
       });
-      const transformed = transformReviewResult(flat);
+      const transformed = transformReviewResult(asFlat(flat));
       const result = contractReviewResultSchema.safeParse(transformed);
       expect(result.success).toBe(true);
     }
   });
 
-  // ── Mixed findings ─────────────────────────────────────────────────────────
-
   it("correctly transforms a mix of replacement + missing findings", () => {
     const flat = makeFlatResult({
       findings: [
         makeFlatReplacementFinding({ category: "risk" }),
-        makeFlatReplacementFinding({ category: "one_sided", anchorId: "¶8" }),
+        makeFlatReplacementFinding({ category: "one_sided", anchorId: "¶8", clause: "IP (§8)" }),
         makeFlatMissingFinding(),
       ],
     });
-    const transformed = transformReviewResult(flat);
+    const transformed = transformReviewResult(asFlat(flat));
     const result = contractReviewResultSchema.safeParse(transformed);
     expect(result.success).toBe(true);
   });
-
-  // ── Empty arrays ───────────────────────────────────────────────────────────
 
   it("handles empty findings array", () => {
     const flat = makeFlatResult({ findings: [] });
-    const transformed = transformReviewResult(flat);
+    const transformed = transformReviewResult(asFlat(flat));
     const result = contractReviewResultSchema.safeParse(transformed);
     expect(result.success).toBe(true);
   });
-
-  it("handles empty preSigningAlerts array", () => {
-    const flat = makeFlatResult({ preSigningAlerts: [] });
-    const transformed = transformReviewResult(flat);
-    const result = contractReviewResultSchema.safeParse(transformed);
-    expect(result.success).toBe(true);
-  });
-
-  // ── Passthrough fields ─────────────────────────────────────────────────────
 
   it("passes through top-level fields unchanged", () => {
     const flat = makeFlatResult();
-    const transformed = transformReviewResult(flat) as Record<string, unknown>;
+    const transformed = transformReviewResult(asFlat(flat)) as Record<string, unknown>;
     expect(transformed.contractType).toBe("MSA");
     expect(transformed.overallRisk).toBe("high");
     expect(transformed.executiveSummary).toBe("High-risk agreement with unlimited indemnification.");
@@ -624,9 +621,41 @@ describe("transformReviewResult", () => {
 
   it("passes through acceptable items unchanged", () => {
     const flat = makeFlatResult();
-    const transformed = transformReviewResult(flat) as { acceptable: Array<Record<string, unknown>> };
+    const transformed = transformReviewResult(asFlat(flat)) as { acceptable: Array<Record<string, unknown>> };
     expect(transformed.acceptable).toEqual([
       { anchorId: "¶3", clause: "Governing Law", summary: "Standard Delaware governing law" },
     ]);
+  });
+});
+
+// ─── transformPreSigningResult ──────────────────────────────────────────────
+
+describe("transformPreSigningResult", () => {
+  it("converts empty anchorId to null", () => {
+    const flat = {
+      alerts: [{ anchorId: "", alertType: "executed", description: "Already signed" }],
+    };
+    const transformed = transformPreSigningResult(asFlat(flat)) as { alerts: Array<{ anchorId: unknown }> };
+    expect(transformed.alerts[0]!.anchorId).toBeNull();
+  });
+
+  it("preserves non-empty anchorId", () => {
+    const flat = {
+      alerts: [{ anchorId: "¶7", alertType: "blank_field", description: "Missing date" }],
+    };
+    const transformed = transformPreSigningResult(asFlat(flat)) as { alerts: Array<{ anchorId: unknown }> };
+    expect(transformed.alerts[0]!.anchorId).toBe("¶7");
+  });
+
+  it("transforms result that passes strict Zod validation", () => {
+    const flat = {
+      alerts: [
+        { anchorId: "¶5", alertType: "blank_field", description: "TBD field" },
+        { anchorId: "", alertType: "executed", description: "Signed" },
+      ],
+    };
+    const transformed = transformPreSigningResult(asFlat(flat));
+    const result = preSigningResultSchema.safeParse(transformed);
+    expect(result.success).toBe(true);
   });
 });

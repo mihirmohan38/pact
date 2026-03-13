@@ -384,6 +384,7 @@ describe("aiResultSchemas registry", () => {
       "obligations",
       "contradictions",
       "review",
+      "pre_signing",
     ];
     expect(Object.keys(aiResultSchemas).sort()).toEqual(expectedKeys.sort());
   });

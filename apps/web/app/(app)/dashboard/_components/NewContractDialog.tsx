@@ -147,12 +147,12 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
         // sessionStorage write failure — editor will open blank.
       }
 
-      // Signal the editor to show the party confirmation dialog once the
-      // background quick scan completes.
+      // Signal editor to show party confirmation card immediately
+      // (quick scan is still running in background).
       try {
-        sessionStorage.setItem(`pact-quickscan-${contractId}`, "pending");
+        sessionStorage.setItem(`pact-quickscan-pending-${contractId}`, "1");
       } catch {
-        // sessionStorage failure — editor will skip party confirmation.
+        // Non-critical — card will still appear on returning visit via DB check.
       }
 
       setState({ step: "done" });

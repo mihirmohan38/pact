@@ -50,7 +50,8 @@ export const AI_FEATURE_TYPES = [
   "obligations", // F6: Obligation extraction
   "contradictions", // F7: Internal contradiction detection
   "translation", // F5: Plain English translation (per-clause, cached by clause hash)
-  "review", // F8: Combined contract review — risk, one-sided, missing, pre-signing alerts
+  "review", // F8: Combined contract review — risk, one-sided, missing, acceptable clauses
+  "pre_signing", // F9: Pre-signing checks — blank fields, missing exhibits, execution status, consistency
 ] as const;
 export type AiFeatureType = (typeof AI_FEATURE_TYPES)[number];
 
@@ -113,12 +114,21 @@ export const contractAiAnalyses = pgTable(
     // Nullable because legacy rows pre-dating this column won't have it.
     textHash: text("text_hash"),
 
-    // Per-finding user actions (dismissed/applied) keyed by anchorId.
-    // Shape: { [anchorId: string]: "dismissed" | "applied" }
+    // Per-finding user actions keyed by composite key: "{source}:{anchorId}"
+    // (e.g. "review:¶7", "pre_signing:¶22").
+    //
+    // v2 shape: { [compositeKey: string]: { action: "dismissed" | "applied" | "accepted_risk"; note?: string } }
+    //
+    // Composite keys prevent collision when a pre-signing alert and a review
+    // finding reference the same paragraph. The runtime normalizer in
+    // walkthrough.ts handles legacy v1 rows (bare string values, non-prefixed keys).
+    //
     // Lives on the analysis row because actions are tightly coupled to a
     // specific analysis result — meaningless without it. On re-analysis,
     // the new row starts with null (clean slate) automatically.
-    findingActions: jsonb("finding_actions").$type<Record<string, "dismissed" | "applied">>(),
+    findingActions: jsonb("finding_actions").$type<
+      Record<string, { action: string; note?: string } | string>
+    >(),
   },
   (table) => [
     // The cache key — ensures at most one result per (contract, version, feature, party).

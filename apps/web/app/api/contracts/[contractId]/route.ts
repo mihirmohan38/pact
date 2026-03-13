@@ -55,6 +55,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (parsed.data.contractType !== undefined) updates.contractType = parsed.data.contractType;
   if (parsed.data.status !== undefined) updates.status = parsed.data.status;
   if (parsed.data.fontFamily !== undefined) updates.fontFamily = parsed.data.fontFamily;
+  if (parsed.data.userPartyName !== undefined) updates.userPartyName = parsed.data.userPartyName;
+  if (parsed.data.counterpartyName !== undefined) updates.counterpartyName = parsed.data.counterpartyName;
+  if (parsed.data.partiesConfirmed !== undefined) updates.partiesConfirmed = parsed.data.partiesConfirmed;
 
   const [updated] = await db
     .update(contracts)

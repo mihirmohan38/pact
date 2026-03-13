@@ -161,9 +161,61 @@ export const contradictionsResultSchema = z.object({
 });
 export type ContradictionsResult = z.infer<typeof contradictionsResultSchema>;
 
+// ─── Quick Scan (Haiku) ──────────────────────────────────────────────────────
+// Fast metadata extraction fired during .docx import. Produces party names,
+// contract type, risk level, executive summary, and top red flag headlines.
+// Stored as JSONB on the contracts table (not in ai_analyses).
+
+export const quickScanResultSchema = z.object({
+  /** The user's party name as identified in the contract. Empty string if unknown. */
+  userPartyName: z.string(),
+  /** The counterparty's name as identified in the contract. Empty string if unknown. */
+  counterpartyName: z.string(),
+  /** How the user's party is referred to in the contract (e.g. "Client", "Buyer"). Empty string if unknown. */
+  userDefinedTerm: z.string(),
+  /** How the counterparty is referred to in the contract (e.g. "Coinbase", "Provider"). Empty string if unknown. */
+  counterpartyDefinedTerm: z.string(),
+  /** AI-detected contract type, e.g. "Prime Brokerage Agreement" */
+  contractType: z.string(),
+  /** Overall risk assessment */
+  overallRisk: z.enum(["high", "medium", "low"]),
+  /** 3-5 bullet executive summary for instant orientation */
+  executiveSummary: z.array(z.string()).min(1).max(5),
+  /** Top 3 critical red flag headlines (one line each) */
+  topRedFlags: z.array(z.string()).max(3),
+});
+export type QuickScanResult = z.infer<typeof quickScanResultSchema>;
+
+// ─── F9: Pre-Signing Checks (Haiku) ─────────────────────────────────────────
+// Separate from review — factual document inspection, not legal analysis.
+// Manually triggered by the user. Uses Haiku for speed (~3-5s).
+
+const preSigningAlertSchema = z.object({
+  /** null for document-level alerts (e.g. "document appears already executed") */
+  anchorId: z.string().nullable(),
+  alertType: z.enum([
+    "blank_field",
+    "missing_exhibit",
+    "executed",
+    "consistency",
+  ]),
+  description: z.string(),
+});
+export type PreSigningAlert = z.infer<typeof preSigningAlertSchema>;
+
+export const preSigningResultSchema = z.object({
+  alerts: z.array(preSigningAlertSchema),
+});
+export type PreSigningResult = z.infer<typeof preSigningResultSchema>;
+
 // ─── F8: Contract Review (Combined Analysis) ───────────────────────────────
-// Single-pass analysis that produces all findings for a plain document:
-// risks, one-sided language, missing clauses, and pre-signing alerts.
+// Single-pass fintech-focused analysis that produces all findings for a
+// plain document: risks, one-sided language, vague terms, consistency
+// issues, missing clauses, and acceptable clause summaries.
+//
+// v2 changes: preSigningAlerts removed (separate feature now),
+// `clause` field added to findings for human-readable clause names in the
+// walkthrough UI (replaces raw ¶ anchor IDs).
 //
 // Uses a discriminated union on `category` so that each finding type has
 // the correct required/null fields — invalid states are unrepresentable.
@@ -174,6 +226,8 @@ export type ContradictionsResult = z.infer<typeof contradictionsResultSchema>;
 const reviewFindingBase = {
   /** Paragraph anchor from the extraction (e.g., "¶13") */
   anchorId: z.string(),
+  /** Human-readable clause name (e.g., "Limitation of Liability (§7)") */
+  clause: z.string(),
   severity: z.enum(["critical", "notable", "informational"]),
   /** One-line description of the issue */
   finding: z.string(),
@@ -237,34 +291,34 @@ const reviewAcceptableSchema = z.object({
 });
 export type ReviewAcceptable = z.infer<typeof reviewAcceptableSchema>;
 
-const preSigningAlertSchema = z.object({
-  /** null for document-level alerts (e.g. "document appears already executed") */
-  anchorId: z.string().nullable(),
-  alertType: z.enum([
-    "blank_field",
-    "missing_exhibit",
-    "executed",
-    "consistency",
-  ]),
-  description: z.string(),
-});
-export type PreSigningAlert = z.infer<typeof preSigningAlertSchema>;
-
 export const contractReviewResultSchema = z.object({
   /** AI-inferred contract type */
   contractType: z.string(),
   /** Overall risk assessment */
   overallRisk: z.enum(["high", "medium", "low"]),
-  /** 2-3 sentence executive summary */
+  /** Executive summary — includes liability exposure paragraph in v2 */
   executiveSummary: z.string(),
-  /** Pre-signing alerts (blank fields, missing exhibits, etc.) */
-  preSigningAlerts: z.array(preSigningAlertSchema),
   /** Flagged findings sorted by severity (critical first) */
   findings: z.array(reviewFindingSchema),
   /** Clauses reviewed and found acceptable */
   acceptable: z.array(reviewAcceptableSchema),
+  // NOTE: preSigningAlerts removed in v2 — separate feature now.
+  // See preSigningResultSchema above.
 });
 export type ContractReviewResult = z.infer<typeof contractReviewResultSchema>;
+
+/**
+ * Strips `preSigningAlerts` from v1 cached review results so they pass
+ * the updated Zod schema. Called in the cache read path.
+ */
+export function migrateReviewResult(raw: unknown): unknown {
+  if (raw && typeof raw === "object" && "preSigningAlerts" in raw) {
+    const { preSigningAlerts, ...rest } = raw as Record<string, unknown>;
+    void preSigningAlerts; // suppress unused warning
+    return rest;
+  }
+  return raw;
+}
 
 // ─── Schema Registry ────────────────────────────────────────────────────────────
 // Maps feature type keys to their Zod schemas. Used by:
@@ -281,6 +335,7 @@ export const aiResultSchemas = {
   obligations: obligationsResultSchema,
   contradictions: contradictionsResultSchema,
   review: contractReviewResultSchema,
+  pre_signing: preSigningResultSchema,
 } as const;
 
 // ─── Flat Schemas for Structured Output ──────────────────────────────────────
@@ -305,6 +360,7 @@ export const aiResultSchemas = {
  */
 const flatReviewFindingSchema = z.object({
   anchorId: z.string().describe("Paragraph anchor ID from the document, e.g. '¶13'. Must reference a real [¶N] marker."),
+  clause: z.string().describe("Human-readable clause name, e.g. 'Limitation of Liability (§7)'"),
   severity: z.enum(["critical", "notable", "informational"]),
   finding: z.string(),
   rationale: z.string(),
@@ -328,14 +384,21 @@ const flatPreSigningAlertSchema = z.object({
   description: z.string(),
 });
 
-/** Flat review result — fed to Claude's structured output API. */
+/**
+ * Flat review result — fed to Claude's structured output API.
+ * NOTE: preSigningAlerts removed in v2 — separate feature with its own schema.
+ */
 const flatContractReviewResultSchema = z.object({
   contractType: z.string(),
   overallRisk: z.enum(["high", "medium", "low"]),
   executiveSummary: z.string(),
-  preSigningAlerts: z.array(flatPreSigningAlertSchema),
   findings: z.array(flatReviewFindingSchema),
   acceptable: z.array(reviewAcceptableSchema),
+});
+
+/** Flat pre-signing result — fed to Claude's structured output API. */
+const flatPreSigningResultSchema = z.object({
+  alerts: z.array(flatPreSigningAlertSchema),
 });
 
 /**
@@ -343,7 +406,7 @@ const flatContractReviewResultSchema = z.object({
  * strict discriminated-union shape expected by `contractReviewResultSchema`.
  *
  * Conversions:
- *   - "" → null for nullable fields (marketStandard, fallbackLanguage, alert anchorId)
+ *   - "" → null for nullable fields (marketStandard, fallbackLanguage)
  *   - category "missing" → currentLanguage: null, insertAfter: string
  *   - other categories → currentLanguage: string, insertAfter: null
  */
@@ -354,12 +417,9 @@ export function transformReviewResult(
     contractType: flat.contractType,
     overallRisk: flat.overallRisk,
     executiveSummary: flat.executiveSummary,
-    preSigningAlerts: flat.preSigningAlerts.map((alert) => ({
-      ...alert,
-      anchorId: alert.anchorId === "" ? null : alert.anchorId,
-    })),
     findings: flat.findings.map((f) => ({
       anchorId: f.anchorId,
+      clause: f.clause,
       severity: f.severity,
       finding: f.finding,
       rationale: f.rationale,
@@ -372,6 +432,20 @@ export function transformReviewResult(
       insertAfter: f.category === "missing" ? f.insertAfter : null,
     })),
     acceptable: flat.acceptable,
+  };
+}
+
+/**
+ * Transform a flat pre-signing result — converts "" anchorId to null.
+ */
+export function transformPreSigningResult(
+  flat: z.infer<typeof flatPreSigningResultSchema>,
+): unknown {
+  return {
+    alerts: flat.alerts.map((alert) => ({
+      ...alert,
+      anchorId: alert.anchorId === "" ? null : alert.anchorId,
+    })),
   };
 }
 
@@ -393,6 +467,7 @@ export function transformReviewResult(
 export const aiJsonSchemas: Partial<Record<keyof typeof aiResultSchemas, object>> = {
   triage: z.toJSONSchema(triageResultSchema),
   review: z.toJSONSchema(flatContractReviewResultSchema),
+  pre_signing: z.toJSONSchema(flatPreSigningResultSchema),
 };
 
 // ─── Transform Registry (flat → strict) ──────────────────────────────────────
@@ -404,4 +479,5 @@ export const aiStructuredOutputTransforms: Partial<
   Record<keyof typeof aiResultSchemas, (flat: unknown) => unknown>
 > = {
   review: transformReviewResult as (flat: unknown) => unknown,
+  pre_signing: transformPreSigningResult as (flat: unknown) => unknown,
 };

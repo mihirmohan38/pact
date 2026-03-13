@@ -1,6 +1,8 @@
 import {
+  boolean,
   customType,
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -60,6 +62,26 @@ export const contracts = pgTable(
     // Queries filter isNull(contracts.deletedAt). This preserves audit trail
     // and makes accidental deletion recoverable.
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // ─── Party Detection (v2) ──────────────────────────────────────────────────
+    // Detected or user-confirmed party names. Set during .docx import (regex
+    // party detection) or manually via the party confirmation dialog.
+    // Used by AI prompts to frame findings from the user's perspective,
+    // editor chrome to show "Wise ↔ BlackRock", and future memory engine.
+    userPartyName: text("user_party_name"),
+    counterpartyName: text("counterparty_name"),
+    // True only after the user explicitly clicks "Confirm" in the party
+    // confirmation dialog. False/null = auto-detected but not user-verified.
+    // Used to decide whether to re-show the confirmation card on next visit.
+    partiesConfirmed: boolean("parties_confirmed").default(false),
+
+    // ─── Quick Scan (v2) ─────────────────────────────────────────────────────────
+    // Result of the Haiku quick scan fired during .docx import (fire-and-forget).
+    // Contains: parties[], contractType, overallRisk, executiveSummary[], topRedFlags[].
+    // Single JSONB column — always read/written as a unit. Validated via
+    // quickScanResultSchema.parse() at read time.
+    // Null for contracts that pre-date v2 or where the quick scan failed/was skipped.
+    quickScan: jsonb("quick_scan"),
+
     // Postgres tsvector column for full-text search.
     // NOT populated by the application — a Postgres trigger on INSERT/UPDATE
     // automatically recomputes this from title + contractType.

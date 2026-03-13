@@ -23,6 +23,9 @@ import { db, contractAiAnalyses } from "@pact/db";
 import { and, eq, inArray, desc } from "drizzle-orm";
 import type { AiFeatureType } from "@pact/db";
 import type { RedlineParty } from "@pact/types";
+import { migrateReviewResult } from "./schemas";
+import type { FindingAction } from "./walkthrough";
+import { normalizeFindingActions } from "./walkthrough";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -36,7 +39,7 @@ export interface CachedAnalysis {
   durationMs: number;
   createdAt: Date | null;
   textHash: string | null;
-  findingActions: Record<string, "dismissed" | "applied"> | null;
+  findingActions: Record<string, FindingAction> | null;
   /** True when returned from staleness fallback (docVersion didn't match). */
   stale: boolean;
 }
@@ -125,17 +128,30 @@ function rowToCachedAnalysis(
   row: typeof contractAiAnalyses.$inferSelect,
   stale: boolean,
 ): CachedAnalysis {
+  // v2 migration: strip preSigningAlerts from v1 cached review results
+  let result = row.result;
+  if (row.feature === "review") {
+    result = migrateReviewResult(result);
+  }
+
+  // Normalize finding actions from v1 (string values, bare keys) to v2
+  // (object values, composite keys). Defensive — handles unmigrated rows.
+  const rawActions = row.findingActions as Record<string, unknown> | null;
+  const findingActions = rawActions && Object.keys(rawActions).length > 0
+    ? normalizeFindingActions(rawActions)
+    : null;
+
   return {
     id: row.id,
     feature: row.feature,
-    result: row.result,
+    result,
     model: row.model,
     inputTokens: row.inputTokens,
     outputTokens: row.outputTokens,
     durationMs: row.durationMs,
     createdAt: row.createdAt,
     textHash: row.textHash,
-    findingActions: row.findingActions as Record<string, "dismissed" | "applied"> | null,
+    findingActions,
     stale,
   };
 }
@@ -185,15 +201,16 @@ export async function cacheAnalysis(
 // ─── Finding Actions ────────────────────────────────────────────────────────────
 
 /**
- * Update the finding actions (dismissed/applied) for a specific analysis row.
+ * Update the finding actions for a specific analysis row.
  *
+ * v2 format: composite keys ("review:¶7") with object values ({ action, note? }).
  * Scoped to contractId for security — prevents updating rows belonging to
  * other contracts even if the analysisId is guessed.
  */
 export async function updateFindingActions(
   analysisId: string,
   contractId: string,
-  actions: Record<string, "dismissed" | "applied">,
+  actions: Record<string, FindingAction>,
 ): Promise<boolean> {
   const result = await db
     .update(contractAiAnalyses)

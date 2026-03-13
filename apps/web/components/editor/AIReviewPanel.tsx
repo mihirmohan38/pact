@@ -21,8 +21,10 @@
  */
 
 import { useState, useMemo, useEffect } from "react";
-import { Sparkles, Loader2, AlertTriangle, ChevronDown, ChevronUp, CheckCircle2, FileSearch } from "lucide-react";
+import { Sparkles, Loader2, AlertTriangle, ChevronDown, ChevronUp, CheckCircle2, FileSearch, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Badge } from "@/components/ui/badge";
+import type { QuickScanResult } from "@/lib/ai/schemas";
 import type {
   ContractReviewResult,
   ReviewFinding,
@@ -60,6 +62,8 @@ const QUIRKY_MESSAGES = [
 
 interface AIReviewPanelProps {
   contractId: string;
+  /** Quick scan data from the Haiku scan (stored on contract row) */
+  quickScan: QuickScanResult | null;
   reviewResult: ContractReviewResult | null;
   anchorMap: AnchorMap | null;
   status: AiAnalysisStatus;
@@ -68,6 +72,8 @@ interface AIReviewPanelProps {
   appliedFindings: Set<string>;
   reviewCounts: ReviewCounts | null;
   onAnalyze: () => void;
+  /** Whether parties have been confirmed — affects CTA copy */
+  partiesConfirmed?: boolean;
   onApplyFinding: (finding: ReviewFinding) => void;
   onDismissFinding: (anchorId: string) => void;
   onGoToAnchor: (anchorId: string) => void;
@@ -82,6 +88,7 @@ interface AIReviewPanelProps {
 
 export function AIReviewPanel({
   contractId,
+  quickScan,
   reviewResult,
   anchorMap,
   status,
@@ -90,6 +97,7 @@ export function AIReviewPanel({
   appliedFindings,
   reviewCounts,
   onAnalyze,
+  partiesConfirmed = false,
   onApplyFinding,
   onDismissFinding,
   onGoToAnchor,
@@ -128,25 +136,40 @@ export function AIReviewPanel({
   // ── Idle state ────────────────────────────────────────────────────────────
   if (status === "idle") {
     return (
-      <div className="flex flex-col items-center justify-center gap-5 px-10 py-20 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/60 border border-black/[0.06]">
-          <FileSearch size={24} className="text-muted-foreground" strokeWidth={1.5} />
+      <div className="flex flex-col">
+        {/* Deep analysis CTA */}
+        <div className="flex flex-col items-center justify-center gap-5 px-10 py-16 text-center">
+          {!quickScan && (
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/60 border border-black/[0.06]">
+              <FileSearch size={24} className="text-muted-foreground" strokeWidth={1.5} />
+            </div>
+          )}
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              {quickScan ? "Deep Analysis" : "AI Contract Review"}
+            </p>
+            <p className="mt-2 text-[13px] text-muted-foreground leading-relaxed max-w-[280px]">
+              {quickScan
+                ? "Run a detailed clause-by-clause review with specific suggestions."
+                : "Analyze this contract for risks, one-sided terms, and missing clauses."}
+            </p>
+          </div>
+          <button
+            onClick={onAnalyze}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <Sparkles size={14} strokeWidth={2.5} />
+            {partiesConfirmed ? "Run AI Review" : "Confirm parties to start"}
+          </button>
+          {!partiesConfirmed && (
+            <p className="text-xs text-muted-foreground">
+              We need to know whose side we&apos;re on first
+            </p>
+          )}
         </div>
-        <div>
-          <p className="text-sm font-medium text-foreground">
-            AI Contract Review
-          </p>
-          <p className="mt-2 text-[13px] text-muted-foreground leading-relaxed max-w-[280px]">
-            Analyze this contract for risks, one-sided terms, and missing clauses.
-          </p>
-        </div>
-        <button
-          onClick={onAnalyze}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          <Sparkles size={14} strokeWidth={2.5} />
-          Run AI Review
-        </button>
+
+        {/* Quick scan summary — below the CTA so it doesn't bury the action */}
+        {quickScan && <QuickScanSection quickScan={quickScan} />}
       </div>
     );
   }
@@ -207,6 +230,9 @@ export function AIReviewPanel({
 
   return (
     <div className="flex flex-col">
+      {/* ── Quick scan summary (persists above deep analysis) ────────── */}
+      {quickScan && <QuickScanSection quickScan={quickScan} />}
+
       {/* ── Summary bar ────────────────────────────────────────────────── */}
       <AIReviewSummaryBar
         result={reviewResult}
@@ -484,6 +510,74 @@ function LoadingState() {
       {/* Progress bar */}
       <div className="w-56 h-1 rounded-full bg-black/[0.06] overflow-hidden">
         <div className="h-full bg-primary/60 rounded-full animate-progress-indeterminate" />
+      </div>
+    </div>
+  );
+}
+
+// ─── QuickScanSection ──────────────────────────────────────────────────────────
+
+const RISK_STYLES: Record<string, { bg: string; text: string }> = {
+  high: { bg: "bg-red-50 border-red-200", text: "text-red-700" },
+  medium: { bg: "bg-amber-50 border-amber-200", text: "text-amber-700" },
+  low: { bg: "bg-emerald-50 border-emerald-200", text: "text-emerald-700" },
+};
+
+/**
+ * Renders the Haiku quick scan summary at the top of the AI Review panel.
+ * Shows contract type, risk level, executive summary bullets, and red flags.
+ */
+function QuickScanSection({ quickScan }: { quickScan: QuickScanResult }) {
+  const riskLevel = quickScan.overallRisk;
+  const riskStyle = RISK_STYLES[riskLevel];
+
+  return (
+    <div className="border-b border-black/[0.06]">
+      {/* Header */}
+      <div className="px-6 pt-5 pb-1.5">
+        <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-foreground/30">
+          Quick summary
+        </p>
+      </div>
+
+      <div className="px-6 pb-5 space-y-4">
+        {/* Badges */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            {quickScan.contractType}
+          </Badge>
+          {riskStyle && (
+            <span
+              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${riskStyle.bg} ${riskStyle.text}`}
+            >
+              {riskLevel} risk
+            </span>
+          )}
+        </div>
+
+        {/* Executive summary */}
+        {quickScan.executiveSummary.length > 0 && (
+          <ul className="space-y-1.5">
+            {quickScan.executiveSummary.map((line, i) => (
+              <li key={i} className="flex gap-2 text-[13px] text-muted-foreground">
+                <span className="mt-1.5 block h-1 w-1 shrink-0 rounded-full bg-primary" />
+                <span className="leading-relaxed">{line}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {/* Red flags */}
+        {quickScan.topRedFlags.length > 0 && (
+          <div className="space-y-1.5">
+            {quickScan.topRedFlags.map((flag, i) => (
+              <div key={i} className="flex gap-2 text-[13px] text-muted-foreground">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" strokeWidth={2} />
+                <span className="leading-relaxed">{flag}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

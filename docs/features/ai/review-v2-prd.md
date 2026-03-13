@@ -1,6 +1,6 @@
-# PRD — AI Review v2: Guided Contract Walkthrough
+# PRD — AI Review v2: Fintech-Focused Guided Contract Review
 
-**Feature:** Guided clause-by-clause review with party awareness, progress tracking, and risk acceptance
+**Feature:** Guided clause-by-clause review with fintech domain expertise, progressive loading, party awareness, and risk acceptance
 **Status:** Designed, not started
 **Depends on:** AI Contract Review v1.0 (complete), Phase 5 Sharing (complete)
 **Supersedes:** v1.0 UX (severity-grouped findings list → document-order walkthrough)
@@ -25,19 +25,25 @@ AI Contract Review v1 delivers accurate analysis, but the **UX doesn't match how
 
 6. **Wrong semantic actions.** The only actions are "Apply fix" and "Dismiss." Contract review has a critical third state: "I see the risk, I'm intentionally accepting it." Dismiss implies the finding is irrelevant. There's no way to say "I've read this, I understand, I'm proceeding."
 
-7. **Pre-signing alerts are buried.** Blank fields, missing exhibits, and execution status warnings appear at the bottom of findings — after a potentially long list of clause-level issues. These should be the first thing the user sees.
+7. **90+ seconds of dead wait.** The user clicks "Run AI Review" and stares at cycling loading messages for 60-90 seconds. Nothing useful appears until the entire analysis completes. The UI gives zero value during the wait.
+
+8. **Generic MSA prompt.** The system prompt covers basic MSA risk areas but has no awareness of fintech-specific concerns: regulatory obligations, settlement terms, sponsor bank relationships, custody requirements, compliance mandates. A fintech in-house counsel reviewing a prime brokerage agreement gets the same analysis as someone reviewing an IT services contract.
+
+9. **Pre-signing checks bundled with review.** Pre-signing checks (blank fields, missing exhibits, execution status) are fundamentally different from negotiation-focused contract review. They're factual document inspection, not legal analysis. Bundling them in the same call means they can't be separated in timing or UI treatment.
 
 ### The Gap
 
-The fundamental problem: v1 is a **findings list** when what users need is a **guided walkthrough**. The user wants to look at the AI Review and think: "ok, ok, ok, WAIT — this one's a problem, ok, ok, WARNING — missing clause here, ok." That requires seeing the whole contract through the AI's eyes, not just the problems.
+The fundamental problem: v1 is a **findings list** when what users need is a **guided walkthrough**. And the analysis itself lacks the domain depth that fintech users need — the prompt doesn't understand their world.
 
 ---
 
 ## Vision
 
-**One-click contract review that walks the user through every clause in document order** — building context on what's fine, flagging what needs attention, and tracking progress toward a fully-reviewed document.
+**One-click contract review built for fintech** that walks the user through every clause in document order — building context on what's fine, flagging what needs attention, and tracking progress toward a fully-reviewed document. The AI understands fintech-specific risks (regulatory obligations, settlement terms, custody, compliance) and frames everything from the user's party perspective.
 
 The user should feel like they're flipping through a summarized version of the contract. Green clauses build confidence and context. Red/amber clauses demand attention. When they're done, the counter hits zero and they know they've reviewed everything.
+
+**Critically:** the user gets useful content within seconds of upload, not minutes.
 
 ### Key Shifts from v1
 
@@ -45,48 +51,93 @@ The user should feel like they're flipping through a summarized version of the c
 |---|---|
 | Grouped by severity | Ordered by document position |
 | Acceptable clauses hidden at bottom | Inline as compact green rows |
-| Pre-signing alerts at bottom | Inline at document position |
+| Pre-signing alerts bundled in review | Separate manual call, inline at document position |
+| Generic MSA prompt | Fintech-focused (wealth, crypto, payments, BaaS) |
+| Nothing until full analysis completes | Quick scan on upload → instant summary, deep review loads progressively |
 | "Dismiss" only | "Apply fix" + "Accept risk" + "Dismiss" |
 | No progress indicator | `X issues remaining` counter |
 | No party context | Party detected at upload, framed in findings |
 | Uniform card treatment | Three visual tiers (summary / acceptable / findings) |
 | Single expand level | Two-level disclosure (detail → more context) |
 | No in-document indicators | Editor margin dots showing review status |
+| Obligations not surfaced | Obligations highlighted within findings when notable |
+| No aggregate exposure view | Executive summary includes liability exposure paragraph |
 
 ---
 
 ## Users
 
 Same as parent PRD (`docs/features/ai/contract-review-prd.md`):
-- **Primary:** In-house counsel at growth-stage companies (1–5 person legal teams)
+- **Primary:** In-house counsel at growth-stage fintech companies (1–5 person legal teams)
 - **Secondary:** Business stakeholders who review/approve contracts but aren't lawyers
-- **Tertiary:** SMB founders acting as their own legal team
+- **Tertiary:** SMB fintech founders acting as their own legal team
 
-**User context for this version:** The primary dogfood user is reviewing contracts at Wise, receiving documents from counterparties like BlackRock. The user wants to build context fast, identify the 3-5 clauses that actually matter, and resolve them — not read every line.
+**User context for this version:** The primary dogfood user is reviewing contracts at a listed fintech, receiving documents from counterparties like banks, payment processors, and custodians. The user wants to build context fast, identify the 3-5 clauses that actually matter, and resolve them — not read every line.
+
+**Fintech verticals served:**
+- **Payments** — processor agreements, scheme compliance, sponsor bank/BaaS relationships
+- **Wealth management** — prime brokerage, custody, fund administration
+- **Digital assets / crypto** — custody, staking, exchange partnerships, licensing
 
 ---
 
 ## Feature Set
 
-### 1. Party Detection at Upload
+### 1. Party Detection + Quick Scan on Upload
 
-**Problem:** The AI review can't say "this clause favors BlackRock" if it doesn't know you're Wise.
+**Problem:** The user uploads a contract and gets nothing until they manually trigger AI Review, which takes 60-90 seconds. That's two dead waits: upload → editor (no context), then AI Review click → results (90s). The AI also doesn't know which party the user is.
 
-**Solution:** Capture which party the user represents at contract upload time. This becomes contract-level metadata used everywhere — AI prompts, finding framing, future memory engine.
+**Solution:** Two-tier party detection at upload time (instant regex, Haiku fallback), plus a background quick scan for metadata. By the time the editor loads, the contract page already has party context and high-level orientation.
 
-#### Flow
+#### Party Detection — Two Tiers
 
-1. User uploads a `.docx` via `NewContractDialog`
-2. After successful upload + parsing, a lightweight confirmation step appears:
+**Tier 1: Regex extraction (~0ms)**
+
+Server-side, during import processing. Extract the first ~1000 chars of plain text from the Tiptap JSON. Regex for common preamble patterns:
+
+- `between\s+(.+?)\s*\(.*?\)\s*and\s+(.+?)\s*\(`
+- `by and between\s+(.+?)\s*and\s+(.+?)`
+- `PARTIES:` section parsing
+
+Fuzzy-match each extracted party name against `organization.name`. The match is the user's party; the other is the counterparty.
+
+**Tier 2: Haiku quick scan fallback (~3-5s)**
+
+If regex fails (no match, or only finds generic defined terms like "Client", "Service Provider", "the Company"), fire the full quick scan. The quick scan sees more context and can resolve generic defined terms to actual company names if they appear elsewhere in the text.
+
+The quick scan extracts everything in one call:
+
+| Field | Example | Purpose |
+|---|---|---|
+| Party names + defined terms | "Wise Payments Ltd" = "Client", "BlackRock" = "Provider" | Party detection, AI prompt framing |
+| `suggestedUserPartyIndex` | `0` | Pre-select user's party (fuzzy match against org name, verified server-side) |
+| Contract type (AI-detected) | "Prime Brokerage Agreement" | More reliable than user dropdown, feeds into prompt |
+| Overall risk level | Medium | Risk badge in editor chrome |
+| Executive summary | 3-5 bullet points | Instant orientation when AI Review tab opens |
+| Top 3 red flag headlines | "Uncapped liability for IP infringement..." | Preview before deep analysis |
+
+**Tier 3: Total failure**
+
+Store null. User can set parties manually. AI review works without it (uses generic "Your organization" / "The other party").
+
+#### Upload Flow
+
+1. User uploads `.docx` via `NewContractDialog`
+2. `DocxImporter.import(buffer)` runs → Tiptap JSON
+3. **Immediately:** Server-side regex extracts party names from first ~1000 chars
+4. Import response returns (~1-2s) — includes `detectedParties` if regex succeeded
+5. **Two paths:**
+   - **Regex found real names:** Dialog shows party confirmation card immediately. Quick scan fires in background (fire-and-forget) for metadata (contract type, risk, summary, red flags).
+   - **Regex failed / found generic terms:** Dialog shows subtle "Analyzing contract..." banner. Quick scan fires (includes party extraction). When it completes (~3-5s), banner transitions to party confirmation card.
+6. User confirms parties (or swaps) → navigate to editor
 
 ```
 ┌──────────────────────────────────────────┐
 │  Contract uploaded successfully           │
 │                                           │
-│  We found two parties:                    │
-│                                           │
-│  ● Wise Payments Ltd (you)               │
-│  ○ BlackRock Fund Advisors               │
+│  You are:        Wise Payments Ltd        │
+│  Counterparty:   BlackRock Fund Advisors  │
+│                              [⇄ Swap]     │
 │                                           │
 │  Identifying your party helps AI review   │
 │  frame findings from your perspective.    │
@@ -95,24 +146,238 @@ Same as parent PRD (`docs/features/ai/contract-review-prd.md`):
 └──────────────────────────────────────────┘
 ```
 
-3. **Auto-detection:** Use Claude (Haiku — fast, cheap) to extract party names from the first ~2000 chars of the document. Match against the user's org name for a best guess. Pre-select the matching party.
-4. **Fallback:** If no confident match, show both parties unselected. If parsing fails entirely, show a free-text input: "Enter your party name."
-5. **Storage:** Saved on the `contracts` table as `userPartyName` and `counterpartyName` (both text, nullable).
-6. **Editability:** Party names are editable from a contract settings/metadata view (future — not in this scope). For v2, set-once at upload.
+If quick scan returns generic names (contract genuinely uses "Client" / "Service Provider" without identifying actual companies), the confirmation card shows editable text fields so the user can type the real names.
 
 #### For blank contracts (no upload)
 
-When creating a blank contract (no `.docx` to parse), skip party detection. The party picker appears when the user first clicks "Run AI Review" — a small popover asks "Which party are you?" before analysis starts.
+When creating a blank contract, skip party detection and quick scan. The party picker appears when the user first clicks "Run AI Review" — a small popover asks "Which party are you?" before analysis starts.
 
 #### Impact
 
-- AI review findings read: "This clause favors **BlackRock** — your liability is uncapped" instead of "One-sided language favoring the counterparty"
-- Executive summary: "This MSA contains several clauses that favor BlackRock, particularly around..."
-- Future: party context feeds into negotiation memory ("how did Wise handle this clause type in past deals?")
+- **Party confirmation** appears instantly (regex) or within ~3-5s (Haiku fallback)
+- **Editor chrome** immediately shows: "Prime Brokerage Agreement · Wise ↔ BlackRock · Medium Risk"
+- **AI Review tab** renders cached summary + red flag headlines **instantly** — no spinner
+- Deep analysis fires when user triggers it; findings populate the walkthrough
+- Party context feeds all downstream AI calls
+- Quick scan metadata cached on contract row for instant rendering on return visits
 
 ---
 
-### 2. Document-Order Walkthrough
+### 2. Progressive Loading Architecture
+
+**Problem:** v1 makes a single Claude API call and renders nothing until it completes (~60-90s). The user stares at cycling messages.
+
+**Solution:** Two-stage loading. Each stage builds on the last. The user has useful content at every moment.
+
+#### Stage 1: Quick Scan (from upload — instant on AI Review tab open)
+
+Already cached on the contract row. When the user opens the AI Review tab:
+- Summary header renders immediately: contract type, risk badge, party names
+- Executive summary (3-5 bullets) visible
+- Top 3 red flag headlines visible as preview cards
+- Below: "Run deep analysis" CTA (or "Running deep analysis..." if already triggered)
+
+**Time-to-first-useful-content: 0 seconds** (cached from upload)
+
+#### Stage 2: Deep Review (main Sonnet call — ~25-40s)
+
+The full fintech-focused analysis:
+- All findings (risk, one-sided, vague, consistency, missing)
+- Obligations highlighted within findings where notable
+- Acceptable clauses
+- Full walkthrough populates
+
+**Time-to-full-results: ~25-40 seconds**
+
+#### Pre-Signing Checks (separate, manually triggered)
+
+Pre-signing checks are **not** auto-fired with the deep review. They are a separate action the user explicitly triggers (see Section 4). This keeps the deep review focused on legal analysis and lets users run pre-signing checks independently — before, during, or after the deep review.
+
+#### Why One Deep Call, Not Five
+
+We considered parallelizing the deep review into separate calls (findings, missing clauses, obligations, exposure). **The problem: context fragmentation.** Independent calls produce duplicates (same issue in two calls), inconsistencies (different severity ratings), and incoherent cross-references (exposure summary can't reference specific findings it doesn't know about).
+
+The deep review stays as **one coherent Sonnet call** where Claude sees the full picture.
+
+#### Call Architecture
+
+```
+UPLOAD
+├── Regex party detection (~0ms) — server-side, during import
+│   → party names extracted from preamble
+│   → fuzzy match against org name
+│
+└── Haiku quick scan (~3-5s) — fire-and-forget, only if regex fails
+    → party names, contract type, risk level
+    → executive summary (3-5 bullets)
+    → top 3 red flag headlines
+    → cached on contract row
+
+DEEP REVIEW (user triggers via AI Review tab)
+└── Full fintech review (Sonnet) — single coherent call
+    → findings (risk, one-sided, vague, consistency)
+    → missing clauses
+    → obligations flagged within findings where notable
+    → exposure paragraph in executive summary
+    → acceptable clauses
+
+PRE-SIGNING (user triggers manually, independent of deep review)
+└── Pre-signing checks (Haiku) — separate manual action
+    → blank fields, missing exhibits, execution status, consistency
+    → genuinely independent, no overlap with deep review
+```
+
+Prompt caching benefits repeat analyses of the same feature type across different contracts (~90% input token savings). The deep review system prompt is 100% static (no per-contract content) and well above the 1024-token caching threshold.
+
+---
+
+### 3. Fintech-Focused Prompt
+
+**Problem:** The v1 prompt covers generic MSA risk areas but has no awareness of fintech-specific concerns. A prime brokerage agreement, a payments processor contract, and a crypto custody agreement all get the same generic analysis.
+
+**Solution:** Replace the generic MSA prompt with a fintech-focused prompt that understands the regulatory, commercial, and operational landscape across payments, wealth, digital assets, and sponsor bank/BaaS relationships.
+
+#### Prompt Coverage Areas
+
+**Core (all fintech contracts):**
+
+- **Liability & indemnification** — caps, scope, carve-outs, consequential damages (unchanged from v1, with market benchmarks)
+- **IP & work product** — ownership, pre-existing IP, licensing
+- **Termination & exit** — convenience, cause, cure periods, auto-renewal, transition
+- **Confidentiality** — scope, duration, exclusions, compelled disclosure
+
+**Fintech-specific — Regulatory & Compliance:**
+
+- **AML/KYC obligations** — who bears the compliance burden, ongoing screening, SAR filing, beneficial ownership verification
+- **Regulatory reporting** — what filings are required, to whom, on what cadence
+- **Regulatory change management** — who bears the cost/risk when regulations change mid-term
+- **Data residency & cross-border transfers** — where data can live, sub-processor notification, FATCA/CRS, Travel Rule (FATF)
+- **Licensing requirements** — does the contract assume licenses you may not hold, notification of license changes
+- **Audit rights** — your rights over counterparty AND counterparty/regulator rights over you (frequency, scope, cost, notice)
+- **Business continuity & DR** — testing cadence, RPO/RTO, geographic redundancy
+- **Incident response** — breach notification timelines, scope, remediation obligations
+- **Record retention** — what records, how long, what format, cost allocation
+- **Insurance** — types (E&O, cyber, crime/fidelity), minimums, evidence deadlines
+
+**Fintech-specific — Commercials:**
+
+- **Fee structures** — transaction fees, tiered pricing, minimum commitments, volume rebates
+- **Settlement terms** — T+0/T+1/T+2, netting frequency, triggers
+- **Revenue share / rebates** — calculation methodology, audit rights, true-up cadence
+- **Pricing escalation** — annual caps, benchmark-linked increases
+- **Reserve / holdback** — percentages, holdback periods, release conditions, increase triggers
+- **FX risk allocation** — who bears cross-border FX risk, settlement currency, rate lock timing
+- **Float handling** — who earns interest on settlement float, calculation, payment
+
+**Fintech-specific — SLAs:**
+
+- **Contractual SLA analysis** — uptime commitments, measurement methodology, service credits, exclusions
+- **SLA remedy adequacy** — are service credits meaningful or token? Is termination a remedy for persistent breach?
+
+> **Future improvement:** Compare contractual SLAs against scheme-mandated minimums (e.g., Visa/Mastercard rules). Contractual SLAs weaker than scheme requirements = automatic critical finding.
+
+**Fintech vertical — Payments:**
+
+- **Chargeback & dispute handling** — who handles, response timelines, liability allocation, representment
+- **Scheme compliance** — Visa/Mastercard/network rules, responsibility allocation, liability for rule changes
+- **PCI-DSS** — certification maintenance, evidence deadlines, audit cost, breach liability
+- **Fraud monitoring** — responsibility allocation, liability split, false positive handling
+- **Refund processing** — timelines (Reg E is 10 business days provisional), funding, reconciliation
+- **Transaction limits & velocity** — contractual caps, breach procedures, increase process
+- **Error resolution** — Reg E / PSR obligations, provisional credit timelines, investigation obligations
+- **Interchange & fee reconciliation** — calculation methodology, audit rights, true-up
+
+**Fintech vertical — Sponsor Bank / BaaS:**
+
+- **Program management obligations** — oversight duties, reporting to sponsor bank
+- **Regulatory oversight rights** — what the sponsor bank retains, escalation paths
+- **Suspicious activity escalation** — SAR filing responsibilities, communication protocols
+- **Licensing dependency** — if the sponsor bank's license is the basis for your operations, what happens if they lose it
+- **Customer complaint handling** — who handles, escalation, regulatory reporting
+
+**Fintech vertical — Wealth Management / Prime Brokerage:**
+
+- **Margin maintenance** — initial/variation margin, intraday calls, posting timing
+- **Collateral obligations** — eligible types, haircuts, substitution rights, rehypothecation
+- **Client money segregation** — CASS (UK), SEC 15c3-3 (US), commingling restrictions
+- **Portfolio reporting** — NAV calculations, position reports, frequency
+- **Best execution** — order routing, venue selection, documentation
+- **Trade settlement** — T+1/T+2 obligations, failed trade consequences, buy-in procedures
+- **Corporate actions processing** — who handles, notification timing, election deadlines
+- **Tax reporting** — 1099s, K-1s, FATCA/CRS, withholding obligations
+- **Regulatory capital** — maintaining minimum ratios, breach notification
+
+**Fintech vertical — Digital Assets / Crypto:**
+
+- **Custody & segregation** — on-chain vs omnibus, proof of segregation, wallet architecture
+- **Key management** — private key control, multi-sig requirements, key rotation
+- **On-chain compliance** — OFAC/sanctions screening of wallet addresses, Travel Rule
+- **Proof of reserves** — attestation frequency, methodology, ad-hoc triggers
+- **Fork/airdrop handling** — which fork to support, airdrop allocation, timing
+- **Staking obligations** — unstaking notice periods, slashing risk allocation, reward distribution
+- **Smart contract audit** — who audits, frequency, cost allocation
+- **State licensing** — money transmitter, BitLicense, notification of changes
+- **Cold/hot wallet ratios** — minimum cold storage percentages, rebalancing
+- **Key compromise incident response** — distinct from data breach, irreversible loss risk
+
+#### Obligations as Highlights (Not Separate Extraction)
+
+The prompt instructs Claude to **flag notable obligations within findings** — not as a separate extraction table. When a clause creates an obligation that is unusual, onerous, or has a tight deadline, the finding's rationale calls it out:
+
+> "This clause creates a recurring quarterly compliance reporting obligation with a 5-business-day deadline. Missing the deadline is defined as a material breach with no cure period."
+
+Obligations that are standard and reasonable show up as acceptable clauses with a note: "Standard 30-day notice obligation — market terms."
+
+Full obligation extraction (the F6 schema with type, party, deadline, consequence, recurring flag) is a **future feature** — when we build the obligation tracker view and export capabilities.
+
+#### Exposure in Executive Summary
+
+The executive summary includes a **liability exposure paragraph** that aggregates:
+
+- Direct liability cap
+- Uncapped carve-outs (IP infringement, confidentiality breach, willful misconduct, etc.)
+- Indemnity obligations (especially if separately capped or uncapped)
+- Insurance requirements vs. coverage gaps
+- A plain-English "worst case" sentence
+
+This is not a separate schema section — it's part of the executive summary text. A dedicated structured exposure breakdown (with fields like `liabilityCap`, `uncappedCarveOuts[]`, `indemnityObligations[]`) is a future feature alongside the obligation tracker.
+
+---
+
+### 4. Pre-Signing Checks (Separate, Manual Trigger)
+
+**Problem:** Pre-signing checks are bundled in the review call but are fundamentally different. Review is about legal analysis and negotiation strategy. Pre-signing is factual document inspection: are there blank fields? Missing exhibits? Has this been executed already?
+
+**Solution:** Separate API call that the user triggers manually, independent of the deep review. Uses Haiku (pattern-matching tasks, not deep reasoning). Results slot into the walkthrough at their document positions.
+
+#### What It Checks
+
+- **Blank fields** — "$X", "TBD", "[amount]", "____" placeholders
+- **Missing exhibits** — referenced schedules/exhibits not attached
+- **Execution status** — signatures present, fully executed indicators
+- **Internal consistency** — definition mismatches, cross-reference errors, section numbering gaps
+
+#### Trigger
+
+A "Run pre-signing checks" button in the AI Review panel (below the walkthrough header, or as a secondary action). The user clicks it when they want to verify the document is ready for execution — this may be before, during, or after the deep review.
+
+#### UI Treatment
+
+Pre-signing alerts render as **Tier 3 rows** in the walkthrough, merged in document order with findings and acceptable clauses:
+
+```
+🔴  Schedule B                               ALERT · Missing exhibit
+    Referenced in §12 but not attached.
+```
+
+- Placed in document order (where the reference appears)
+- Distinct visual treatment (warning banner row, not a finding card)
+- Not dismissable — factual observations
+- Arrive when the user triggers pre-signing (~3-5s with Haiku)
+
+---
+
+### 5. Document-Order Walkthrough
 
 **The core UX change.** Replace severity-grouped findings with a single list that mirrors the contract's structure.
 
@@ -147,7 +412,7 @@ When creating a blank contract (no `.docx` to parse), skip party detection. The 
 - Left accent bar (4px, severity-colored)
 - One-line finding always visible
 - Action buttons visible even when collapsed
-- Two-level expansion (see Section 5)
+- Two-level expansion (see Section 7)
 - Click card body → navigate to clause in document
 
 **Tier 3 — Pre-signing alerts (inline)**
@@ -160,6 +425,7 @@ When creating a blank contract (no `.docx` to parse), skip party detection. The 
 - Placed in document order (where the reference appears), not at the bottom
 - Distinct visual treatment (not a finding card — more like a warning banner row)
 - Not dismissable — these are factual observations about the document
+- **Arrive when user triggers pre-signing checks** (~3-5s with Haiku)
 
 #### Filter Toggle
 
@@ -177,7 +443,7 @@ The toggle lets the user build context on first review (toggle on), then focus o
 
 ---
 
-### 3. Progress Tracking
+### 6. Progress Tracking
 
 #### Sticky Summary Header
 
@@ -185,7 +451,8 @@ The summary bar becomes sticky (pinned to top of panel scroll area) and adds an 
 
 ```
 ┌────────────────────────────────────────────┐
-│  Master Services Agreement    Medium risk   │
+│  Prime Brokerage Agreement    Medium risk   │
+│  Wise ↔ BlackRock                           │
 │  3 issues remaining                         │
 │  ▾ Executive summary...                     │
 ├────────────────────────────────────────────┤
@@ -217,7 +484,7 @@ After AI review runs, small colored indicators appear in the editor's left margi
 
 ---
 
-### 4. Accept Risk Action
+### 7. Accept Risk Action
 
 A new finding action alongside Apply and Dismiss.
 
@@ -241,23 +508,25 @@ A new finding action alongside Apply and Dismiss.
 The `findingActions` JSONB column on `contract_ai_analyses` expands:
 
 ```typescript
-// Current
+// Current (v1)
 { "¶13": "dismissed", "¶15": "applied" }
 
-// New
+// New (v2) — composite keys prevent anchor collision between features
 {
-  "¶13": { "action": "dismissed" },
-  "¶15": { "action": "applied" },
-  "¶7":  { "action": "accepted_risk", "note": "Already negotiated in side letter" },
-  "¶22": { "action": "accepted_risk" }  // no note
+  "review:¶13": { "action": "dismissed" },
+  "review:¶15": { "action": "applied" },
+  "review:¶7":  { "action": "accepted_risk", "note": "Already negotiated in side letter" },
+  "pre_signing:¶22": { "action": "accepted_risk" }  // no note
 }
 ```
 
-Backward compatible — migration transforms string values to `{ action: string }` objects.
+Composite key format: `{source}:{anchorId}` — ensures a review finding and a pre-signing alert on the same paragraph don't collide.
+
+Backward compatible — batch SQL migration transforms v1 keys (`"¶7"` → `"review:¶7"`) and string values to `{ action: string }` objects.
 
 ---
 
-### 5. Two-Level Finding Disclosure
+### 8. Two-Level Finding Disclosure
 
 Finding cards have two expansion levels instead of one.
 
@@ -282,7 +551,7 @@ The v1 expanded card shows ALL fields at once (rationale + market standard + neg
 
 ---
 
-### 6. Visual Hierarchy Improvements
+### 9. Visual Hierarchy Improvements
 
 Beyond the three-tier walkthrough, specific visual changes:
 
@@ -291,6 +560,7 @@ Beyond the three-tier walkthrough, specific visual changes:
 - **Sticky position** (pinned to top of scroll area)
 - **Distinct background:** `bg-white` with subtle bottom shadow, clearly separated from the clause list
 - **Contract type + risk badge + issues remaining** on one line
+- **Party names** visible: "Wise ↔ BlackRock"
 - **Executive summary** collapsible (default: expanded on first visit, collapsed on return)
 
 #### Finding Cards
@@ -331,19 +601,29 @@ Beyond the three-tier walkthrough, specific visual changes:
 1. User clicks "Upload .docx" on dashboard
 2. NewContractDialog: enter title + optional type
 3. File picker → upload → parsing
-4. Post-upload party confirmation step:
-   - "We found two parties: [Wise] and [BlackRock]"
-   - "Identifying your party helps AI review frame findings from your perspective."
-   - Auto-selects based on org name match
+4. Server-side: regex extracts party names from first ~1000 chars
+5. Import response returns (~1-2s)
+6. TWO PATHS:
+   a. Regex found real names → party confirmation card appears immediately
+      - Quick scan fires in background (fire-and-forget) for metadata
+   b. Regex failed / found generic terms → "Analyzing contract..." banner
+      - Quick scan fires (includes party extraction)
+      - ~3-5s later: banner transitions to party confirmation card
+7. Party confirmation card:
+   - "You are: Wise Payments Ltd"
+   - "Counterparty: BlackRock Fund Advisors"
+   - [⇄ Swap] button + editable fields for generic names
    - [Confirm & Open →]
-5. Navigate to editor with contract loaded
-6. First-time hint: pulse ring on AI button + popover
-7. User clicks AI button → panel opens on AI Review tab
-8. Idle state: "Run AI Review" CTA
-9. Click → loading state → results
-10. Walkthrough appears: sticky header + clause list in document order
-11. User works through findings (apply / accept risk / dismiss)
-12. Counter hits 0 → "All issues resolved ✓"
+8. Navigate to editor with contract loaded
+9. Editor chrome shows: "Prime Brokerage Agreement · Wise ↔ BlackRock · Medium Risk"
+10. User clicks AI button → panel opens on AI Review tab
+11. INSTANT: Summary header + executive summary + top 3 red flags from quick scan cache
+12. User clicks "Run deep analysis" (or auto-trigger)
+13. ~25-40s: Full findings + acceptable clauses populate walkthrough
+14. Progress counter appears: "7 issues remaining"
+15. User works through findings (apply / accept risk / dismiss)
+16. Counter hits 0 → "All issues resolved ✓"
+17. Optionally: user clicks "Run pre-signing checks" → alerts slot in (~3-5s)
 ```
 
 ### Flow 2: Return Visit (Cached Results)
@@ -364,8 +644,9 @@ Beyond the three-tier walkthrough, specific visual changes:
 3. Party not set → small popover before analysis:
    "Which party are you reviewing as?"
    [text input] + [detected suggestions if possible]
-4. Confirm → analysis runs
-5. Normal walkthrough flow
+4. Confirm → quick scan runs first (fast, ~3-5s)
+5. Summary renders → deep review fires
+6. Normal progressive loading flow
 ```
 
 ---
@@ -385,12 +666,15 @@ Beyond the three-tier walkthrough, specific visual changes:
 
 | Metric | Target |
 |---|---|
+| Time-to-first-useful-content (upload → summary visible) | <5s (quick scan) |
+| Time-to-first-finding (AI tab open → first finding card) | <30s (down from ~90s) |
 | Accept risk rate (% of findings accepted vs dismissed) | Track — no target yet (new action) |
 | Notes added per accept risk | Track — understand if optional notes get used |
 | Filter toggle usage (% of sessions that toggle OK clauses off) | Track — validates the toggle decision |
 | Time to first interaction (analysis complete → first action) | <30s (walkthrough should orient the user fast) |
 | Completion rate (all findings resolved in one session) | >40% |
 | Margin indicator click rate | Track — validates in-document nav value |
+| Fintech-specific finding rate (% of findings using fintech categories) | Track — validates prompt coverage |
 
 ---
 
@@ -404,6 +688,10 @@ Beyond the three-tier walkthrough, specific visual changes:
 - Editable party names post-upload (contract settings page — future)
 - SSE streaming of findings (future optimization)
 - Negotiation memory integration (Phase 7b)
+- Full obligation extraction + export (future — F6 schema exists, needs UI)
+- Structured exposure breakdown (future — alongside obligation tracker)
+- Scheme-mandated SLA comparison (future — compare contractual SLAs vs Visa/MC/network minimums)
+- Jurisdiction-specific regulatory checklists (future — currently jurisdiction-agnostic with "verify with local counsel" flags)
 
 ---
 
@@ -412,6 +700,6 @@ Beyond the three-tier walkthrough, specific visual changes:
 | Version | Features |
 |---|---|
 | **v1.0** ✅ | Core analysis, AI Review tab, finding cards, Apply flow, paragraph anchors, bidirectional nav |
-| **v2.0** (this PRD) | Guided walkthrough, party detection, accept risk, progress tracking, margin indicators, visual hierarchy |
-| **v2.1** | Keyboard shortcuts, inline diff view, batch operations |
-| **v3.0** | Clause focus mode, suggestion outcome tracking, memory engine integration |
+| **v2.0** (this PRD) | Quick scan on upload, progressive loading, fintech prompt, separate pre-signing, guided walkthrough, party detection, accept risk, progress tracking, margin indicators, visual hierarchy |
+| **v2.1** | Keyboard shortcuts, inline diff view, batch operations, scheme-mandated SLA comparison |
+| **v3.0** | Full obligation extraction + export, structured exposure breakdown, clause focus mode, suggestion outcome tracking, memory engine integration |

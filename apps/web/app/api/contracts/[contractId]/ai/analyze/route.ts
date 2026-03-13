@@ -226,10 +226,10 @@ export async function POST(request: NextRequest, { params }: Params) {
       docVersion,
     });
 
-    // For review cache hits, we still need the anchor map (ephemeral, recomputed).
+    // For review/pre_signing cache hits, we still need the anchor map (ephemeral, recomputed).
     // Run extraction to rebuild it.
     let cacheAnchorMap: Record<string, unknown> | undefined;
-    if (requestedFeatures.includes("review")) {
+    if (requestedFeatures.includes("review") || requestedFeatures.includes("pre_signing")) {
       const redlineRows: RedlineRow[] = allRedlines.map((r) => ({
         id: r.id,
         markId: r.markId,
@@ -305,8 +305,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   const { markdown, metadata, anchorMap } = extractForAi(tiptapJson, extractionContext);
   mark("5_extract_markdown");
 
-  // Include anchorMap in response only when review feature is requested
-  const includeAnchors = requestedFeatures.includes("review");
+  // Include anchorMap in response when review or pre_signing feature is requested
+  const includeAnchors =
+    requestedFeatures.includes("review") || requestedFeatures.includes("pre_signing");
 
   // ── 5b. Size check ──────────────────────────────────────────────────────────
 
@@ -344,6 +345,16 @@ export async function POST(request: NextRequest, { params }: Params) {
   const startTime = Date.now();
   mark("6_pipeline_start");
 
+  // v2: Inject party names from contract row if available (set during import
+  // or via party confirmation dialog). Falls back to extraction-derived names.
+  const contractPartyNames =
+    context.contract.userPartyName && context.contract.counterpartyName
+      ? {
+          internal: context.contract.userPartyName,
+          counterparty: context.contract.counterpartyName,
+        }
+      : extractionContext.partyNames ?? undefined;
+
   const pipeline = await analyzeContract({
     contractId,
     docVersion,
@@ -352,7 +363,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     features: missingFeatures,
     triggeredBy: context.session.user.id,
     callerParty,
-    ...(extractionContext.partyNames ? { partyNames: extractionContext.partyNames } : {}),
+    ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
     ...(skipStructuredOutput ? { skipStructuredOutput: true } : {}),
     ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
     ...(overrideEffort ? { overrideEffort } : {}),

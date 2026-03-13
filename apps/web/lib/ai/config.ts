@@ -29,6 +29,8 @@ export const AI_MODELS: Record<AiFeatureType, string> = {
   obligations: "claude-sonnet-4-6",
   contradictions: "claude-sonnet-4-6",
   review: "claude-sonnet-4-6",
+  // v2: Haiku for quick scan + pre-signing (pattern-matching tasks, speed > depth)
+  pre_signing: "claude-haiku-4-5-20251001",
 };
 
 // ─── Rate Limits ────────────────────────────────────────────────────────────────
@@ -85,7 +87,13 @@ export const AI_MAX_TOKENS: Record<AiFeatureType, number> = {
   obligations: 16384,
   contradictions: 8192,
   review: 16384,
+  pre_signing: 4096, // Pattern matching → small output
 };
+
+// Quick scan runs outside the standard pipeline (fire-and-forget during import),
+// so it has its own model + token config rather than using AI_MODELS/AI_MAX_TOKENS.
+export const QUICK_SCAN_MODEL = "claude-haiku-4-5-20251001";
+export const QUICK_SCAN_MAX_TOKENS = 1024;
 
 // ─── Thinking Configuration ──────────────────────────────────────────────────
 //

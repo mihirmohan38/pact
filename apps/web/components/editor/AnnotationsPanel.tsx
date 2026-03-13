@@ -21,6 +21,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Check, X, MessageSquare, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { QuickScanResult } from "@/lib/ai/schemas";
 import type { Comment } from "./hooks/useComments";
 import type { Redline } from "./hooks/useRedlines";
 import type {
@@ -75,6 +76,7 @@ interface AnnotationsPanelProps {
 
   // ── AI Review props ───────────────────────────────────────────────────────
   contractId: string;
+  quickScan: QuickScanResult | null;
   reviewResult: ContractReviewResult | null;
   anchorMap: AnchorMap | null;
   reviewStatus: AiAnalysisStatus;
@@ -83,6 +85,7 @@ interface AnnotationsPanelProps {
   appliedFindings: Set<string>;
   reviewCounts: ReviewCounts | null;
   onAnalyzeReview: () => void;
+  partiesConfirmed?: boolean;
   onApplyFinding: (finding: ReviewFinding) => void;
   onDismissFinding: (anchorId: string) => void;
   onGoToAnchor: (anchorId: string) => void;
@@ -121,6 +124,7 @@ export function AnnotationsPanel({
   onNavigate,
   // AI Review props
   contractId,
+  quickScan,
   reviewResult,
   anchorMap,
   reviewStatus,
@@ -129,6 +133,7 @@ export function AnnotationsPanel({
   appliedFindings,
   reviewCounts,
   onAnalyzeReview,
+  partiesConfirmed,
   onApplyFinding,
   onDismissFinding,
   onGoToAnchor,
@@ -275,6 +280,7 @@ export function AnnotationsPanel({
         <div className="flex-1 min-h-0 overflow-y-auto">
           <AIReviewPanel
             contractId={contractId}
+            quickScan={quickScan}
             reviewResult={reviewResult}
             anchorMap={anchorMap}
             status={reviewStatus}
@@ -283,6 +289,7 @@ export function AnnotationsPanel({
             appliedFindings={appliedFindings}
             reviewCounts={reviewCounts}
             onAnalyze={onAnalyzeReview}
+            partiesConfirmed={partiesConfirmed ?? false}
             onApplyFinding={onApplyFinding}
             onDismissFinding={onDismissFinding}
             onGoToAnchor={onGoToAnchor}

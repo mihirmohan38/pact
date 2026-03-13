@@ -50,6 +50,7 @@ import { AI_MODELS, AI_MAX_TOKENS, AI_THINKING_CONFIG, AI_EFFORT_CONFIG } from "
 import type { AiFeatureType } from "@pact/db";
 import { buildTriagePrompt } from "./prompts/triage";
 import { buildReviewPrompt } from "./prompts/review";
+import { buildPreSigningPrompt } from "./prompts/pre-signing";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -122,10 +123,15 @@ function getPrompt(
         callerParty: request.callerParty,
         ...(request.partyNames ? { partyNames: request.partyNames } : {}),
       });
+    case "pre_signing":
+      return buildPreSigningPrompt({
+        markdown: request.markdown,
+        metadata: request.metadata,
+      });
     default:
       throw new Error(
         `Prompt not implemented for feature: ${feature}. ` +
-          `Only 'triage' and 'review' are available.`
+          `Only 'triage', 'review', and 'pre_signing' are available.`
       );
   }
 }

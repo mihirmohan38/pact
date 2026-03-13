@@ -81,6 +81,7 @@ import { PasteLinkOnSelection } from "./extensions/PasteLinkOnSelection";
 import { TableToolbar } from "./TableToolbar";
 import { FloatingContextBar } from "./FloatingContextBar";
 import { SimplifyPopover } from "./SimplifyPopover";
+import { PartyConfirmationDialog } from "./PartyConfirmationDialog";
 import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { useComments } from "./hooks/useComments";
@@ -425,6 +426,57 @@ export function ContractEditor({
 
   const [showSimplifyPopover, setShowSimplifyPopover] = useState(false);
   const [simplifyPosition, setSimplifyPosition] = useState<{ top: number; left: number } | null>(null);
+
+  // Party confirmation + quick scan data.
+  //
+  // Two triggers for showing the confirmation card:
+  //   1. Fresh import — sessionStorage signal set by NewContractDialog. Card shows
+  //      immediately with "Detecting…" placeholders while quick scan runs in background.
+  //   2. Returning visit — quick scan exists on contract row but partiesConfirmed is false.
+  //
+  // The card's internal polling handles both cases: it fetches the contract row
+  // every 2s until quick scan data arrives, then populates the party fields.
+  const [showPartyConfirmation, setShowPartyConfirmation] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const key = `pact-quickscan-pending-${contractId}`;
+    if (sessionStorage.getItem(key)) {
+      sessionStorage.removeItem(key);
+      return true;
+    }
+    return false;
+  });
+  const [quickScanData, setQuickScanData] = useState<import("@/lib/ai/schemas").QuickScanResult | null>(null);
+  const [partiesConfirmed, setPartiesConfirmed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchContractState() {
+      try {
+        const res = await fetch(`/api/contracts/${contractId}`);
+        if (!res.ok || cancelled) return;
+        const { contract } = await res.json();
+
+        if (contract.partiesConfirmed) {
+          setPartiesConfirmed(true);
+        }
+
+        if (contract.quickScan && !cancelled) {
+          const { quickScanResultSchema } = await import("@/lib/ai/schemas");
+          const parsed = quickScanResultSchema.safeParse(contract.quickScan);
+          if (parsed.success) {
+            setQuickScanData(parsed.data);
+            // Returning visit: show card if parties haven't been confirmed yet
+            if (!contract.partiesConfirmed) {
+              setShowPartyConfirmation(true);
+            }
+          }
+        }
+      } catch {
+        // Non-critical — card just won't show, panel won't have quick scan
+      }
+    }
+    fetchContractState();
+    return () => { cancelled = true; };
+  }, [contractId]);
 
   // Triage bar visibility — dismissed by user or hidden when no redlines.
   const [triageBarDismissed, setTriageBarDismissed] = useState(false);
@@ -2151,6 +2203,21 @@ export function ContractEditor({
         {/* ── 6. Main content: canvas + optional comments panel ─────────── */}
         <div className="flex flex-1 overflow-hidden">
           <div className="editor-canvas relative flex-1 overflow-y-auto">
+            {/* Party confirmation — floating card over the canvas */}
+            {showPartyConfirmation && (
+              <PartyConfirmationDialog
+                contractId={contractId}
+                initialParties={null}
+                existingContractType={null}
+                onConfirm={() => setShowPartyConfirmation(false)}
+                onPartiesConfirmed={() => setPartiesConfirmed(true)}
+                onQuickScanReady={(data) => setQuickScanData(data)}
+                onViewQuickSummary={() => {
+                  setPanelInitialTab("ai-review");
+                  setShowComments(true);
+                }}
+              />
+            )}
             {/* pb-[160px]: bottom space lives here (not on .editor-canvas) because
               * padding-bottom on an overflow:auto flex child is excluded from the
               * scroll height in Chrome — the user would never see the gap. */}
@@ -2235,6 +2302,7 @@ export function ContractEditor({
               onBulkReject={handleBulkReject}
               onNavigate={handleNavigateToAnnotation}
               contractId={contractId}
+              quickScan={quickScanData}
               reviewResult={reviewResult}
               anchorMap={anchorMap}
               reviewStatus={reviewStatus}
@@ -2242,7 +2310,14 @@ export function ContractEditor({
               dismissedFindings={dismissedFindings}
               appliedFindings={appliedFindings}
               reviewCounts={reviewCounts}
-              onAnalyzeReview={analyzeReview}
+              onAnalyzeReview={() => {
+                if (!partiesConfirmed) {
+                  setShowPartyConfirmation(true);
+                  return;
+                }
+                analyzeReview();
+              }}
+              partiesConfirmed={partiesConfirmed}
               onApplyFinding={handleApplyFinding}
               onDismissFinding={dismissFinding}
               onGoToAnchor={handleGoToAnchor}
