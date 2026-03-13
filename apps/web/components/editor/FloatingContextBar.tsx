@@ -6,9 +6,10 @@
  * Appears when the user selects text in the editor. Positioned at the
  * vertical center of the selection, just outside the page's right edge.
  *
- * Currently shows:
- *   - Comment icon (functional — triggers comment creation)
- *   - "+" icon (placeholder for future tools like emoji reactions, image insert)
+ * Shows:
+ *   - Comment icon — triggers comment creation
+ *   - Simplify icon — triggers plain English translation (hidden if < 20 chars)
+ *   - "+" icon — placeholder for future tools
  *
  * The bar disappears when:
  *   - Selection is cleared
@@ -30,35 +31,46 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
 import { MessageSquare, Plus } from "lucide-react";
+import { TranslateIcon } from "./TranslateIcon";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { SIMPLIFY_MIN_CHARS } from "@/lib/ai/simplify";
 
 interface FloatingContextBarProps {
   editor: Editor | null;
   onAddComment: () => void;
+  onSimplify: () => void;
 }
 
 export function FloatingContextBar({
   editor,
   onAddComment,
+  onSimplify,
 }: FloatingContextBarProps) {
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const [selectionLength, setSelectionLength] = useState(0);
   const canvasRef = useRef<HTMLElement | null>(null);
 
   const updatePosition = useCallback(() => {
     if (!editor || !editor.view || editor.isDestroyed) {
       setPosition(null);
+      setSelectionLength(0);
       return;
     }
 
     const { from, to, empty } = editor.state.selection;
     if (empty || from === to) {
       setPosition(null);
+      setSelectionLength(0);
       return;
     }
+
+    // Compute the text length of the selection for the simplify guard.
+    const selectedText = editor.state.doc.textBetween(from, to, " ");
+    setSelectionLength(selectedText.trim().length);
 
     try {
       const view = editor.view;
@@ -131,9 +143,11 @@ export function FloatingContextBar({
   const { empty } = editor.state.selection;
   if (empty) return null;
 
+  const showSimplify = selectionLength >= SIMPLIFY_MIN_CHARS;
+
   return (
     <div
-      className="absolute z-20 flex flex-col items-center gap-0.5 rounded-xl border border-border bg-white p-1 shadow-sm"
+      className="absolute z-40 flex flex-col items-center gap-0.5 rounded-xl border border-border bg-white p-1 shadow-sm"
       style={{
         top: `${position.top}px`,
         left: `${position.left}px`,
@@ -154,6 +168,23 @@ export function FloatingContextBar({
           <p>Add comment</p>
         </TooltipContent>
       </Tooltip>
+
+      {showSimplify && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={onSimplify}
+              aria-label="Simplify"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
+            >
+              <TranslateIcon size={16} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="left">
+            <p>In plain English</p>
+          </TooltipContent>
+        </Tooltip>
+      )}
 
       <Tooltip>
         <TooltipTrigger asChild>

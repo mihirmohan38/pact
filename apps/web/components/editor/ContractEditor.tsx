@@ -80,11 +80,13 @@ import { DeletionMark } from "./extensions/DeletionMark";
 import { PasteLinkOnSelection } from "./extensions/PasteLinkOnSelection";
 import { TableToolbar } from "./TableToolbar";
 import { FloatingContextBar } from "./FloatingContextBar";
+import { SimplifyPopover } from "./SimplifyPopover";
 import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { useComments } from "./hooks/useComments";
 import { useRedlines } from "./hooks/useRedlines";
 import { useAiAnalysis } from "./hooks/useAiAnalysis";
+import { useSimplify } from "./hooks/useSimplify";
 import type { ReviewFinding } from "./hooks/useAiAnalysis";
 import { useApplyFinding } from "./hooks/useApplyFinding";
 import { TriageSummaryBar } from "./TriageSummaryBar";
@@ -409,6 +411,20 @@ export function ContractEditor({
     stale: reviewStale,
     analysisCreatedAt,
   } = useAiAnalysis(contractId);
+
+  // ── Simplify (Plain English Translation) state ────────────────────────
+  const {
+    status: simplifyStatus,
+    result: simplifyResult,
+    streamedText: simplifyStreamedText,
+    error: simplifyError,
+    cached: simplifyCached,
+    simplify: triggerSimplify,
+    reset: resetSimplify,
+  } = useSimplify(contractId, null);
+
+  const [showSimplifyPopover, setShowSimplifyPopover] = useState(false);
+  const [simplifyPosition, setSimplifyPosition] = useState<{ top: number; left: number } | null>(null);
 
   // Triage bar visibility — dismissed by user or hidden when no redlines.
   const [triageBarDismissed, setTriageBarDismissed] = useState(false);
@@ -1076,6 +1092,47 @@ export function ContractEditor({
     // Show the inline composer (positioned near the selection).
     setShowCompose(true);
   }, [editor]);
+
+  /** Triggered by the Simplify button in the floating context bar. */
+  const handleSimplify = useCallback(() => {
+    if (!editor || !editor.view) return;
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+
+    const selectedText = editor.state.doc.textBetween(from, to, " ");
+
+    // Compute viewport-relative position for the popover. Uses `fixed`
+    // positioning so it renders above the annotations panel (which is a
+    // sibling stacking context that `absolute` + z-index can't escape).
+    try {
+      const view = editor.view;
+      const startCoords = view.coordsAtPos(from);
+      const endCoords = view.coordsAtPos(to);
+      const domAtPos = view.domAtPos(from);
+      const selNode =
+        domAtPos.node instanceof HTMLElement
+          ? domAtPos.node
+          : domAtPos.node.parentElement;
+      const page = selNode?.closest(".editor-page") as HTMLElement | null;
+      if (!page) return;
+
+      const pageRect = page.getBoundingClientRect();
+      const selectionMidY = (startCoords.top + endCoords.bottom) / 2;
+      const top = selectionMidY;
+      const left = pageRect.right + 48; // Offset past the context bar
+
+      setSimplifyPosition({ top, left });
+      setShowSimplifyPopover(true);
+      triggerSimplify(selectedText);
+    } catch {
+      // Position computation failed — don't show the popover.
+    }
+  }, [editor, triggerSimplify]);
+
+  const handleCloseSimplify = useCallback(() => {
+    setShowSimplifyPopover(false);
+    resetSimplify();
+  }, [resetSimplify]);
 
   /** Open the annotations panel directly to the AI Review tab.
    *  If already open on AI Review, close the panel (toggle behavior). */
@@ -2113,6 +2170,7 @@ export function ContractEditor({
               <FloatingContextBar
                 editor={editor}
                 onAddComment={handleStartComment}
+                onSimplify={handleSimplify}
               />
             )}
 
@@ -2208,6 +2266,19 @@ export function ContractEditor({
           contractId={contractId}
           open={shareDialogOpen}
           onOpenChange={setShareDialogOpen}
+        />
+      )}
+      {/* Simplify popover — fixed position to render above annotations panel */}
+      {showSimplifyPopover && simplifyPosition && (
+        <SimplifyPopover
+          top={simplifyPosition.top}
+          left={simplifyPosition.left}
+          status={simplifyStatus}
+          streamedText={simplifyStreamedText}
+          result={simplifyResult}
+          error={simplifyError}
+          cached={simplifyCached}
+          onClose={handleCloseSimplify}
         />
       )}
     </TooltipProvider>
