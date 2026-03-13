@@ -70,9 +70,7 @@ export function computeSimplifyHash(
   text: string,
   contractType: string | null,
 ): string {
-  // Dynamic import avoided — this function is only called server-side
-  // (API route). The `crypto` module is available in Node.js.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  // eslint-disable-next-line
   const { createHash } = require("crypto") as typeof import("crypto");
   const normalized = text.trim().replace(/\s+/g, " ");
   const payload = JSON.stringify({ text: normalized, contractType });

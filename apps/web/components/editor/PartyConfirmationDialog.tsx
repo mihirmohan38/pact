@@ -144,6 +144,7 @@ export function PartyConfirmationDialog({
         pollTimerRef.current = null;
       }
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- onQuickScanReady is a callback prop (stable via parent); parties is intentionally excluded to avoid re-triggering polls on user edits
   }, [isPolling, contractId]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
