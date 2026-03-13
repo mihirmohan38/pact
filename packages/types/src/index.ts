@@ -111,7 +111,7 @@ export type NegotiationDecision = (typeof NEGOTIATION_DECISIONS)[number];
 //   // parsed.data is fully typed here
 
 export const CreateContractSchema = z.object({
-  title: z.string().min(1).max(500),
+  title: z.string().max(500).optional(),
   contractType: z.string().max(100).optional(),
 });
 
@@ -120,6 +120,9 @@ export const UpdateContractSchema = z.object({
   contractType: z.string().max(100).optional(),
   status: z.enum(CONTRACT_STATUSES).optional(),
   fontFamily: z.string().min(1).max(100).optional(),
+  // v2: Party names — set during import (regex detection) or via party confirmation dialog
+  userPartyName: z.string().max(200).optional(),
+  counterpartyName: z.string().max(200).optional(),
 });
 
 export const CreateCommentSchema = z.object({
@@ -190,6 +193,10 @@ export type ContractAccessContext = {
     orgId: string
     title: string
     createdBy: string
+    contractType?: string | null
+    userPartyName?: string | null
+    counterpartyName?: string | null
+    quickScan?: unknown
     [key: string]: unknown
   }
   isExternal: boolean               // true = counterparty, false = org member

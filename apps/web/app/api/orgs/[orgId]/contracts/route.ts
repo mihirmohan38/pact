@@ -76,13 +76,39 @@ export async function POST(request: NextRequest, { params }: Params) {
   // Makes it easy to filter logs in Axiom: `orgId: "abc" event: "contract.created"`
   const log = createChildLogger({ orgId, userId: session.user.id });
 
+  // ── Title deduplication ─────────────────────────────────────────────────────
+  // Default to "Untitled" when no title is provided (blank contract flow).
+  // If the title already exists in this org, append (1), (2), etc.
+  const baseTitle = parsed.data.title?.trim() || "Untitled";
+
+  // Fetch all non-deleted contract titles for this org that start with baseTitle.
+  // We do a prefix match so we can find "Acme Corp MSA", "Acme Corp MSA (1)", etc.
+  const existingRows = await db
+    .select({ title: contracts.title })
+    .from(contracts)
+    .where(
+      and(
+        eq(contracts.orgId, orgId),
+        isNull(contracts.deletedAt),
+        sql`${contracts.title} LIKE ${baseTitle + "%"}`
+      )
+    );
+
+  const existingTitles = new Set(existingRows.map((r) => r.title));
+  let finalTitle = baseTitle;
+  if (existingTitles.has(baseTitle)) {
+    let n = 1;
+    while (existingTitles.has(`${baseTitle} (${n})`)) n++;
+    finalTitle = `${baseTitle} (${n})`;
+  }
+
   // `.returning()` tells Postgres to return the newly-inserted row.
   // We destructure the single-element array Drizzle returns.
   const [contract] = await db
     .insert(contracts)
     .values({
       orgId,
-      title: parsed.data.title,
+      title: finalTitle,
       contractType: parsed.data.contractType,
       createdBy: session.user.id,
     })

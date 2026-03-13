@@ -3,44 +3,32 @@
 /**
  * NewContractDialog — modal for creating a new contract.
  *
- * State machine:
- *   idle      → dialog closed
- *   entering  → user filling in title + type
- *   creating  → POST to /api/orgs/[orgId]/contracts
- *   importing → POST to /api/contracts/[id]/import (only on .docx path)
- *   done      → navigates to /contracts/[id]
+ * Two paths, no form fields:
+ *   "Upload .docx" (click or drag-drop) → create contract (title from filename) → import → editor
+ *   "Start blank"                       → create contract ("Untitled") → editor
  *
- * Two primary paths:
- *   "Start blank" → create contract → navigate to editor
- *   "Import .docx" → create contract → upload .docx → navigate to editor
+ * Title deduplication is handled server-side (appends (1), (2), etc.).
+ * Party detection happens silently during import (regex sets names on
+ * the contract row). The Haiku quick scan runs in the background and
+ * the party confirmation dialog appears in the editor once results land.
  */
 
 import { useRef, useState, useCallback } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Upload, FileText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 type DialogState =
   | { step: "idle" }
-  | { step: "entering" }
+  | { step: "ready" }
   | { step: "creating" }
   | { step: "importing" }
   | { step: "done" };
@@ -49,17 +37,15 @@ interface NewContractDialogProps {
   orgId: string;
 }
 
-// ─── Common contract types ────────────────────────────────────────────────────
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const CONTRACT_TYPE_OPTIONS = [
-  { value: "MSA", label: "MSA — Master Services Agreement" },
-  { value: "NDA", label: "NDA — Non-Disclosure Agreement" },
-  { value: "SOW", label: "SOW — Statement of Work" },
-  { value: "SLA", label: "SLA — Service Level Agreement" },
-  { value: "Employment", label: "Employment Agreement" },
-  { value: "Vendor", label: "Vendor Agreement" },
-  { value: "Other", label: "Other" },
-];
+/** Strip .docx extension and replace underscores/hyphens with spaces. */
+function titleFromFilename(filename: string): string {
+  return filename
+    .replace(/\.docx$/i, "")
+    .replace(/[_-]+/g, " ")
+    .trim();
+}
 
 // ─── NewContractDialog ────────────────────────────────────────────────────────
 
@@ -68,40 +54,41 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [state, setState] = useState<DialogState>({ step: "idle" });
-  const [title, setTitle] = useState("");
-  const [contractType, setContractType] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const isOpen = state.step !== "idle" && state.step !== "done";
   const isLoading = state.step === "creating" || state.step === "importing";
 
-  // ── Create contract ─────────────────────────────────────────────────────────
+  // ── Create contract (server handles title dedup) ──────────────────────────
 
-  const createContract = useCallback(async (): Promise<string | null> => {
-    setState({ step: "creating" });
-    setError(null);
+  const createContract = useCallback(
+    async (title?: string): Promise<string | null> => {
+      setState({ step: "creating" });
+      setError(null);
 
-    const res = await fetch(`/api/orgs/${orgId}/contracts`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: title.trim(),
-        contractType: contractType || undefined,
-      }),
-    });
+      const res = await fetch(`/api/orgs/${orgId}/contracts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title || undefined,
+        }),
+      });
 
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: "Unknown error" }));
-      setError(body.error ?? "Failed to create contract");
-      setState({ step: "entering" });
-      return null;
-    }
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({ error: "Unknown error" }));
+        setError(body.error ?? "Failed to create contract");
+        setState({ step: "ready" });
+        return null;
+      }
 
-    const { contract } = await res.json();
-    return contract.id;
-  }, [orgId, title, contractType]);
+      const { contract } = await res.json();
+      return contract.id;
+    },
+    [orgId]
+  );
 
-  // ── Start blank ─────────────────────────────────────────────────────────────
+  // ── Start blank ───────────────────────────────────────────────────────────
 
   const handleStartBlank = useCallback(async () => {
     const contractId = await createContract();
@@ -111,27 +98,15 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
     router.push(`/contracts/${contractId}`);
   }, [createContract, router]);
 
-  // ── Import .docx ────────────────────────────────────────────────────────────
+  // ── Import a file (from click or drag-drop) ───────────────────────────────
 
-  const handleImportClick = useCallback(() => {
-    // Must be called synchronously within the user gesture handler.
-    // Browsers block programmatic file input clicks that happen after an await
-    // (the user gesture context is lost). We open the picker immediately here,
-    // then do the async create + upload inside handleFileChange.
-    fileInputRef.current?.click();
-  }, []);
+  const importFile = useCallback(
+    async (file: File) => {
+      const title = titleFromFilename(file.name);
 
-  const handleFileChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-
-      // Reset so the same file can be re-selected if the import is retried.
-      e.target.value = "";
-
-      // 1. Create the contract record.
-      const contractId = await createContract();
-      if (!contractId) return; // createContract already set the error state
+      // 1. Create the contract record with the extracted title.
+      const contractId = await createContract(title);
+      if (!contractId) return;
 
       // 2. Upload the .docx file.
       setState({ step: "importing" });
@@ -145,51 +120,113 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: "Unknown error" }));
-        setError(`Import failed: ${body.error ?? "Unknown error"}. Continuing with blank editor.`);
-      } else {
-        // Store the Tiptap JSON in sessionStorage so the editor can apply it
-        // on first connect. The editor (ContractEditor) reads this key on the
-        // first "connected" event and calls setContent() if the doc is empty.
-        // The key is cleared by the editor after applying — no manual cleanup needed.
-        try {
-          const body = await res.json();
-          if (body.json) {
-            // Store both the Tiptap JSON and the detected font family so the
-            // editor can apply both when it opens. The font is null for docs
-            // that don't specify one (falls back to editor default Lora).
-            sessionStorage.setItem(
-              `pact-import-${contractId}`,
-              JSON.stringify({
-                json: body.json,
-                docDefaultFont: body.docDefaultFont ?? null,
-                pageSetup: body.pageSetup ?? null,
-              })
-            );
-          }
-        } catch {
-          // sessionStorage write failure (private mode / storage full) — the
-          // editor will open blank and the user can re-import from the toolbar.
-        }
+        setError(
+          `Import failed: ${body.error ?? "Unknown error"}. Continuing with blank editor.`
+        );
+        setState({ step: "done" });
+        router.push(`/contracts/${contractId}`);
+        return;
       }
 
-      // Navigate regardless of import success — the editor handles the content.
+      // Store the Tiptap JSON in sessionStorage so the editor can apply it
+      // on first connect. The editor reads this key on the first "connected"
+      // event and calls setContent() if the doc is empty.
+      try {
+        const body = await res.json();
+        if (body.json) {
+          sessionStorage.setItem(
+            `pact-import-${contractId}`,
+            JSON.stringify({
+              json: body.json,
+              docDefaultFont: body.docDefaultFont ?? null,
+              pageSetup: body.pageSetup ?? null,
+            })
+          );
+        }
+      } catch {
+        // sessionStorage write failure — editor will open blank.
+      }
+
+      // Signal the editor to show the party confirmation dialog once the
+      // background quick scan completes.
+      try {
+        sessionStorage.setItem(`pact-quickscan-${contractId}`, "pending");
+      } catch {
+        // sessionStorage failure — editor will skip party confirmation.
+      }
+
       setState({ step: "done" });
       router.push(`/contracts/${contractId}`);
     },
     [createContract, router]
   );
 
-  // ── Form validation ─────────────────────────────────────────────────────────
+  // ── File input handler (click-to-upload path) ─────────────────────────────
 
-  const canSubmit = title.trim().length > 0 && !isLoading;
+  const handleUploadClick = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
 
-  // ── Open/close ──────────────────────────────────────────────────────────────
+  const handleFileChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      // Reset so the same file can be re-selected if retried.
+      e.target.value = "";
+      importFile(file);
+    },
+    [importFile]
+  );
+
+  // ── Drag-and-drop handlers ────────────────────────────────────────────────
+
+  const handleDragOver = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isLoading) setIsDragOver(true);
+    },
+    [isLoading]
+  );
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDragOver(false);
+
+      if (isLoading) return;
+
+      const file = e.dataTransfer.files?.[0];
+      if (!file) return;
+
+      // Validate file type.
+      if (
+        !file.name.toLowerCase().endsWith(".docx") &&
+        file.type !==
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ) {
+        setError("Only .docx files are supported.");
+        return;
+      }
+
+      importFile(file);
+    },
+    [isLoading, importFile]
+  );
+
+  // ── Open/close ────────────────────────────────────────────────────────────
 
   const handleOpen = () => {
-    setTitle("");
-    setContractType("");
     setError(null);
-    setState({ step: "entering" });
+    setIsDragOver(false);
+    setState({ step: "ready" });
   };
 
   const handleClose = () => {
@@ -197,7 +234,16 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
     setState({ step: "idle" });
   };
 
-  // ── Render ──────────────────────────────────────────────────────────────────
+  // ── Loading label ─────────────────────────────────────────────────────────
+
+  const loadingLabel =
+    state.step === "creating"
+      ? "Creating…"
+      : state.step === "importing"
+        ? "Importing…"
+        : null;
+
+  // ── Render ────────────────────────────────────────────────────────────────
 
   return (
     <>
@@ -206,85 +252,72 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
         New contract
       </Button>
 
-      <Dialog open={isOpen} onOpenChange={(open) => { if (!open) handleClose(); }}>
-        <DialogContent className="sm:max-w-md">
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (!open) handleClose();
+        }}
+      >
+        <DialogContent
+          className="sm:max-w-md"
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
           <DialogHeader>
             <DialogTitle>New contract</DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
-            {/* Title */}
-            <div className="space-y-1.5">
-              <Label htmlFor="contract-title">Title</Label>
-              <Input
-                id="contract-title"
-                placeholder="e.g. Acme Corp MSA"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                disabled={isLoading}
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && canSubmit) handleStartBlank();
-                }}
-              />
-            </div>
+          <div className="py-4">
+            {/* Loading state */}
+            {isLoading && (
+              <div className="flex items-center justify-center py-8">
+                <p className="text-sm text-muted-foreground">{loadingLabel}</p>
+              </div>
+            )}
 
-            {/* Contract type */}
-            <div className="space-y-1.5">
-              <Label htmlFor="contract-type">
-                Type{" "}
-                <span className="text-gray-400 font-normal">(optional)</span>
-              </Label>
-              <Select
-                value={contractType}
-                onValueChange={setContractType}
-                disabled={isLoading}
+            {/* Ready state — buttons + drop zone */}
+            {!isLoading && (
+              <div
+                className={`
+                  flex flex-col items-center gap-5 rounded-xl border-2 border-dashed
+                  px-6 py-8 transition-colors
+                  ${isDragOver ? "border-primary bg-primary/5" : "border-border"}
+                `}
               >
-                <SelectTrigger id="contract-type">
-                  <SelectValue placeholder="Select a contract type…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {CONTRACT_TYPE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                <div className="flex flex-col items-center gap-1.5 text-center">
+                  <FileText
+                    className="h-8 w-8 text-muted-foreground/60"
+                    strokeWidth={1.5}
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    Drop a .docx here, or
+                  </p>
+                </div>
+
+                <div className="flex gap-3">
+                  <Button
+                    variant="outline"
+                    onClick={handleUploadClick}
+                    className="gap-2 border-border/80 bg-white hover:bg-muted active:scale-[0.98]"
+                  >
+                    <Upload className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    Upload .docx
+                  </Button>
+                  <Button onClick={handleStartBlank}>Start blank</Button>
+                </div>
+              </div>
+            )}
 
             {/* Error message */}
             {error && (
-              <p className="text-sm text-red-600" role="alert">
+              <p className="mt-3 text-sm text-red-600" role="alert">
                 {error}
               </p>
             )}
           </div>
 
-          <DialogFooter className="gap-4 sm:gap-4">
-            <Button
-              variant="outline"
-              onClick={handleImportClick}
-              disabled={!canSubmit}
-              className="border-border/80 bg-white hover:bg-muted active:scale-[0.98]"
-            >
-              {state.step === "importing" ? "Uploading…" : "Upload"}
-            </Button>
-            <Button
-              onClick={handleStartBlank}
-              disabled={!canSubmit}
-            >
-              {state.step === "creating" ? "Creating…" : "Start blank"}
-            </Button>
-          </DialogFooter>
-
-          {/*
-           * File input lives INSIDE DialogContent so it is never marked inert.
-           * Radix UI's Dialog sets aria-hidden / inert on everything outside
-           * the dialog portal when the dialog is open, which silently blocks
-           * programmatic .click() calls on elements in the background DOM.
-           * By placing the input here it stays interactive while the dialog is open.
-           */}
+          {/* Hidden file input — inside DialogContent to avoid Radix inert blocking. */}
           <input
             ref={fileInputRef}
             type="file"
