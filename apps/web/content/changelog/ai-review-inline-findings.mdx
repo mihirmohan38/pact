@@ -1,0 +1,50 @@
+---
+title: "AI Findings Now Live in the Document Margin"
+slug: ai-review-inline-findings
+date: "2026-03-14"
+category: feature
+summary: "AI review findings appear as left-margin cards anchored to the exact clause — read the issue, see the suggested fix, and apply it without leaving the document."
+seoKeywords:
+  - inline ai contract review
+  - contract clause analysis
+  - ai suggested contract language
+  - contract risk findings
+  - legal document review tool
+  - ai redline suggestions
+personas:
+  - in-house counsel
+  - legal operations
+  - startup founders
+---
+
+## What we built
+
+We moved AI review findings out of a separate panel and into the document itself. Click a colored bar in the left margin and a card appears right next to the clause — showing what the AI found, why it matters, and the exact language it suggests. You can apply the fix as a tracked change, accept the risk, or ask the AI follow-up questions, all without losing your place in the contract.
+
+The card shows everything at a glance: severity, the finding summary, full suggested replacement text, and metadata like negotiability and team escalation tags. No hidden toggles or collapsed sections — scan, decide, act.
+
+## Why we built this
+
+Our first AI review shipped findings in a side panel. It worked, but reviewing a 40-page contract meant constantly jumping between the panel and the document. Users told us: "I want to see the finding next to the clause it's about."
+
+This is also the foundation for a faster triage workflow. Instead of scrolling through a list of findings, you see them in context — the colored margin bars tell you at a glance where the issues are, and you can work through them clause by clause.
+
+## Who needs this
+
+- **In-house counsel** reviewing redlines — see AI findings anchored to the exact paragraph, apply suggested language as tracked changes
+- **Legal ops teams** triaging contract risk — the colored margin bars give you an instant heat map of where issues live in the document
+- **Anyone reviewing with AI for the first time** — the inline chat lets you ask "why is this risky?" or "make the cap higher" and get an updated suggestion in place
+
+## Common questions
+
+**Can I still see all findings in a list?**
+Yes. The AI Review tab in the annotations panel still shows every finding. The margin cards are an additional way to access them in context.
+
+**What does "Accept risk" do?**
+It marks the finding as reviewed without changing the contract. You're telling Pact: "I've seen this, and I'm comfortable with it." The finding won't show up as unresolved anymore.
+
+**Can I ask the AI to change its suggestion?**
+Yes. Each card has a chat input. Ask follow-up questions or request a different approach ("make the cap $1M instead of $500K") and the suggested language updates in place. Apply always uses the latest version.
+
+**What do the colored bars in the margin mean?**
+Red = critical finding, amber = notable, gray = informational. The thickness and color tell you severity at a glance before you even click.
