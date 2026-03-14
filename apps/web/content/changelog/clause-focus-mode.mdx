@@ -1,0 +1,54 @@
+---
+title: "Clause Focus Mode — Spotlight the Clause, Pin the Context"
+slug: clause-focus-mode
+date: "2026-03-14"
+category: feature
+summary: "Click a clause indicator to dim everything else, pin relevant annotations to your viewport, and work through AI findings without losing your place."
+seoKeywords:
+  - contract clause focus mode
+  - ai contract review focus
+  - pinned contract annotations
+  - clause level contract review
+  - contract redline focus view
+  - legal document clause navigation
+personas:
+  - in-house counsel
+  - legal operations
+  - startup founders
+---
+
+## What we built
+
+We added clause focus mode to the contract editor. Click any colored bar in the left margin and three things happen at once:
+
+1. **The document dims** — every clause outside the one you clicked fades to 15% opacity, creating a natural spotlight on the clause under review.
+2. **Annotations pin to your viewport** — comments and redlines relevant to that clause stick to the right side of the screen. Scroll through the document and they stay put.
+3. **Irrelevant annotations disappear** — bubbles for other clauses fade out so you only see what matters to the clause you're working on.
+
+Click anywhere outside the focused clause to exit focus mode and return to the full document view.
+
+## Why we built this
+
+Long contracts have dozens of annotations scattered across pages. When you're working through AI findings clause by clause, the noise from other clauses — their comments, their redlines, their margin bubbles — makes it harder to concentrate on the one you're actually deciding on.
+
+Focus mode strips away that noise. You see the clause, its AI findings, and its annotations. Nothing else. And because the annotations pin to your viewport instead of scrolling with the document, you never lose sight of the context while navigating.
+
+## Who needs this
+
+- **In-house counsel** working through a 40-page agreement — focus on one clause at a time, review its AI finding, apply or reject, then move to the next
+- **Legal ops teams** triaging redlines — the pinned annotations mean you can scroll to see surrounding context without the relevant comments disappearing off screen
+- **Anyone collaborating on contracts** — focus mode isolates the clause's comment thread, making it easier to follow a conversation without distraction from other threads
+
+## Common questions
+
+**How do I enter focus mode?**
+Click any colored bar in the left margin (the clause health indicator). A finding card appears on the left and focus mode activates automatically.
+
+**How do I exit focus mode?**
+Click anywhere on the dimmed text outside the focused clause, or close the finding card. The document returns to full opacity and annotations return to their normal positions.
+
+**Do the pinned annotations update if I accept or reject a redline?**
+Yes. Accepting, rejecting, or resolving an annotation while in focus mode updates the pinned view immediately. The bubble dismisses with the same animation as in normal mode.
+
+**Can I still scroll while in focus mode?**
+Yes. The document scrolls normally — only the relevant annotations stay fixed on screen. The dimming follows the document content, so you always know which clause is focused regardless of scroll position.
