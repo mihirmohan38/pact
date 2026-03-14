@@ -95,6 +95,11 @@ export const AI_MAX_TOKENS: Record<AiFeatureType, number> = {
 export const QUICK_SCAN_MODEL = "claude-haiku-4-5-20251001";
 export const QUICK_SCAN_MAX_TOKENS = 1024;
 
+// Clause chat — ephemeral multi-turn Q&A about selected text. Not a DB-persisted
+// feature type, so standalone constants (same pattern as quick scan above).
+export const CLAUSE_CHAT_MODEL = "claude-haiku-4-5-20251001";
+export const CLAUSE_CHAT_MAX_TOKENS = 2048;
+
 // ─── Thinking Configuration ──────────────────────────────────────────────────
 //
 // Extended thinking research findings (from Anthropic docs, March 2026):

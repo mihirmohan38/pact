@@ -9,6 +9,7 @@
  * Shows:
  *   - Comment icon — triggers comment creation
  *   - Simplify icon — triggers plain English translation (hidden if < 20 chars)
+ *   - Ask AI icon — opens clause chat popover (hidden if < 20 chars)
  *   - "+" icon — placeholder for future tools
  *
  * The bar disappears when:
@@ -30,7 +31,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import type { Editor } from "@tiptap/react";
-import { MessageSquare, Plus } from "lucide-react";
+import { MessageSquare, Sparkles, Plus } from "lucide-react";
 import { TranslateIcon } from "./TranslateIcon";
 import {
   Tooltip,
@@ -43,12 +44,14 @@ interface FloatingContextBarProps {
   editor: Editor | null;
   onAddComment: () => void;
   onSimplify: () => void;
+  onAskAI: () => void;
 }
 
 export function FloatingContextBar({
   editor,
   onAddComment,
   onSimplify,
+  onAskAI,
 }: FloatingContextBarProps) {
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const [selectionLength, setSelectionLength] = useState(0);
@@ -182,6 +185,23 @@ export function FloatingContextBar({
           </TooltipTrigger>
           <TooltipContent side="left">
             <p>In plain English</p>
+          </TooltipContent>
+        </Tooltip>
+      )}
+
+      {showSimplify && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={onAskAI}
+              aria-label="Ask AI"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
+            >
+              <Sparkles size={16} strokeWidth={2} />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="left">
+            <p>Ask AI</p>
           </TooltipContent>
         </Tooltip>
       )}

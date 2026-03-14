@@ -31,7 +31,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
@@ -81,14 +82,18 @@ import { PasteLinkOnSelection } from "./extensions/PasteLinkOnSelection";
 import { TableToolbar } from "./TableToolbar";
 import { FloatingContextBar } from "./FloatingContextBar";
 import { SimplifyPopover } from "./SimplifyPopover";
+import { ClauseChatPopover } from "./ClauseChatPopover";
 import { PartyConfirmationDialog } from "./PartyConfirmationDialog";
 import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { ClauseIndicators } from "./ClauseIndicators";
+import { FindingBubble } from "./FindingBubble";
+import { buildLiveAnchorPositions } from "@/lib/ai/anchor-positions";
 import { useComments } from "./hooks/useComments";
 import { useRedlines } from "./hooks/useRedlines";
-import { useAiAnalysis } from "./hooks/useAiAnalysis";
+import { useAiAnalysis, findingKey } from "./hooks/useAiAnalysis";
 import { useSimplify } from "./hooks/useSimplify";
+import { useClauseChat } from "./hooks/useClauseChat";
 import type { ReviewFinding } from "./hooks/useAiAnalysis";
 import { useApplyFinding } from "./hooks/useApplyFinding";
 import { TriageSummaryBar } from "./TriageSummaryBar";
@@ -428,6 +433,11 @@ export function ContractEditor({
   const [showSimplifyPopover, setShowSimplifyPopover] = useState(false);
   const [simplifyPosition, setSimplifyPosition] = useState<{ top: number; left: number } | null>(null);
 
+  // ── Ask AI (Clause Chat) state ──────────────────────────────────────────
+  const [showClauseChatPopover, setShowClauseChatPopover] = useState(false);
+  const [clauseChatPosition, setClauseChatPosition] = useState<{ top: number; left: number } | null>(null);
+  const [clauseChatSelectedText, setClauseChatSelectedText] = useState("");
+
   // Party confirmation + quick scan data.
   //
   // Two triggers for showing the confirmation card:
@@ -479,12 +489,28 @@ export function ContractEditor({
     return () => { cancelled = true; };
   }, [contractId]);
 
+  const clauseChat = useClauseChat(
+    contractId,
+    clauseChatSelectedText,
+    quickScanData?.contractType ?? null,
+    null, // party names resolved server-side from context.contract
+    null,
+  );
+
   // Triage bar visibility — dismissed by user or hidden when no redlines.
   const [triageBarDismissed, setTriageBarDismissed] = useState(false);
   const [triageFilter, setTriageFilter] = useState<TriageFilter>("all");
 
   // Active finding anchor — set when cursor is inside a paragraph that has a finding.
   const [activeFindingAnchorId, setActiveFindingAnchorId] = useState<string | null>(null);
+
+  // Left-margin finding bubble state.
+  const [findingBubbleData, setFindingBubbleData] = useState<{
+    anchorId: string;
+    findings: Array<{ finding: ReviewFinding; key: string }>;
+    top: number;
+    left: number;
+  } | null>(null);
 
   /** Ref to the live editor instance — set after useEditor, used by
    *  anchor navigation and the apply-finding flow. */
@@ -561,6 +587,90 @@ export function ContractEditor({
     }
     ed.view.focus();
   }, []);
+
+  // ── Finding bubble handlers ───────────────────────────────────────────────
+
+  /** Open the left-margin finding bubble for a clause indicator click.
+   *  The bubble uses position:fixed (viewport-relative) so it never
+   *  extends off-screen and doesn't require scrolling the document. */
+  const handleOpenFindingBubble = useCallback(
+    (anchorId: string) => {
+      // Toggle off if clicking the same anchor
+      if (findingBubbleData?.anchorId === anchorId) {
+        setFindingBubbleData(null);
+        return;
+      }
+
+      const ed = editorForAnchorRef.current;
+      if (!ed || ed.isDestroyed || !reviewResult) return;
+
+      // Gather all findings for this anchor with their keys
+      const keyedFindings: Array<{ finding: ReviewFinding; key: string }> = [];
+      for (let i = 0; i < reviewResult.findings.length; i++) {
+        const f = reviewResult.findings[i]!;
+        if (f.anchorId === anchorId) {
+          keyedFindings.push({ finding: f, key: findingKey(f, i) });
+        }
+      }
+      if (keyedFindings.length === 0) return;
+
+      // Compute VIEWPORT-relative position (for position:fixed bubble)
+      const livePositions = buildLiveAnchorPositions(ed);
+      const pos = livePositions.get(anchorId);
+      if (pos === undefined) return;
+
+      const canvas = ed.view.dom.closest(".editor-canvas") as HTMLElement | null;
+      if (!canvas) return;
+
+      const canvasRect = canvas.getBoundingClientRect();
+
+      try {
+        const coords = ed.view.coordsAtPos(pos + 1);
+
+        // Viewport-relative top: where the clause is on screen right now.
+        // Clamp so the bubble (estimated ~500px tall) fits within the viewport.
+        const BUBBLE_ESTIMATE = 500;
+        const VIEWPORT_PAD = 16;
+        const rawTop = coords.top;
+        const maxTop = window.innerHeight - BUBBLE_ESTIMATE - VIEWPORT_PAD;
+        const top = Math.max(VIEWPORT_PAD, Math.min(rawTop, maxTop));
+
+        // Viewport-relative left: in the left margin area, right-aligned to the page edge
+        const domAtPos = ed.view.domAtPos(pos + 1);
+        const domNode =
+          domAtPos.node instanceof HTMLElement
+            ? domAtPos.node
+            : domAtPos.node.parentElement;
+        const page = domNode?.closest(".editor-page") as HTMLElement | null;
+
+        let left = canvasRect.left + 12;
+        if (page) {
+          const pageRect = page.getBoundingClientRect();
+          // Bubble right edge sits 8px before the page left edge
+          left = Math.max(canvasRect.left + 12, pageRect.left - 340 - 8);
+        }
+
+        setFindingBubbleData({ anchorId, findings: keyedFindings, top, left });
+      } catch {
+        // Position not mounted
+      }
+    },
+    [findingBubbleData?.anchorId, reviewResult],
+  );
+
+  /** Close the finding bubble. */
+  const handleCloseFindingBubble = useCallback(() => {
+    setFindingBubbleData(null);
+  }, []);
+
+  /** Dismiss finding from bubble — also closes the bubble. */
+  const handleBubbleDismiss = useCallback(
+    (key: string) => {
+      dismissFinding(key);
+      setFindingBubbleData(null);
+    },
+    [dismissFinding],
+  );
 
   // ── Provider refs ─────────────────────────────────────────────────────────
   //
@@ -1146,46 +1256,146 @@ export function ContractEditor({
     setShowCompose(true);
   }, [editor]);
 
+  /**
+   * Compute viewport-relative position for a popover near the current
+   * text selection. Uses `fixed` positioning so it renders above the
+   * annotations panel (which is a sibling stacking context that
+   * `absolute` + z-index can't escape).
+   *
+   * Returns null if the position can't be computed (no selection, no page).
+   */
+  const computeSelectionPopoverPosition = useCallback(
+    (): { top: number; left: number; selectedText: string } | null => {
+      if (!editor || !editor.view) return null;
+      const { from, to, empty } = editor.state.selection;
+      if (empty) return null;
+
+      const selectedText = editor.state.doc.textBetween(from, to, " ");
+
+      try {
+        const view = editor.view;
+        const startCoords = view.coordsAtPos(from);
+        const endCoords = view.coordsAtPos(to);
+        const domAtPos = view.domAtPos(from);
+        const selNode =
+          domAtPos.node instanceof HTMLElement
+            ? domAtPos.node
+            : domAtPos.node.parentElement;
+        const page = selNode?.closest(".editor-page") as HTMLElement | null;
+        if (!page) return null;
+
+        const pageRect = page.getBoundingClientRect();
+        const selectionMidY = (startCoords.top + endCoords.bottom) / 2;
+        const top = selectionMidY;
+        const left = pageRect.right + 48; // Offset past the context bar
+
+        return { top, left, selectedText };
+      } catch {
+        return null;
+      }
+    },
+    [editor],
+  );
+
   /** Triggered by the Simplify button in the floating context bar. */
   const handleSimplify = useCallback(() => {
-    if (!editor || !editor.view) return;
-    const { from, to, empty } = editor.state.selection;
-    if (empty) return;
+    const pos = computeSelectionPopoverPosition();
+    if (!pos) return;
 
-    const selectedText = editor.state.doc.textBetween(from, to, " ");
+    // Mutual exclusivity: close clause chat if open.
+    setShowClauseChatPopover(false);
+    clauseChat.reset();
 
-    // Compute viewport-relative position for the popover. Uses `fixed`
-    // positioning so it renders above the annotations panel (which is a
-    // sibling stacking context that `absolute` + z-index can't escape).
-    try {
-      const view = editor.view;
-      const startCoords = view.coordsAtPos(from);
-      const endCoords = view.coordsAtPos(to);
-      const domAtPos = view.domAtPos(from);
-      const selNode =
-        domAtPos.node instanceof HTMLElement
-          ? domAtPos.node
-          : domAtPos.node.parentElement;
-      const page = selNode?.closest(".editor-page") as HTMLElement | null;
-      if (!page) return;
-
-      const pageRect = page.getBoundingClientRect();
-      const selectionMidY = (startCoords.top + endCoords.bottom) / 2;
-      const top = selectionMidY;
-      const left = pageRect.right + 48; // Offset past the context bar
-
-      setSimplifyPosition({ top, left });
-      setShowSimplifyPopover(true);
-      triggerSimplify(selectedText);
-    } catch {
-      // Position computation failed — don't show the popover.
-    }
-  }, [editor, triggerSimplify]);
+    setSimplifyPosition({ top: pos.top, left: pos.left });
+    setShowSimplifyPopover(true);
+    triggerSimplify(pos.selectedText);
+  }, [computeSelectionPopoverPosition, triggerSimplify, clauseChat]);
 
   const handleCloseSimplify = useCallback(() => {
     setShowSimplifyPopover(false);
     resetSimplify();
   }, [resetSimplify]);
+
+  // Store the ProseMirror selection range when clause chat opens so we
+  // can render a decoration highlight even after the editor loses focus.
+  const clauseChatSelectionRef = useRef<{ from: number; to: number } | null>(null);
+
+  /** Triggered by the Ask AI button in the floating context bar. */
+  const handleAskAI = useCallback(() => {
+    if (!editor) return;
+    const pos = computeSelectionPopoverPosition();
+    if (!pos) return;
+
+    // Capture the selection range before focus moves to the popover.
+    const { from, to } = editor.state.selection;
+    clauseChatSelectionRef.current = { from, to };
+
+    // Mutual exclusivity: close simplify if open.
+    setShowSimplifyPopover(false);
+    resetSimplify();
+
+    setClauseChatSelectedText(pos.selectedText);
+    setClauseChatPosition({ top: pos.top, left: pos.left });
+    setShowClauseChatPopover(true);
+  }, [editor, computeSelectionPopoverPosition, resetSimplify]);
+
+  const handleCloseClauseChat = useCallback(() => {
+    clauseChatSelectionRef.current = null;
+    setShowClauseChatPopover(false);
+    clauseChat.reset();
+  }, [clauseChat]);
+
+  // Register a ProseMirror plugin that paints an inline decoration over the
+  // stored selection range while the clause chat popover is open. This keeps
+  // the text visually highlighted even after focus moves to the chat textarea.
+  const clauseChatHighlightKey = useRef(new PluginKey("clauseChatHighlight"));
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+
+    const range = clauseChatSelectionRef.current;
+    if (!showClauseChatPopover || !range) {
+      // Remove plugin if present.
+      try {
+        const existing = clauseChatHighlightKey.current.get(editor.state);
+        if (existing) {
+          editor.unregisterPlugin(clauseChatHighlightKey.current);
+          editor.view.dispatch(editor.state.tr);
+        }
+      } catch {
+        // Plugin not registered — nothing to remove.
+      }
+      return;
+    }
+
+    const plugin = new Plugin({
+      key: clauseChatHighlightKey.current,
+      props: {
+        decorations(state) {
+          const { from, to } = range;
+          if (from >= to || to > state.doc.content.size) return DecorationSet.empty;
+          return DecorationSet.create(state.doc, [
+            Decoration.inline(from, to, {
+              class: "clause-chat-selection-highlight",
+            }),
+          ]);
+        },
+      },
+    });
+
+    editor.registerPlugin(plugin);
+    // Force a view update so the decoration renders immediately.
+    editor.view.dispatch(editor.state.tr);
+
+    return () => {
+      if (editor.isDestroyed) return;
+      try {
+        editor.unregisterPlugin(clauseChatHighlightKey.current);
+        editor.view.dispatch(editor.state.tr);
+      } catch {
+        // Editor may be destroyed during cleanup.
+      }
+    };
+  }, [editor, showClauseChatPopover]);
 
   /** Open the annotations panel directly to the AI Review tab.
    *  If already open on AI Review, close the panel (toggle behavior). */
@@ -2234,11 +2444,12 @@ export function ContractEditor({
             {editor && <TableToolbar editor={editor} />}
 
             {/* Floating context bar — appears on text selection, right of page */}
-            {!showCompose && (
+            {!showCompose && !showClauseChatPopover && (
               <FloatingContextBar
                 editor={editor}
                 onAddComment={handleStartComment}
                 onSimplify={handleSimplify}
+                onAskAI={handleAskAI}
               />
             )}
 
@@ -2261,19 +2472,9 @@ export function ContractEditor({
               dismissedFindings={dismissedFindings}
               appliedFindings={appliedFindings}
               reviewStatus={reviewStatus}
-              onIndicatorClick={(anchorId) => {
-                // Open AI Review tab in the annotations panel
-                setPanelInitialTab("ai-review");
-                setShowComments(true);
-                // Scroll to the finding card in the panel after a tick
-                setTimeout(() => {
-                  const card = document.querySelector(
-                    `[data-anchor-id="${CSS.escape(anchorId)}"]`,
-                  );
-                  card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                }, 100);
-              }}
+              onIndicatorClick={handleOpenFindingBubble}
             />
+
 
             {/* Persistent margin bubbles for comments + redlines */}
             <InlineAnnotationBubbles
@@ -2366,6 +2567,19 @@ export function ContractEditor({
           onOpenChange={setShareDialogOpen}
         />
       )}
+      {/* Left-margin finding bubble — fixed viewport position */}
+      {findingBubbleData && (
+        <FindingBubble
+          findings={findingBubbleData.findings}
+          position={{ top: findingBubbleData.top, left: findingBubbleData.left }}
+          appliedFindings={appliedFindings}
+          dismissedFindings={dismissedFindings}
+          onApply={handleApplyFinding}
+          onAcceptRisk={dismissFinding}
+          onDismiss={handleBubbleDismiss}
+          onClose={handleCloseFindingBubble}
+        />
+      )}
       {/* Simplify popover — fixed position to render above annotations panel */}
       {showSimplifyPopover && simplifyPosition && (
         <SimplifyPopover
@@ -2377,6 +2591,19 @@ export function ContractEditor({
           error={simplifyError}
           cached={simplifyCached}
           onClose={handleCloseSimplify}
+        />
+      )}
+      {showClauseChatPopover && clauseChatPosition && (
+        <ClauseChatPopover
+          top={clauseChatPosition.top}
+          left={clauseChatPosition.left}
+          selectedText={clauseChatSelectedText}
+          messages={clauseChat.messages}
+          status={clauseChat.status}
+          streamingText={clauseChat.streamingText}
+          error={clauseChat.error}
+          onSendMessage={clauseChat.sendMessage}
+          onClose={handleCloseClauseChat}
         />
       )}
     </TooltipProvider>

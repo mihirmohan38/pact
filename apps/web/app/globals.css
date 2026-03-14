@@ -195,6 +195,16 @@
   cursor: col-resize;
 }
 
+/* Highlight preserved text selection when the clause chat popover is open.
+   When focus moves to the popover textarea, the browser clears the native
+   selection highlight. This class is applied via a Tiptap Mark decoration
+   on the stored selection range so the user can still see what text they
+   selected. Uses a soft blue that matches the native ::selection color. */
+.clause-chat-selection-highlight {
+  background: oklch(0.85 0.05 250 / 0.45);
+  border-radius: 2px;
+}
+
 /* ── Comment marks (inline highlight on commented text) ──────────────────── */
 .comment-mark {
   background: oklch(0.93 0.03 250);            /* very light blue */
@@ -642,6 +652,23 @@
   top: -2px;
   color: oklch(0.55 0.10 145);
   pointer-events: none;
+}
+
+/* ── Finding bubble (left-margin AI review card) ───────────────────────── */
+
+@keyframes finding-bubble-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.finding-bubble-enter {
+  animation: finding-bubble-enter 180ms ease-out both;
 }
 
 /* Annotation card dismiss in panel */
