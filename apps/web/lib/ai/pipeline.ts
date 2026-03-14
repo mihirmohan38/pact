@@ -69,8 +69,13 @@ export interface AnalysisRequest {
   triggeredBy: string;
   /** Which party the caller represents — needed by review prompt */
   callerParty: "internal" | "counterparty";
-  /** Display names for the parties — used in review prompt context */
+  /** Display names for the parties — used in review/triage/pre-signing prompt context */
   partyNames?: {
+    internal: string;
+    counterparty: string;
+  };
+  /** Defined terms used in the contract to refer to each party (e.g. "Client" / "Provider") */
+  definedTerms?: {
     internal: string;
     counterparty: string;
   };
@@ -115,18 +120,27 @@ function getPrompt(
 ): { system: string; user: string } {
   switch (feature) {
     case "triage":
-      return buildTriagePrompt({ markdown: request.markdown, metadata: request.metadata });
+      return buildTriagePrompt({
+        markdown: request.markdown,
+        metadata: request.metadata,
+        callerParty: request.callerParty,
+        ...(request.partyNames ? { partyNames: request.partyNames } : {}),
+        ...(request.definedTerms ? { definedTerms: request.definedTerms } : {}),
+      });
     case "review":
       return buildReviewPrompt({
         markdown: request.markdown,
         metadata: request.metadata,
         callerParty: request.callerParty,
         ...(request.partyNames ? { partyNames: request.partyNames } : {}),
+        ...(request.definedTerms ? { definedTerms: request.definedTerms } : {}),
       });
     case "pre_signing":
       return buildPreSigningPrompt({
         markdown: request.markdown,
         metadata: request.metadata,
+        ...(request.partyNames ? { partyNames: request.partyNames } : {}),
+        ...(request.definedTerms ? { definedTerms: request.definedTerms } : {}),
       });
     default:
       throw new Error(

@@ -43,6 +43,7 @@ import type { ExtractionContext, RedlineRow, CommentRow } from "@/lib/ai/extract
 import { getCachedAnalyses, cacheAnalysis } from "@/lib/ai/cache";
 import { analyzeContract } from "@/lib/ai/pipeline";
 import { AI_SIZE_LIMITS, DEFAULT_ANALYSIS_FEATURES } from "@/lib/ai/config";
+import { extractDefinedTerms } from "@/lib/ai/party-detection";
 import { AI_FEATURE_TYPES } from "@pact/db";
 import type { AiFeatureType } from "@pact/db";
 
@@ -355,6 +356,13 @@ export async function POST(request: NextRequest, { params }: Params) {
         }
       : extractionContext.partyNames ?? undefined;
 
+  // Extract defined terms from quick scan results (e.g. "Client" / "Provider").
+  // These help the LLM map contract-defined labels to actual parties.
+  const rawTerms = extractDefinedTerms(context.contract.quickScan);
+  const definedTerms = rawTerms
+    ? { internal: rawTerms.user, counterparty: rawTerms.counterparty }
+    : undefined;
+
   const pipeline = await analyzeContract({
     contractId,
     docVersion,
@@ -364,6 +372,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     triggeredBy: context.session.user.id,
     callerParty,
     ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
+    ...(definedTerms ? { definedTerms } : {}),
     ...(skipStructuredOutput ? { skipStructuredOutput: true } : {}),
     ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
     ...(overrideEffort ? { overrideEffort } : {}),

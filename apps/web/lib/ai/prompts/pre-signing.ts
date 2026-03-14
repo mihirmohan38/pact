@@ -12,6 +12,16 @@ export interface PreSigningPromptInput {
   /** Full ¶-anchored contract markdown */
   markdown: string;
   metadata: { wordCount: number; clauseCount: number };
+  /** Display names for the parties */
+  partyNames?: {
+    internal: string;
+    counterparty: string;
+  };
+  /** Defined terms used in the contract (e.g. "Client" / "Provider") */
+  definedTerms?: {
+    internal: string;
+    counterparty: string;
+  };
 }
 
 // Static system prompt (~400 tokens). Cached by Anthropic after first use.
@@ -35,6 +45,13 @@ export function buildPreSigningPrompt(input: PreSigningPromptInput): {
   system: string;
   user: string;
 } {
+  const partyLine = input.partyNames?.internal && input.partyNames?.counterparty
+    ? `\nParties: ${input.partyNames.internal} / ${input.partyNames.counterparty}.`
+    : "";
+  const termLine = input.definedTerms?.internal && input.definedTerms?.counterparty
+    ? `\nDefined terms: "${input.definedTerms.internal}" = ${input.partyNames?.internal ?? "user's party"}, "${input.definedTerms.counterparty}" = ${input.partyNames?.counterparty ?? "counterparty"}.`
+    : "";
+
   return {
     system: SYSTEM_PROMPT,
     user: `<contract>
@@ -42,7 +59,7 @@ ${input.markdown}
 </contract>
 
 <context>
-Document statistics: ${input.metadata.wordCount} words, ${input.metadata.clauseCount} clauses.
+Document statistics: ${input.metadata.wordCount} words, ${input.metadata.clauseCount} clauses.${partyLine}${termLine}
 </context>
 
 Inspect this contract for pre-signing issues. Report any blank fields, missing exhibits, execution indicators, and internal consistency problems. Reference paragraph anchors where applicable.`,

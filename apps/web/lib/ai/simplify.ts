@@ -99,6 +99,7 @@ export function buildSimplifyPrompt(
   selectedText: string,
   contractType: string | null,
   partyNames?: { userPartyName: string; counterpartyName: string } | null,
+  definedTerms?: { user: string; counterparty: string } | null,
 ): { system: string; user: string } {
   const contractContext = contractType
     ? `Contract type: ${contractType}.`
@@ -108,8 +109,13 @@ export function buildSimplifyPrompt(
     ? `You are advising ${partyNames.userPartyName}. The counterparty is ${partyNames.counterpartyName}. Frame translations from ${partyNames.userPartyName}'s perspective — use "you" for their obligations and rights, and refer to the counterparty by name.`
     : "";
 
+  const termContext = definedTerms?.user && definedTerms?.counterparty
+    ? `In this contract, "${definedTerms.user}" refers to ${partyNames?.userPartyName ?? "the user's party"} and "${definedTerms.counterparty}" refers to ${partyNames?.counterpartyName ?? "the counterparty"}.`
+    : "";
+
+  const extraContext = [partyContext, termContext].filter(Boolean).join("\n");
   const system = `You translate contract clauses into plain English. ${contractContext}
-${partyContext ? `\n${partyContext}\n` : ""}
+${extraContext ? `\n${extraContext}\n` : ""}
 Rules:
 - Plain, jargon-free English. No legalese.
 - Accurate to the legal meaning.

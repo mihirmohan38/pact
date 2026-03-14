@@ -24,6 +24,18 @@ interface TriagePromptInput {
     redlineCount: number;
     commentCount: number;
   };
+  /** Which party the caller represents */
+  callerParty: "internal" | "counterparty";
+  /** Display names for the parties */
+  partyNames?: {
+    internal: string;
+    counterparty: string;
+  };
+  /** Defined terms used in the contract (e.g. "Client" / "Provider") */
+  definedTerms?: {
+    internal: string;
+    counterparty: string;
+  };
 }
 
 /**
@@ -113,10 +125,33 @@ Respond with valid JSON only. No markdown fences, no explanatory text before or 
 
     user: `Analyze this contract and classify every tracked change (INSERTED and DELETED annotations) into the three triage categories.
 
+<context>
 ${contractTypeHint}
-
-Document with ${input.metadata.redlineCount} tracked changes:
+${buildPartyContext(input)}
+Document has ${input.metadata.redlineCount} tracked changes.
+</context>
 
 ${input.markdown}`,
   };
+}
+
+/** Build a concise party context block for the triage user message. */
+function buildPartyContext(input: TriagePromptInput): string {
+  const lines: string[] = [];
+
+  const internalName = input.partyNames?.internal;
+  const counterpartyName = input.partyNames?.counterparty;
+
+  if (internalName && counterpartyName) {
+    lines.push(`You are advising: ${internalName} (${input.callerParty} party). Counterparty: ${counterpartyName}.`);
+  }
+
+  const internalTerm = input.definedTerms?.internal;
+  const counterpartyTerm = input.definedTerms?.counterparty;
+
+  if (internalTerm && counterpartyTerm) {
+    lines.push(`In this contract, "${internalTerm}" = ${internalName ?? "user's party"}, "${counterpartyTerm}" = ${counterpartyName ?? "counterparty"}.`);
+  }
+
+  return lines.join("\n");
 }

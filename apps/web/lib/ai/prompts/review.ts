@@ -34,6 +34,11 @@ export interface ReviewPromptInput {
     internal: string;
     counterparty: string;
   };
+  /** Defined terms used in the contract (e.g. "Client" / "Provider") */
+  definedTerms?: {
+    internal: string;
+    counterparty: string;
+  };
 }
 
 // ─── System Prompt ──────────────────────────────────────────────────────────────
@@ -324,6 +329,7 @@ export function buildReviewPrompt(input: ReviewPromptInput): {
     metadata,
     callerParty,
     partyNames,
+    definedTerms,
   } = input;
 
   const internalName = partyNames?.internal ?? "Your organization";
@@ -333,13 +339,18 @@ export function buildReviewPrompt(input: ReviewPromptInput): {
     ? `Contract type (from quick scan): ${metadata.contractType}`
     : "Contract type: not specified — infer from content.";
 
+  const definedTermLine =
+    definedTerms?.internal && definedTerms?.counterparty
+      ? `\nDefined terms: "${definedTerms.internal}" = ${internalName}, "${definedTerms.counterparty}" = ${counterpartyName}.`
+      : "";
+
   const user = `<contract>
 ${markdown}
 </contract>
 
 <context>
 Your position: ${callerParty} (${internalName})
-Counterparty: ${counterpartyName}
+Counterparty: ${counterpartyName}${definedTermLine}
 ${contractTypeHint}
 Document statistics: ${metadata.wordCount} words, ${metadata.clauseCount} clauses, ${metadata.redlineCount} tracked changes, ${metadata.commentCount} comments
 </context>

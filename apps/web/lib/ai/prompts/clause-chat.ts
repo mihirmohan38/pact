@@ -16,6 +16,11 @@ export interface ClauseChatPromptInput {
   contractType: string | null;
   userPartyName: string | null;
   counterpartyName: string | null;
+  /** Defined terms used in the contract (e.g. "Client" / "Provider") */
+  definedTerms?: {
+    user: string;
+    counterparty: string;
+  } | null;
 }
 
 // ─── System Prompt ──────────────────────────────────────────────────────────
@@ -39,6 +44,12 @@ export function buildClauseChatSystemPrompt(input: ClauseChatPromptInput): strin
     );
   } else if (input.userPartyName) {
     parts.push(`You are advising ${input.userPartyName}.`);
+  }
+
+  if (input.definedTerms?.user && input.definedTerms?.counterparty) {
+    parts.push(
+      `In this contract, "${input.definedTerms.user}" refers to ${input.userPartyName ?? "the user's party"} and "${input.definedTerms.counterparty}" refers to ${input.counterpartyName ?? "the counterparty"}.`,
+    );
   }
 
   return parts.join("\n\n");

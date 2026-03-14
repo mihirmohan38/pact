@@ -34,6 +34,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { resolveContractAccess } from "@/lib/contract-access";
 import { createChildLogger } from "@pact/logger";
 import { CLAUSE_CHAT_MODEL, CLAUSE_CHAT_MAX_TOKENS } from "@/lib/ai/config";
+import { extractDefinedTerms } from "@/lib/ai/party-detection";
 import {
   CLAUSE_CHAT_MAX_MESSAGES,
   CLAUSE_CHAT_MAX_MESSAGE_LENGTH,
@@ -137,12 +138,16 @@ export async function POST(request: NextRequest, { params }: Params) {
   const counterpartyName =
     context.contract.counterpartyName ?? parsed.data.counterpartyName ?? null;
 
+  // Extract defined terms from quick scan (e.g. "Client" / "Provider").
+  const definedTerms = extractDefinedTerms(context.contract.quickScan);
+
   const promptInput = {
     finding,
     currentSuggestion,
     contractType,
     userPartyName,
     counterpartyName,
+    definedTerms,
   };
 
   const systemPrompt = buildFindingChatSystemPrompt(promptInput);

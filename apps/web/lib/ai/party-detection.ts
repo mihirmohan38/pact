@@ -318,3 +318,20 @@ class QuickScanThrottle {
 }
 
 export const quickScanThrottle = new QuickScanThrottle();
+
+// ─── Defined Term Extraction ────────────────────────────────────────────────────
+
+/**
+ * Extract defined terms (e.g. "Client" / "Provider") from the quickScan JSONB
+ * column. Returns null if either term is missing or empty.
+ */
+export function extractDefinedTerms(
+  quickScan: unknown,
+): { user: string; counterparty: string } | null {
+  const qs = quickScan as
+    | { userDefinedTerm?: string; counterpartyDefinedTerm?: string }
+    | null
+    | undefined;
+  if (!qs?.userDefinedTerm || !qs?.counterpartyDefinedTerm) return null;
+  return { user: qs.userDefinedTerm, counterparty: qs.counterpartyDefinedTerm };
+}

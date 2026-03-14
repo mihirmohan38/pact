@@ -26,6 +26,7 @@ import { resolveContractAccess } from "@/lib/contract-access";
 import { createChildLogger } from "@pact/logger";
 import { getCachedAnalyses, cacheAnalysis } from "@/lib/ai/cache";
 import { AI_MODELS, AI_MAX_TOKENS } from "@/lib/ai/config";
+import { extractDefinedTerms } from "@/lib/ai/party-detection";
 import {
   validateSimplifyInput,
   computeSimplifyHash,
@@ -128,10 +129,14 @@ export async function POST(request: NextRequest, { params }: Params) {
       ? { userPartyName: context.contract.userPartyName, counterpartyName: context.contract.counterpartyName }
       : null;
 
+  // Extract defined terms from quick scan (e.g. "Client" / "Provider").
+  const definedTerms = extractDefinedTerms(context.contract.quickScan);
+
   const prompt = buildSimplifyPrompt(
     validation.trimmedText!,
     contractType ?? null,
     partyNames,
+    definedTerms,
   );
   const model = AI_MODELS.translation;
   const maxTokens = AI_MAX_TOKENS.translation;
