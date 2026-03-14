@@ -88,6 +88,7 @@ import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { ClauseIndicators } from "./ClauseIndicators";
 import { AIAnalysisBubble } from "./AIAnalysisBubble";
+import { AIReviewCompletionCard } from "./AIReviewCompletionCard";
 import { buildLiveAnchorPositions, getClauseRange, getAnnotationIdsInRange } from "@/lib/ai/anchor-positions";
 import { useComments } from "./hooks/useComments";
 import { useRedlines, type Redline } from "./hooks/useRedlines";
@@ -417,6 +418,8 @@ export function ContractEditor({
     reviewCounts,
     stale: reviewStale,
     analysisCreatedAt,
+    showCompletionCard,
+    dismissCompletionCard,
   } = useAiAnalysis(contractId);
 
   // ── Simplify (Plain English Translation) state ────────────────────────
@@ -516,6 +519,9 @@ export function ContractEditor({
     commentIds: Set<string>;
     redlineMarkIds: Set<string>;
   } | null>(null);
+
+  // Pulse animation flag — set when completion card is showing, cleared after animation.
+  const [indicatorsPulsing, setIndicatorsPulsing] = useState(false);
 
   // Left-margin AI analysis bubble state.
   const [analysisBubbleData, setAnalysisBubbleData] = useState<{
@@ -627,6 +633,10 @@ export function ContractEditor({
    *  extends off-screen and doesn't require scrolling the document. */
   const handleOpenAnalysisBubble = useCallback(
     (anchorId: string) => {
+      // User clicked an indicator — they've discovered the pattern.
+      // Dismiss the completion card if it's showing.
+      dismissCompletionCard();
+
       // Toggle off if clicking the same anchor — also exit focus mode
       if (analysisBubbleData?.anchorId === anchorId) {
         setAnalysisBubbleData(null);
@@ -703,7 +713,7 @@ export function ContractEditor({
         console.error("[clause-focus] Error in handleOpenAnalysisBubble:", err);
       }
     },
-    [analysisBubbleData?.anchorId, reviewResult],
+    [analysisBubbleData?.anchorId, reviewResult, dismissCompletionCard],
   );
 
   /** Close the AI analysis bubble — also exits focus mode. */
@@ -740,6 +750,15 @@ export function ContractEditor({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps — only react to panel toggle
   }, [showComments]);
+
+  // Trigger pulse animation when the completion card first appears.
+  // Delayed slightly so ClauseIndicators has time to compute segment
+  // positions (they depend on DOM layout via requestAnimationFrame).
+  useEffect(() => {
+    if (!showCompletionCard) return;
+    const timer = setTimeout(() => setIndicatorsPulsing(true), 300);
+    return () => clearTimeout(timer);
+  }, [showCompletionCard]);
 
   // ── Provider refs ─────────────────────────────────────────────────────────
   //
@@ -2728,6 +2747,8 @@ export function ContractEditor({
               appliedFindings={appliedFindings}
               reviewStatus={reviewStatus}
               onIndicatorClick={handleOpenAnalysisBubble}
+              pulse={indicatorsPulsing}
+              onPulseComplete={() => setIndicatorsPulsing(false)}
             />
 
 
@@ -2823,6 +2844,24 @@ export function ContractEditor({
           onOpenChange={setShareDialogOpen}
         />
       )}
+      {/* Left-margin completion card — shown after fresh analysis completes */}
+      {showCompletionCard && !analysisBubbleData && reviewCounts && editor && (() => {
+        // Compute left position: same logic as the bubble — left of the first page.
+        const CARD_WIDTH = 320;
+        const GAP = 12;
+        const page = editor.view.dom.querySelector(".editor-page") as HTMLElement | null;
+        if (!page) return null;
+        const pageRect = page.getBoundingClientRect();
+        const idealLeft = pageRect.left - CARD_WIDTH - GAP;
+        const left = Math.max(12, idealLeft);
+        return (
+          <AIReviewCompletionCard
+            counts={reviewCounts}
+            onDismiss={dismissCompletionCard}
+            left={left}
+          />
+        );
+      })()}
       {/* Left-margin AI analysis bubble — fixed viewport position */}
       {analysisBubbleData && (
         <AIAnalysisBubble

@@ -53,6 +53,10 @@ interface ClauseIndicatorsProps {
   appliedFindings: Set<string>;
   reviewStatus: AiAnalysisStatus;
   onIndicatorClick: (anchorId: string) => void;
+  /** When true, all finding bars play a one-time pulse animation. */
+  pulse?: boolean;
+  /** Called when the pulse animation ends (to reset the flag). */
+  onPulseComplete?: () => void;
 }
 
 // ─── Segment Component ──────────────────────────────────────────────────────────
@@ -61,10 +65,12 @@ function SpineSegmentBar({
   segment,
   label,
   onClick,
+  pulseClass,
 }: {
   segment: SpineSegment;
   label: string;
   onClick: () => void;
+  pulseClass?: string | undefined;
 }) {
   const [hovered, setHovered] = useState(false);
   const { status } = segment;
@@ -87,7 +93,7 @@ function SpineSegmentBar({
       onMouseLeave={() => setHovered(false)}
     >
       <div
-        className={`clause-bar ${barClass}`}
+        className={`clause-bar ${barClass}${pulseClass ? ` ${pulseClass}` : ""}`}
         style={{ height: "100%" }}
         onClick={isClickable ? (e) => { e.stopPropagation(); onClick(); } : undefined}
         role={isClickable ? "button" : undefined}
@@ -264,6 +270,8 @@ export function ClauseIndicators({
   appliedFindings,
   reviewStatus,
   onIndicatorClick,
+  pulse = false,
+  onPulseComplete,
 }: ClauseIndicatorsProps) {
   const [segments, setSegments] = useState<SpineSegment[]>([]);
   const rafRef = useRef<number | null>(null);
@@ -364,6 +372,13 @@ export function ClauseIndicators({
     };
   }, [editor, recalculate]);
 
+  // Auto-clear pulse after animation duration (1.5s)
+  useEffect(() => {
+    if (!pulse || !onPulseComplete) return;
+    const timer = setTimeout(onPulseComplete, 1500);
+    return () => clearTimeout(timer);
+  }, [pulse, onPulseComplete]);
+
   // Don't render if no review results
   if (reviewStatus !== "success" || clauseStatuses.size === 0) {
     return null;
@@ -373,12 +388,14 @@ export function ClauseIndicators({
     <>
       {segments.map((seg, i) => {
         const label = tooltipLabels.get(seg.anchorId) ?? "";
+        const shouldPulse = pulse && seg.status.state === "finding";
 
         return (
           <SpineSegmentBar
             key={`${seg.anchorId}-${i}`}
             segment={seg}
             label={label}
+            pulseClass={shouldPulse ? "clause-bar--pulse" : undefined}
             onClick={() => {
               if (seg.status.state !== "acceptable") {
                 onIndicatorClick(seg.anchorId);

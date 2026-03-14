@@ -162,6 +162,10 @@ export interface UseAiAnalysisReturn {
   reviewCounts: ReviewCounts | null;
   /** Whether the current results are stale (document changed since analysis) */
   stale: boolean;
+  /** Whether the completion card should be shown (analysis just finished, user hasn't clicked an indicator yet) */
+  showCompletionCard: boolean;
+  /** Dismiss the completion card (user clicked ✕ or interacted with a finding) */
+  dismissCompletionCard: () => void;
   /** ISO timestamp of when the analysis was created */
   analysisCreatedAt: string | null;
 }
@@ -275,6 +279,11 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
 
   // ── Staleness state ───────────────────────────────────────────────────────
   const [stale, setStale] = useState(false);
+
+  // ── Completion card state ────────────────────────────────────────────────
+  // Shown when analysis completes (loading → success), dismissed when user
+  // clicks a clause indicator or manually closes the card.
+  const [showCompletionCard, setShowCompletionCard] = useState(false);
   const [analysisCreatedAt, setAnalysisCreatedAt] = useState<string | null>(null);
   const [analysisId, setAnalysisId] = useState<string | null>(null);
 
@@ -376,6 +385,15 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
             }
             return current;
           });
+
+          // Show completion card if user hasn't interacted with any findings yet.
+          // If findingActions is empty, they haven't clicked any indicator — still
+          // need the coaching moment.
+          const hasInteracted = reviewEntry?.findingActions
+            && Object.keys(reviewEntry.findingActions).length > 0;
+          if (!hasInteracted) {
+            setShowCompletionCard(true);
+          }
         }
       } catch {
         // Silently ignore — cache miss or network error.
@@ -485,9 +503,15 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
         setAnchorMap(data.anchorMap);
       }
 
-      setReviewStatus(apiErrors.length > 0 && apiResults.length === 0 ? "error" : "success");
-      if (apiErrors.length > 0 && apiResults.length === 0) {
+      const isSuccess = !(apiErrors.length > 0 && apiResults.length === 0);
+      setReviewStatus(isSuccess ? "success" : "error");
+      if (!isSuccess) {
         setReviewErrorMessage(apiErrors[0]?.error ?? "Review analysis failed");
+      }
+      // Show completion card on fresh analysis success — teaches users
+      // about the left-margin clause indicators.
+      if (isSuccess && review) {
+        setShowCompletionCard(true);
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -495,6 +519,12 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
       setReviewErrorMessage(err instanceof Error ? err.message : "Unknown error");
     }
   }, [contractId]);
+
+  // ── Completion card dismiss ──────────────────────────────────────────────
+
+  const dismissCompletionCard = useCallback(() => {
+    setShowCompletionCard(false);
+  }, []);
 
   // ── Finding lifecycle actions ─────────────────────────────────────────────
 
@@ -537,6 +567,7 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     setStale(false);
     setAnalysisCreatedAt(null);
     setAnalysisId(null);
+    setShowCompletionCard(false);
   }, []);
 
   return {
@@ -563,5 +594,8 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     // Staleness
     stale,
     analysisCreatedAt,
+    // Completion card
+    showCompletionCard,
+    dismissCompletionCard,
   };
 }
