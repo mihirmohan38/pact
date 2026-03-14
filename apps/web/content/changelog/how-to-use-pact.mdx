@@ -1,0 +1,116 @@
+---
+title: "How to Use Pact: The Complete Workflow"
+slug: how-to-use-pact
+date: "2026-03-14"
+category: guide
+summary: "From uploading your first contract to closing a negotiation — here's the full Pact workflow in five steps, with best practices we've learned from early users."
+seoKeywords:
+  - how to use contract management software
+  - contract review workflow best practices
+  - AI contract review step by step
+  - contract negotiation tool guide
+  - redline contracts online
+  - share contracts with counterparty
+  - contract collaboration workflow
+  - legal document review process
+personas:
+  - in-house counsel
+  - legal operations
+  - startup founders
+  - paralegals
+---
+
+## What we built
+
+Pact is a contract negotiation platform that combines a real-time collaborative editor, AI-powered contract review, and tracked changes — all designed so your team can go from uploaded .docx to signed agreement without switching tools.
+
+We've watched dozens of early users work through their first contracts and distilled the workflow into five steps. This post walks through all of them, so you know exactly what to expect the first time you open Pact.
+
+## The workflow
+
+### 1. Upload your contract
+
+Drag a `.docx` file onto the new contract dialog — or click "Start blank" to draft from scratch. That's it. No forms, no metadata to fill out. Pact extracts the title from your filename and drops you straight into the editor.
+
+Tables, formatting, headers, lists — all of it comes through. If you've worked in Google Docs or Word, the editor will feel familiar: sticky toolbar at the top, your document in the center, annotations on the right.
+
+### 2. Run AI Review
+
+Click the sparkle icon in the toolbar. Pact's AI reads your entire contract and surfaces findings — categorized by severity:
+
+- **Critical risk** (red) — clauses that could cause material harm if left unchanged
+- **Notable** (amber) — terms worth negotiating but not deal-breakers
+- **Acceptable** (green) — clauses that meet market standard
+
+Each finding tells you *what* the issue is, *why* it matters, what *market standard* looks like, and gives you a concrete suggestion. As results come in, a continuous colored spine appears in the left margin — a vertical line that runs alongside your document, changing color at each clause boundary based on its severity. Red segments highlight critical risks, amber marks notable terms, and a muted sage shows clauses that meet market standard. It works like a health thermometer for your contract — one glance at the spine tells you where the problems are without opening a single finding. Click any segment to jump straight to that finding.
+
+**Best practice:** Run AI Review before you start reading. The analysis is thorough — it takes three to five minutes for a proper deep review — so kick it off and grab a coffee. Findings stream in progressively as they're ready, so you can start reviewing the first results while the rest of the analysis completes. By the time you finish reading the early findings, the full picture is waiting for you.
+
+### 3. Act on findings
+
+Every AI finding gives you four options:
+
+- **Apply** — creates a tracked change (redline) directly in the document. The AI's suggested language becomes an insertion, and the original text becomes a deletion. One click.
+- **Accept Risk** — you've read the finding and decided to keep the clause as-is. Add an optional note explaining why — useful for audit trails and for your future self.
+- **Chat** — not sure about the suggestion? Click "Ask AI" to refine it. Ask for a liability cap instead of a full deletion, or ask what's typical in your industry. The AI responds with a tailored alternative.
+- **Dismiss** — removes the finding from your view. It'll come back if you re-run analysis.
+
+**Best practice:** Work through critical findings first. Apply the ones you agree with, accept risk on the ones you don't, and use Chat to workshop anything in between. Your redlines will be ready for the counterparty by the time you're done.
+
+### 4. Collaborate with your team
+
+Add comments by selecting text and clicking "Add comment" in the floating toolbar. Comments are **internal by default** — only your team can see them. This is intentional: you should be able to discuss strategy, flag concerns, and align on positions without the counterparty seeing any of it.
+
+When you're ready to share a comment externally, mark it as **external** (amber). External comments are visible to both parties.
+
+Tracked changes work the same way. When you type in suggesting mode (toggle it in the toolbar), every keystroke becomes a tracked change — insertions in green, deletions in red. Your team can review these before sharing with the other side.
+
+**Best practice:** Use internal comments heavily during your first review pass. Tag your team on specific clauses, note your negotiation position, and flag anything you want to discuss before the counterparty sees it. Pact keeps your internal deliberation completely separate from the negotiation itself.
+
+### 5. Share and negotiate
+
+Click "Share" in the toolbar to invite the counterparty. Enter their email, assign them a role (Viewer, Commenter, Reviewer, or Editor), and send. They'll receive a magic link — no password setup required.
+
+Once they're in, the negotiation happens in real-time:
+
+- **They see** your external comments and your proposed redlines
+- **They don't see** your internal comments, your accepted risks, or your AI review findings
+- **They can** propose their own changes, which appear as tracked changes attributed to them
+- **You accept or reject** their changes; they accept or reject yours. Only the party that *didn't* propose a change can act on it — this prevents self-dealing and keeps the negotiation honest
+
+The annotations panel on the right side shows everything in one unified view: comments and redlines, threaded and filterable.
+
+**Best practice:** Before sharing, do a final review of your redlines. Make sure every change you've applied is something you're ready to negotiate on. Once the counterparty sees it, you're in active negotiation.
+
+## Who needs this
+
+- **In-house counsel** reviewing counterparty paper for the first time — upload, run AI Review, apply suggestions, share, negotiate. The full loop in one tool.
+- **Legal ops teams** processing high volumes of similar contracts — AI Review catches the same categories every time, so your team can focus on the edge cases instead of re-reading boilerplate.
+- **Startup founders** who just received an agreement from a vendor or investor — you don't need a legal background to understand what Pact flags. Every finding is written in plain language with a clear recommendation.
+- **Paralegals** doing first-pass review before handing off to counsel — run AI Review, apply the obvious fixes, leave internal comments on anything that needs attorney judgment.
+
+## Common questions
+
+### How long does AI Review take?
+
+Three to five minutes for a full deep analysis. We deliberately run a thorough review rather than a shallow skim — the AI evaluates every clause against market benchmarks, checks for missing protections, and cross-references terms across sections. Findings stream in progressively, so you can start acting on the first results within the first minute while the rest of the analysis completes.
+
+### Can I re-run AI Review after making changes?
+
+Yes. If your document has changed since the last analysis, you'll see a "Re-analyze" option. Previous findings are replaced with fresh results based on the current document state.
+
+### Are my internal comments really hidden from the counterparty?
+
+Yes. Internal visibility is enforced at the database level — internal comments are never sent to the counterparty's browser. This isn't a UI toggle that hides content client-side; the data never leaves your side.
+
+### What file formats can I upload?
+
+`.docx` files today. Tables, tracked changes, comments, and rich formatting all import cleanly. PDF and plain text support is on the roadmap.
+
+### Can multiple people on my team collaborate at the same time?
+
+Yes. Real-time collaboration is built in — you'll see your teammates' cursors and changes as they happen. No need to take turns or merge versions manually.
+
+### What happens after both sides accept all changes?
+
+You have a clean contract with a full audit trail — every comment, every redline, every accept/reject decision preserved. Export to .docx when you're ready to sign.
