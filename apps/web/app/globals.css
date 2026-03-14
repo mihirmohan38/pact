@@ -218,6 +218,15 @@
   transition: opacity 200ms ease-out;
 }
 
+/* Scrollable container for focused annotation bubbles in focus mode */
+.focus-bubble-container {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0,0,0,0.12) transparent;
+}
+.focus-bubble-container::-webkit-scrollbar { width: 4px; }
+.focus-bubble-container::-webkit-scrollbar-track { background: transparent; }
+.focus-bubble-container::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.12); border-radius: 2px; }
+
 /* ── Comment marks (inline highlight on commented text) ──────────────────── */
 .comment-mark {
   background: oklch(0.93 0.03 250);            /* very light blue */
@@ -665,6 +674,20 @@
   top: -2px;
   color: oklch(0.55 0.10 145);
   pointer-events: none;
+}
+
+/* ── Clause bar pulse — plays once when analysis results land ──────────── */
+/* Widens the bar briefly to draw the eye, then settles back. */
+@keyframes clause-bar-pulse {
+  0%   { transform: scaleX(1); opacity: 1; }
+  30%  { transform: scaleX(3); opacity: 1; }
+  60%  { transform: scaleX(1.5); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+.clause-bar--pulse {
+  animation: clause-bar-pulse 1.2s ease-out both;
+  transform-origin: left center;
 }
 
 /* ── AI analysis bubble (left-margin AI review card) ──────────────────── */

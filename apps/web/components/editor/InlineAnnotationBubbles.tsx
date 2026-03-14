@@ -1276,138 +1276,171 @@ export function InlineAnnotationBubbles({
 
   const hasFocusMode = focusedAnnotationIds !== null;
 
-  // ── Focus mode: compute fixed positions for focused bubbles ───────────
-  // In focus mode, focused bubbles pin to the viewport (position:fixed) so
-  // they stay visible while the user scrolls the document underneath.
-  const focusedFixedPositions = new Map<string, { top: number; left: number }>();
+  // ── Focus mode: compute fixed container position ──────────────────────
+  // In focus mode, focused bubbles render inside a single fixed-position
+  // scrollable container so they stay visible while the document scrolls.
+  let focusContainerStyle: React.CSSProperties | null = null;
   if (hasFocusMode && editor && !editor.isDestroyed) {
     const canvas = editor.view.dom.closest(".editor-canvas") as HTMLElement | null;
     if (canvas) {
       const canvasRect = canvas.getBoundingClientRect();
-      const FOCUS_GAP = 10;
-      const START_OFFSET = 80; // px from canvas top
-      let stackTop = canvasRect.top + START_OFFSET;
-      const focusedBubbles = renderPositions.filter((bp) => isBubbleFocused(bp));
-      for (const bp of focusedBubbles) {
-        focusedFixedPositions.set(bp.id, {
-          top: stackTop,
-          left: canvasRect.left + bp.left,
-        });
-        stackTop += (bp.height ?? FALLBACK_HEIGHT) + FOCUS_GAP;
+      const firstFocused = renderPositions.find((bp) => isBubbleFocused(bp));
+      if (firstFocused) {
+        // Position the container starting at the page right edge + gap,
+        // but pin the right edge to 12px from the viewport edge so bubbles
+        // never clip off-screen.
+        const idealLeft = canvasRect.left + firstFocused.left;
+        focusContainerStyle = {
+          position: "fixed",
+          top: `${canvasRect.top + 20}px`,
+          left: `${idealLeft}px`,
+          right: "12px",
+          bottom: "20px",
+          zIndex: 30,
+          overflowY: "auto",
+        };
       }
     }
   }
 
+  // Helper to render a single bubble (used in both normal and focus modes).
+  const renderBubble = (
+    bp: BubblePosition & { height?: number },
+    style: React.CSSProperties,
+    className: string,
+  ) => {
+    const isDismissing = dismissingIds.has(bp.id);
+    const isThisActive = activeAnnotationId === bp.id;
+
+    if (bp.type === "comment") {
+      const comment = comments.find((c) => c.id === bp.id);
+      if (!comment) return null;
+      return (
+        <CommentBubble
+          key={`comment-${bp.id}`}
+          comment={comment}
+          bubbleId={bp.id}
+          isActive={isThisActive}
+          isDismissing={isDismissing}
+          style={style}
+          className={className}
+          onSetActive={() => handleBubbleClick(bp.id, "comment")}
+          onResolve={() => {
+            dismissBubble(bp.id, async () => {
+              await onResolveComment(bp.id, true);
+              if (editor) {
+                editor.commands.unsetCommentMark({
+                  commentId: comment.anchorMarkId,
+                });
+              }
+            });
+          }}
+          onReply={(body, visibility) =>
+            onReplyComment(comment.id, body, visibility)
+          }
+          isExternal={isExternal}
+        />
+      );
+    }
+
+    if (bp.type === "redline") {
+      const redline = redlines.find((r) => r.id === bp.id);
+      if (!redline) return null;
+
+      const groupMembers = redline.groupId
+        ? redlines.filter(
+            (r) => r.groupId === redline.groupId && r.status === "pending"
+          )
+        : undefined;
+
+      const dismissGroupBubble = (action: () => Promise<void>) => {
+        dismissBubble(bp.id, action);
+        if (groupMembers) {
+          for (const m of groupMembers) {
+            if (m.id !== bp.id) dismissBubble(m.id, async () => {});
+          }
+        }
+      };
+
+      return (
+        <RedlineBubble
+          key={`redline-${bp.id}`}
+          redline={redline}
+          editor={editor}
+          bubbleId={bp.id}
+          isActive={isThisActive}
+          isDismissing={isDismissing}
+          style={style}
+          className={className}
+          onSetActive={() => handleBubbleClick(bp.id, "redline")}
+          onAccept={() => {
+            dismissGroupBubble(() => onAcceptRedline(bp.id));
+          }}
+          onReject={() => {
+            dismissGroupBubble(() => onRejectRedline(bp.id));
+          }}
+          onReply={(body, visibility) =>
+            onReplyRedline(redline.id, body, visibility)
+          }
+          isExternal={isExternal}
+          triageInfo={triageMap?.get(redline.markId)}
+          {...(groupMembers && groupMembers.length > 1 ? { groupMembers } : {})}
+        />
+      );
+    }
+
+    return null;
+  };
+
+  // Split bubbles into focused vs non-focused for separate rendering.
+  const focusedBubbles = hasFocusMode
+    ? renderPositions.filter((bp) => isBubbleFocused(bp))
+    : [];
+  const nonFocusedBubbles = hasFocusMode
+    ? renderPositions.filter((bp) => !isBubbleFocused(bp))
+    : renderPositions;
+
   return (
     <div ref={containerRef} className="contents">
-      {renderPositions.map((bp) => {
-        const isDismissing = dismissingIds.has(bp.id);
+      {/* ── Non-focused bubbles: normal absolute positioning ──────────── */}
+      {nonFocusedBubbles.map((bp) => {
         const isThisActive = activeAnnotationId === bp.id;
         const top =
           isThisActive && activeTopOverride !== null
             ? activeTopOverride
             : bp.top;
-
-        // Focus mode styling: focused bubbles emboss, others dim
-        const focused = hasFocusMode && isBubbleFocused(bp);
-        const dimmed = hasFocusMode && !isBubbleFocused(bp);
-        const focusStyle: React.CSSProperties = dimmed
+        const dimStyle: React.CSSProperties = hasFocusMode
           ? { opacity: 0.12, filter: "blur(1px)", pointerEvents: "none", transition: "opacity 200ms ease-out, filter 200ms ease-out" }
-          : focused
-            ? { transition: "box-shadow 200ms ease-out" }
-            : {};
-        const focusClassName = focused
-          ? "ring-1 ring-black/[0.08] shadow-[0_2px_12px_rgba(0,0,0,0.10)]"
-          : "";
-
-        // In focus mode, focused bubbles use position:fixed to stay on screen.
-        const fixedPos = focusedFixedPositions.get(bp.id);
-        const positionStyle: React.CSSProperties = fixedPos
-          ? { position: "fixed", top: `${fixedPos.top}px`, left: `${fixedPos.left}px`, zIndex: 30 }
-          : { top: `${top}px`, left: `${bp.left}px` };
-
-        if (bp.type === "comment") {
-          const comment = comments.find((c) => c.id === bp.id);
-          if (!comment) return null;
-          return (
-            <CommentBubble
-              key={`comment-${bp.id}`}
-              comment={comment}
-              bubbleId={bp.id}
-              isActive={isThisActive}
-              isDismissing={isDismissing}
-              style={{ ...positionStyle, ...focusStyle }}
-              className={focusClassName}
-              onSetActive={() => handleBubbleClick(bp.id, "comment")}
-              onResolve={() => {
-                dismissBubble(bp.id, async () => {
-                  await onResolveComment(bp.id, true);
-                  if (editor) {
-                    editor.commands.unsetCommentMark({
-                      commentId: comment.anchorMarkId,
-                    });
-                  }
-                });
-              }}
-              onReply={(body, visibility) =>
-                onReplyComment(comment.id, body, visibility)
-              }
-              isExternal={isExternal}
-            />
-          );
-        }
-
-        if (bp.type === "redline") {
-          const redline = redlines.find((r) => r.id === bp.id);
-          if (!redline) return null;
-
-          // Find all members of the replace group.
-          const groupMembers = redline.groupId
-            ? redlines.filter(
-                (r) => r.groupId === redline.groupId && r.status === "pending"
-              )
-            : undefined;
-
-          // For a grouped replace, dismiss all group member bubbles together.
-          const dismissGroupBubble = (action: () => Promise<void>) => {
-            dismissBubble(bp.id, action);
-            // Also dismiss any sibling bubbles (defensive, shouldn't happen after dedup).
-            if (groupMembers) {
-              for (const m of groupMembers) {
-                if (m.id !== bp.id) dismissBubble(m.id, async () => {});
-              }
-            }
-          };
-
-          return (
-            <RedlineBubble
-              key={`redline-${bp.id}`}
-              redline={redline}
-              editor={editor}
-              bubbleId={bp.id}
-              isActive={isThisActive}
-              isDismissing={isDismissing}
-              style={{ ...positionStyle, ...focusStyle }}
-              className={focusClassName}
-              onSetActive={() => handleBubbleClick(bp.id, "redline")}
-              onAccept={() => {
-                dismissGroupBubble(() => onAcceptRedline(bp.id));
-              }}
-              onReject={() => {
-                dismissGroupBubble(() => onRejectRedline(bp.id));
-              }}
-              onReply={(body, visibility) =>
-                onReplyRedline(redline.id, body, visibility)
-              }
-              isExternal={isExternal}
-              triageInfo={triageMap?.get(redline.markId)}
-              {...(groupMembers && groupMembers.length > 1 ? { groupMembers } : {})}
-            />
-          );
-        }
-
-        return null;
+          : {};
+        return renderBubble(
+          bp,
+          { top: `${top}px`, left: `${bp.left}px`, ...dimStyle },
+          "",
+        );
       })}
+
+      {/* ── Focused bubbles: fixed scrollable container ───────────────── */}
+      {focusContainerStyle && focusedBubbles.length > 0 && (
+        <div
+          className="focus-bubble-container pr-3"
+          style={focusContainerStyle}
+        >
+          <div className="flex flex-col gap-2.5">
+            {focusedBubbles.map((bp) =>
+              renderBubble(
+                bp,
+                {
+                  position: "relative",
+                  left: 0,
+                  width: "100%",
+                  transition: "box-shadow 200ms ease-out",
+                },
+                "!w-full ring-1 ring-black/[0.08] shadow-[0_2px_12px_rgba(0,0,0,0.10)]",
+              ),
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
