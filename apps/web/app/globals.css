@@ -569,6 +569,81 @@
   pointer-events: none;
 }
 
+/* ── Clause indicators (left-margin vertical edge bars) ───────────────────── */
+/*
+ * Thin vertical bars hugging the left edge of text content. Forms a "health
+ * spine" that's scannable at a glance:
+ *   - Acceptable = 2px muted sage (barely visible, like ruled lines)
+ *   - Finding = 3px severity-colored (pops by contrast)
+ *   - Resolved = 2px green with tiny check
+ */
+
+.clause-bar {
+  border-radius: 1px;
+  transition: opacity 0.2s ease, width 0.15s ease;
+  z-index: 5;
+}
+
+/* ── Acceptable: barely-there sage — ambient, not attention-grabbing ─────── */
+.clause-bar--acceptable {
+  width: 2px;
+  background: oklch(0.82 0.04 145);
+  opacity: 0.6;
+}
+
+/* ── Finding severities: thicker + saturated to draw the eye ────────────── */
+.clause-bar--critical {
+  width: 3px;
+  background: oklch(0.55 0.18 25);
+  cursor: pointer;
+}
+
+.clause-bar--critical:hover {
+  width: 4px;
+  opacity: 0.85;
+}
+
+.clause-bar--notable {
+  width: 3px;
+  background: oklch(0.55 0.12 70);
+  cursor: pointer;
+}
+
+.clause-bar--notable:hover {
+  width: 4px;
+  opacity: 0.85;
+}
+
+.clause-bar--informational {
+  width: 2px;
+  background: oklch(0.55 0.05 0);
+  cursor: pointer;
+}
+
+.clause-bar--informational:hover {
+  width: 3px;
+  opacity: 0.85;
+}
+
+/* ── Resolved: green bar + check ────────────────────────────────────────── */
+.clause-bar--resolved {
+  width: 2px;
+  background: oklch(0.72 0.08 145);
+  cursor: pointer;
+}
+
+.clause-bar--resolved:hover {
+  opacity: 0.85;
+}
+
+.clause-bar__check {
+  position: absolute;
+  left: -3px;
+  top: -2px;
+  color: oklch(0.55 0.10 145);
+  pointer-events: none;
+}
+
 /* Annotation card dismiss in panel */
 @keyframes card-dismiss {
   0%   { opacity: 1; max-height: 200px; transform: translateX(0); }

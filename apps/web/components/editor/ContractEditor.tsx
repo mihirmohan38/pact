@@ -84,6 +84,7 @@ import { SimplifyPopover } from "./SimplifyPopover";
 import { PartyConfirmationDialog } from "./PartyConfirmationDialog";
 import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
+import { ClauseIndicators } from "./ClauseIndicators";
 import { useComments } from "./hooks/useComments";
 import { useRedlines } from "./hooks/useRedlines";
 import { useAiAnalysis } from "./hooks/useAiAnalysis";
@@ -2252,6 +2253,28 @@ export function ContractEditor({
               />
             )}
 
+            {/* Left-margin clause indicators for AI review */}
+            <ClauseIndicators
+              editor={editor}
+              reviewResult={reviewResult}
+              anchorMap={anchorMap}
+              dismissedFindings={dismissedFindings}
+              appliedFindings={appliedFindings}
+              reviewStatus={reviewStatus}
+              onIndicatorClick={(anchorId) => {
+                // Open AI Review tab in the annotations panel
+                setPanelInitialTab("ai-review");
+                setShowComments(true);
+                // Scroll to the finding card in the panel after a tick
+                setTimeout(() => {
+                  const card = document.querySelector(
+                    `[data-anchor-id="${CSS.escape(anchorId)}"]`,
+                  );
+                  card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                }, 100);
+              }}
+            />
+
             {/* Persistent margin bubbles for comments + redlines */}
             <InlineAnnotationBubbles
               editor={editor}
@@ -2319,7 +2342,7 @@ export function ContractEditor({
               }}
               partiesConfirmed={partiesConfirmed}
               onApplyFinding={handleApplyFinding}
-              onDismissFinding={dismissFinding}
+              onAcceptRiskFinding={dismissFinding}
               onGoToAnchor={handleGoToAnchor}
               activeFindingAnchorId={activeFindingAnchorId}
               isStale={reviewStale}

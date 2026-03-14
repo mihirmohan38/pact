@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/core";
 import type { ReviewFinding } from "./useAiAnalysis";
+import { buildLiveAnchorPositions } from "@/lib/ai/anchor-positions";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -51,41 +52,6 @@ interface UndoEntry {
   redlineDbIds: (string | null)[];
   /** The finding that was applied */
   finding: ReviewFinding;
-}
-
-// ─── Anchor Resolution ──────────────────────────────────────────────────────────
-
-/**
- * Build a map of ¶N → ProseMirror position by walking the live editor doc.
- * Mirrors the server-side extractForAi numbering exactly:
- * every non-empty heading, paragraph (including inside list items and table
- * cells) gets a sequential ¶ anchor.
- */
-function buildLiveAnchorPositions(editor: Editor): Map<string, number> {
-  const positions = new Map<string, number>();
-  let index = 1;
-
-  editor.state.doc.descendants((node, pos) => {
-    const type = node.type.name;
-
-    if (type === "heading") {
-      positions.set(`¶${index}`, pos);
-      index++;
-      return false;
-    }
-
-    if (type === "paragraph" && node.textContent.trim()) {
-      positions.set(`¶${index}`, pos);
-      index++;
-      return false;
-    }
-
-    // Descend into container nodes (doc, page, list, listItem, blockquote,
-    // table, tableRow, tableCell, tableHeader) to reach their paragraphs.
-    return true;
-  });
-
-  return positions;
 }
 
 /**
@@ -175,7 +141,7 @@ export function useApplyFinding({
   const lastUndoRef = useRef<UndoEntry | null>(null);
 
   const applyFinding = useCallback(
-    async (finding: ReviewFinding) => {
+    async (finding: ReviewFinding, key: string) => {
       const editor = editorRef.current;
       if (!editor || editor.isDestroyed) return;
 
@@ -242,7 +208,7 @@ export function useApplyFinding({
           finding,
         };
 
-        markFindingApplied(finding.anchorId);
+        markFindingApplied(key);
 
         toast("Clause inserted as tracked change.", {
           action: {
@@ -326,7 +292,7 @@ export function useApplyFinding({
           finding,
         };
 
-        markFindingApplied(finding.anchorId);
+        markFindingApplied(key);
 
         toast("Change applied as tracked redline.", {
           action: {

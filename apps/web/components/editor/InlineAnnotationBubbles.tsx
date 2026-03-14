@@ -1019,10 +1019,19 @@ export function InlineAnnotationBubbles({
       canvas.addEventListener("scroll", update, { passive: true });
     }
 
+    // ResizeObserver catches layout changes from panel open/close —
+    // the canvas width changes but no scroll or transaction fires.
+    let resizeObserver: ResizeObserver | undefined;
+    if (canvas) {
+      resizeObserver = new ResizeObserver(update);
+      resizeObserver.observe(canvas);
+    }
+
     return () => {
       editor.off("transaction", update);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       if (canvas) canvas.removeEventListener("scroll", update);
+      resizeObserver?.disconnect();
     };
   }, [editor, recalculate]);
 
