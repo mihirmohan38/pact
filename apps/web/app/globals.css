@@ -205,6 +205,19 @@
   border-radius: 2px;
 }
 
+/* ── Clause focus mode ─────────────────────────────────────────────────────
+   When a clause indicator is clicked, nodes outside the focused clause are
+   dimmed via a ProseMirror decoration. The focused clause stays full opacity,
+   creating a natural spotlight effect. */
+.clause-dimmed {
+  opacity: 0.15;
+  transition: opacity 200ms ease-out;
+}
+.clause-focused {
+  opacity: 1;
+  transition: opacity 200ms ease-out;
+}
+
 /* ── Comment marks (inline highlight on commented text) ──────────────────── */
 .comment-mark {
   background: oklch(0.93 0.03 250);            /* very light blue */
@@ -654,9 +667,9 @@
   pointer-events: none;
 }
 
-/* ── Finding bubble (left-margin AI review card) ───────────────────────── */
+/* ── AI analysis bubble (left-margin AI review card) ──────────────────── */
 
-@keyframes finding-bubble-enter {
+@keyframes ai-analysis-bubble-enter {
   from {
     opacity: 0;
     transform: translateX(-10px) scale(0.98);
@@ -667,8 +680,18 @@
   }
 }
 
-.finding-bubble-enter {
-  animation: finding-bubble-enter 180ms ease-out both;
+.ai-analysis-bubble-enter {
+  animation: ai-analysis-bubble-enter 180ms ease-out both;
+}
+
+/* Suggestion block flash when updated via chat refinement */
+@keyframes suggestion-flash {
+  0%   { background-color: oklch(0.88 0.06 145); }
+  100% { background-color: oklch(0.97 0.02 145); }
+}
+
+.suggestion-flash {
+  animation: suggestion-flash 800ms ease-out both;
 }
 
 /* Annotation card dismiss in panel */

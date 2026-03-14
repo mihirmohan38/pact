@@ -90,6 +90,11 @@ interface InlineAnnotationBubblesProps {
   isExternal?: boolean;
   /** AI triage data — maps redline markId → triage info. */
   triageMap?: Map<string, TriageItem & { category: TriageCategory }>;
+  /** Clause focus mode: only show bubbles for these annotation mark IDs. */
+  focusedAnnotationIds?: {
+    commentIds: Set<string>;
+    redlineMarkIds: Set<string>;
+  } | null;
 }
 
 // ---- Helpers ---------------------------------------------------------------
@@ -453,6 +458,7 @@ function CommentBubble({
   onResolve,
   onReply,
   isExternal = false,
+  className: extraClassName,
 }: {
   comment: Comment;
   isActive: boolean;
@@ -463,6 +469,7 @@ function CommentBubble({
   onResolve: () => void;
   onReply: (body: string, visibility?: "internal" | "external") => Promise<void>;
   isExternal?: boolean;
+  className?: string;
 }) {
   const [hovered, setHovered] = useState(false);
   const firstThread = comment.threads[0];
@@ -482,7 +489,8 @@ function CommentBubble({
           : isActive
             ? "bg-[oklch(0.99_0.012_250)] shadow-[0_1px_8px_oklch(0.70_0.06_250_/_0.10)]"
             : "bg-[oklch(0.98_0.01_250_/_0.92)]",
-        isDismissing && "bubble-dismiss"
+        isDismissing && "bubble-dismiss",
+        extraClassName,
       )}
       style={style}
       onClick={onSetActive}
@@ -546,6 +554,7 @@ function RedlineBubble({
   onReply,
   isExternal = false,
   triageInfo,
+  className: extraClassName,
 }: {
   redline: Redline;
   editor: Editor | null;
@@ -559,6 +568,7 @@ function RedlineBubble({
   onReply: (body: string, visibility?: "internal" | "external") => Promise<void>;
   isExternal?: boolean;
   triageInfo?: (TriageItem & { category: TriageCategory }) | undefined;
+  className?: string;
 }) {
   const [hovered, setHovered] = useState(false);
   const isInsert = redline.changeType === "insert";
@@ -596,7 +606,8 @@ function RedlineBubble({
         isActive
           ? "bg-white shadow-[0_1px_8px_oklch(0.50_0_0_/_0.06)]"
           : "bg-[oklch(0.99_0.002_0_/_0.92)]",
-        isDismissing && "bubble-dismiss"
+        isDismissing && "bubble-dismiss",
+        extraClassName,
       )}
       style={style}
       onClick={onSetActive}
@@ -859,6 +870,7 @@ export function InlineAnnotationBubbles({
   panelOpen = false,
   isExternal = false,
   triageMap,
+  focusedAnnotationIds = null,
 }: InlineAnnotationBubblesProps) {
   const [renderPositions, setRenderPositions] = useState<
     Array<BubblePosition & { height?: number }>
@@ -1176,6 +1188,22 @@ export function InlineAnnotationBubbles({
 
   if (renderPositions.length === 0 || panelOpen) return null;
 
+  // Determine which bubbles are "focused" vs "dimmed" in clause focus mode.
+  const isBubbleFocused = (bp: BubblePosition): boolean => {
+    if (!focusedAnnotationIds) return false; // no focus mode = no distinction
+    if (bp.type === "comment") {
+      const comment = comments.find((c) => c.id === bp.id);
+      return comment ? focusedAnnotationIds.commentIds.has(comment.anchorMarkId) : false;
+    }
+    if (bp.type === "redline") {
+      const redline = redlines.find((r) => r.id === bp.id);
+      return redline ? focusedAnnotationIds.redlineMarkIds.has(redline.markId) : false;
+    }
+    return false;
+  };
+
+  const hasFocusMode = focusedAnnotationIds !== null;
+
   return (
     <div ref={containerRef} className="contents">
       {renderPositions.map((bp) => {
@@ -1185,6 +1213,18 @@ export function InlineAnnotationBubbles({
           isThisActive && activeTopOverride !== null
             ? activeTopOverride
             : bp.top;
+
+        // Focus mode styling: focused bubbles emboss, others dim
+        const focused = hasFocusMode && isBubbleFocused(bp);
+        const dimmed = hasFocusMode && !isBubbleFocused(bp);
+        const focusStyle: React.CSSProperties = dimmed
+          ? { opacity: 0.12, filter: "blur(1px)", pointerEvents: "none", transition: "opacity 200ms ease-out, filter 200ms ease-out" }
+          : focused
+            ? { transform: "scale(1.02)", transition: "transform 200ms ease-out, box-shadow 200ms ease-out" }
+            : {};
+        const focusClassName = focused
+          ? "ring-1 ring-black/[0.08] shadow-[0_2px_12px_rgba(0,0,0,0.10)]"
+          : "";
 
         if (bp.type === "comment") {
           const comment = comments.find((c) => c.id === bp.id);
@@ -1196,7 +1236,8 @@ export function InlineAnnotationBubbles({
               bubbleId={bp.id}
               isActive={isThisActive}
               isDismissing={isDismissing}
-              style={{ top: `${top}px`, left: `${bp.left}px` }}
+              style={{ top: `${top}px`, left: `${bp.left}px`, ...focusStyle }}
+              className={focusClassName}
               onSetActive={() => handleBubbleClick(bp.id, "comment")}
               onResolve={() => {
                 dismissBubble(bp.id, async () => {
@@ -1227,7 +1268,8 @@ export function InlineAnnotationBubbles({
               bubbleId={bp.id}
               isActive={isThisActive}
               isDismissing={isDismissing}
-              style={{ top: `${top}px`, left: `${bp.left}px` }}
+              style={{ top: `${top}px`, left: `${bp.left}px`, ...focusStyle }}
+              className={focusClassName}
               onSetActive={() => handleBubbleClick(bp.id, "redline")}
               onAccept={() => {
                 dismissBubble(bp.id, () => onAcceptRedline(bp.id));

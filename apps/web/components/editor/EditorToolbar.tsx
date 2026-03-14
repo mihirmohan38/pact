@@ -118,6 +118,10 @@ interface EditorToolbarProps {
   onModeChange?: (mode: EditorMode) => void;
   /** Open the annotations panel on the AI Review tab. */
   onOpenAiReview?: () => void;
+  /** Current status of the AI review analysis. */
+  reviewStatus?: "idle" | "loading" | "success" | "error";
+  /** Whether the current AI review results are stale (document changed since analysis). */
+  reviewStale?: boolean;
 }
 
 // ── ToolbarButton ─────────────────────────────────────────────────────────────
@@ -245,6 +249,8 @@ export function EditorToolbar({
   editorMode = "editing",
   onModeChange,
   onOpenAiReview,
+  reviewStatus = "idle",
+  reviewStale = false,
 }: EditorToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showLinkPopover, setShowLinkPopover] = useState(false);
@@ -768,8 +774,14 @@ export function EditorToolbar({
 
       {/* AI Review button — opens annotations panel on AI Review tab */}
       {onOpenAiReview && (
-        <AiReviewButton onOpenAiReview={onOpenAiReview} />
+        <AiReviewButton
+          onOpenAiReview={onOpenAiReview}
+          reviewStatus={reviewStatus}
+          reviewStale={reviewStale}
+        />
       )}
+
+      <Separator orientation="vertical" className="h-4 mx-2" />
 
       {/* Editor mode dropdown — Editing / Suggesting / Viewing */}
       <DropdownMenu>
@@ -845,7 +857,15 @@ const AI_REVIEW_USED_KEY = "pact:ai-review-used";
  * (tracked via localStorage). Clicking "Got it" or the button itself also
  * dismisses the popover for the current session.
  */
-function AiReviewButton({ onOpenAiReview }: { onOpenAiReview: () => void }) {
+function AiReviewButton({
+  onOpenAiReview,
+  reviewStatus,
+  reviewStale,
+}: {
+  onOpenAiReview: () => void;
+  reviewStatus: "idle" | "loading" | "success" | "error";
+  reviewStale: boolean;
+}) {
   const [showHint, setShowHint] = useState(false);
 
   // Check localStorage on mount — only show hint if user has never run AI review.
@@ -869,6 +889,11 @@ function AiReviewButton({ onOpenAiReview }: { onOpenAiReview: () => void }) {
     setShowHint(false);
   };
 
+  // Visual state: stale results take priority over success
+  const hasResults = reviewStatus === "success";
+  const isStale = hasResults && reviewStale;
+  const isLoading = reviewStatus === "loading";
+
   return (
     <div className="relative">
       <Tooltip>
@@ -876,22 +901,45 @@ function AiReviewButton({ onOpenAiReview }: { onOpenAiReview: () => void }) {
           <button
             aria-label="AI Review"
             onClick={handleClick}
+            disabled={isLoading}
             className={cn(
-              "relative inline-flex items-center gap-1.5 rounded px-2.5",
+              "relative inline-flex items-center gap-1.5 rounded-md px-3",
               "h-[30px] text-[13px] font-medium",
-              "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
               "transition-colors duration-100",
+              // State-dependent styles
+              isLoading
+                ? "bg-[oklch(0.95_0.01_250)] text-[oklch(0.45_0.03_250)] cursor-wait"
+                : isStale
+                  ? "bg-[oklch(0.94_0.04_75)] text-[oklch(0.35_0.08_60)] hover:bg-[oklch(0.90_0.05_75)]"
+                  : hasResults
+                    ? "bg-[oklch(0.95_0.03_145)] text-[oklch(0.35_0.10_145)] hover:bg-[oklch(0.91_0.04_145)]"
+                    : "bg-[oklch(0.94_0.02_280)] text-[oklch(0.35_0.10_280)] hover:bg-[oklch(0.90_0.03_280)]",
             )}
           >
             {/* Pulse ring — only when hint is active */}
             {showHint && (
-              <span className="absolute inset-0 rounded ring-2 ring-primary/40 animate-pulse pointer-events-none" />
+              <span className="absolute inset-0 rounded-md ring-2 ring-[oklch(0.55_0.10_280)]/40 animate-pulse pointer-events-none" />
             )}
-            <Sparkles size={14} strokeWidth={2.5} />
+            {isLoading ? (
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            ) : (
+              <Sparkles size={13} strokeWidth={2.5} />
+            )}
+            <span>{isStale ? "Re-review" : "AI Review"}</span>
+            {/* Stale dot indicator */}
+            {isStale && (
+              <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-[oklch(0.60_0.16_55)]" />
+            )}
           </button>
         </TooltipTrigger>
         {!showHint && (
-          <TooltipContent side="bottom">AI Review</TooltipContent>
+          <TooltipContent side="bottom">
+            {isStale
+              ? "Contract changed since last review — click to re-analyze"
+              : hasResults
+                ? "View AI review results"
+                : "Analyze contract for risks and issues"}
+          </TooltipContent>
         )}
       </Tooltip>
 

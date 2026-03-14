@@ -86,8 +86,8 @@ interface AnnotationsPanelProps {
   reviewCounts: ReviewCounts | null;
   onAnalyzeReview: () => void;
   partiesConfirmed?: boolean;
-  onApplyFinding: (finding: ReviewFinding) => void;
-  onDismissFinding: (anchorId: string) => void;
+  onApplyFinding: (finding: ReviewFinding, key: string) => void;
+  onAcceptRiskFinding: (key: string) => void;
   onGoToAnchor: (anchorId: string) => void;
   /** The anchor ID of the finding the editor cursor is currently inside (for bidirectional nav). */
   activeFindingAnchorId?: string | null | undefined;
@@ -135,7 +135,7 @@ export function AnnotationsPanel({
   onAnalyzeReview,
   partiesConfirmed,
   onApplyFinding,
-  onDismissFinding,
+  onAcceptRiskFinding,
   onGoToAnchor,
   activeFindingAnchorId,
   isStale = false,
@@ -291,7 +291,7 @@ export function AnnotationsPanel({
             onAnalyze={onAnalyzeReview}
             partiesConfirmed={partiesConfirmed ?? false}
             onApplyFinding={onApplyFinding}
-            onDismissFinding={onDismissFinding}
+            onAcceptRiskFinding={onAcceptRiskFinding}
             onGoToAnchor={onGoToAnchor}
             isStale={isStale}
             analysisCreatedAt={analysisCreatedAt}

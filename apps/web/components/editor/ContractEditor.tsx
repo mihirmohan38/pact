@@ -87,8 +87,8 @@ import { PartyConfirmationDialog } from "./PartyConfirmationDialog";
 import { InlineCommentComposer } from "./InlineCommentComposer";
 import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { ClauseIndicators } from "./ClauseIndicators";
-import { FindingBubble } from "./FindingBubble";
-import { buildLiveAnchorPositions } from "@/lib/ai/anchor-positions";
+import { AIAnalysisBubble } from "./AIAnalysisBubble";
+import { buildLiveAnchorPositions, getClauseRange, getAnnotationIdsInRange } from "@/lib/ai/anchor-positions";
 import { useComments } from "./hooks/useComments";
 import { useRedlines } from "./hooks/useRedlines";
 import { useAiAnalysis, findingKey } from "./hooks/useAiAnalysis";
@@ -504,12 +504,25 @@ export function ContractEditor({
   // Active finding anchor — set when cursor is inside a paragraph that has a finding.
   const [activeFindingAnchorId, setActiveFindingAnchorId] = useState<string | null>(null);
 
-  // Left-margin finding bubble state.
-  const [findingBubbleData, setFindingBubbleData] = useState<{
+  // ── Clause focus mode state ─────────────────────────────────────────────
+  // When a clause indicator is clicked, we enter "focus mode":
+  //   - The clicked clause stays full opacity, everything else dims
+  //   - The annotations panel filters to show only annotations in this clause
+  //   - Right-margin bubbles filter to only show bubbles in this clause
+  // Cleared when: AI bubble closes, user clicks outside focused clause.
+  const [focusedClauseAnchorId, setFocusedClauseAnchorId] = useState<string | null>(null);
+  const [focusedClauseRange, setFocusedClauseRange] = useState<{ from: number; to: number; clauseName: string } | null>(null);
+  const [focusedAnnotationIds, setFocusedAnnotationIds] = useState<{
+    commentIds: Set<string>;
+    redlineMarkIds: Set<string>;
+  } | null>(null);
+
+  // Left-margin AI analysis bubble state.
+  const [analysisBubbleData, setAnalysisBubbleData] = useState<{
     anchorId: string;
     findings: Array<{ finding: ReviewFinding; key: string }>;
-    top: number;
     left: number;
+    canvasTop: number;
   } | null>(null);
 
   /** Ref to the live editor instance — set after useEditor, used by
@@ -588,16 +601,19 @@ export function ContractEditor({
     ed.view.focus();
   }, []);
 
-  // ── Finding bubble handlers ───────────────────────────────────────────────
+  // ── AI analysis bubble handlers ──────────────────────────────────────────
 
-  /** Open the left-margin finding bubble for a clause indicator click.
+  /** Open the left-margin AI analysis bubble for a clause indicator click.
    *  The bubble uses position:fixed (viewport-relative) so it never
    *  extends off-screen and doesn't require scrolling the document. */
-  const handleOpenFindingBubble = useCallback(
+  const handleOpenAnalysisBubble = useCallback(
     (anchorId: string) => {
-      // Toggle off if clicking the same anchor
-      if (findingBubbleData?.anchorId === anchorId) {
-        setFindingBubbleData(null);
+      // Toggle off if clicking the same anchor — also exit focus mode
+      if (analysisBubbleData?.anchorId === anchorId) {
+        setAnalysisBubbleData(null);
+        setFocusedClauseAnchorId(null);
+        setFocusedClauseRange(null);
+        setFocusedAnnotationIds(null);
         return;
       }
 
@@ -625,17 +641,13 @@ export function ContractEditor({
       const canvasRect = canvas.getBoundingClientRect();
 
       try {
-        const coords = ed.view.coordsAtPos(pos + 1);
-
-        // Viewport-relative top: where the clause is on screen right now.
-        // Clamp so the bubble (estimated ~500px tall) fits within the viewport.
-        const BUBBLE_ESTIMATE = 500;
-        const VIEWPORT_PAD = 16;
-        const rawTop = coords.top;
-        const maxTop = window.innerHeight - BUBBLE_ESTIMATE - VIEWPORT_PAD;
-        const top = Math.max(VIEWPORT_PAD, Math.min(rawTop, maxTop));
-
-        // Viewport-relative left: in the left margin area, right-aligned to the page edge
+        // Viewport-relative left: position bubble in the left margin.
+        // Vertical centering is handled by CSS (top:50% + translateY(-50%)).
+        // Prefer: bubble right edge sits 8px before the page left edge.
+        // If the left margin is too narrow, overlap the page slightly
+        // but keep at least 12px from the canvas edge.
+        const BUBBLE_WIDTH = 340;
+        const GAP = 12; // Match the 12px gap used by InlineAnnotationBubbles on the right
         const domAtPos = ed.view.domAtPos(pos + 1);
         const domNode =
           domAtPos.node instanceof HTMLElement
@@ -643,34 +655,72 @@ export function ContractEditor({
             : domAtPos.node.parentElement;
         const page = domNode?.closest(".editor-page") as HTMLElement | null;
 
-        let left = canvasRect.left + 12;
+        let left: number;
         if (page) {
           const pageRect = page.getBoundingClientRect();
-          // Bubble right edge sits 8px before the page left edge
-          left = Math.max(canvasRect.left + 12, pageRect.left - 340 - 8);
+          const idealLeft = pageRect.left - BUBBLE_WIDTH - GAP;
+          // If ideal position would go off-screen, pin to 12px from viewport left
+          left = Math.max(12, idealLeft);
+        } else {
+          left = Math.max(12, canvasRect.left - BUBBLE_WIDTH - GAP);
         }
 
-        setFindingBubbleData({ anchorId, findings: keyedFindings, top, left });
-      } catch {
-        // Position not mounted
+        const canvasTop = canvasRect.top;
+        setAnalysisBubbleData({ anchorId, findings: keyedFindings, left, canvasTop });
+
+        // Enter clause focus mode — compute clause range and gather annotations.
+        // This dims non-focused bubbles on the right margin and dims non-focused
+        // clauses in the document via ProseMirror decorations.
+        if (anchorMapRef.current) {
+          const range = getClauseRange(anchorId, ed, anchorMapRef.current);
+          if (range) {
+            setFocusedClauseAnchorId(anchorId);
+            setFocusedClauseRange(range);
+            const ids = getAnnotationIdsInRange(ed, range.from, range.to);
+            setFocusedAnnotationIds(ids);
+          }
+        }
+      } catch (err) {
+        console.error("[clause-focus] Error in handleOpenAnalysisBubble:", err);
       }
     },
-    [findingBubbleData?.anchorId, reviewResult],
+    [analysisBubbleData?.anchorId, reviewResult],
   );
 
-  /** Close the finding bubble. */
-  const handleCloseFindingBubble = useCallback(() => {
-    setFindingBubbleData(null);
+  /** Close the AI analysis bubble — also exits focus mode. */
+  const handleCloseAnalysisBubble = useCallback(() => {
+    setAnalysisBubbleData(null);
+    setFocusedClauseAnchorId(null);
+    setFocusedClauseRange(null);
+    setFocusedAnnotationIds(null);
   }, []);
 
-  /** Dismiss finding from bubble — also closes the bubble. */
+  /** Dismiss finding from bubble — also closes the bubble and exits focus mode. */
   const handleBubbleDismiss = useCallback(
     (key: string) => {
       dismissFinding(key);
-      setFindingBubbleData(null);
+      setAnalysisBubbleData(null);
+      setFocusedClauseAnchorId(null);
+      setFocusedClauseRange(null);
+      setFocusedAnnotationIds(null);
     },
     [dismissFinding],
   );
+
+  // Close the AI analysis bubble when the annotations panel toggles.
+  // The bubble uses position:fixed with coordinates snapshotted at click time.
+  // When the panel opens/closes the canvas shifts horizontally, making the
+  // stored `left` value stale — the bubble stays at its old position until
+  // something else forces a re-render. Closing it avoids the stale-position bug.
+  useEffect(() => {
+    if (analysisBubbleData) {
+      setAnalysisBubbleData(null);
+      setFocusedClauseAnchorId(null);
+      setFocusedClauseRange(null);
+      setFocusedAnnotationIds(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps — only react to panel toggle
+  }, [showComments]);
 
   // ── Provider refs ─────────────────────────────────────────────────────────
   //
@@ -1396,6 +1446,94 @@ export function ContractEditor({
       }
     };
   }, [editor, showClauseChatPopover]);
+
+  // ── Clause focus mode — inline style dimming ──────────────────────────
+  // Walks rendered block elements, resolves their ProseMirror position,
+  // and sets inline opacity on elements outside the focused clause range.
+  // Inline styles are used because CSS classes don't reliably apply inside
+  // Tiptap's Page NodeView (ProseMirror re-renders can strip classes).
+  const BLOCK_SELECTOR =
+    ".editor-page-content > p, .editor-page-content > h1, .editor-page-content > h2, " +
+    ".editor-page-content > h3, .editor-page-content > h4, .editor-page-content > h5, " +
+    ".editor-page-content > h6, .editor-page-content > ul, .editor-page-content > ol, " +
+    ".editor-page-content > table, .editor-page-content > blockquote";
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+
+    const view = editor.view;
+    const editorDom = view.dom;
+
+    const clearDimming = () => {
+      editorDom.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
+        const h = el as HTMLElement;
+        h.style.opacity = "";
+        h.style.transition = "";
+      });
+    };
+
+    if (!focusedClauseRange) {
+      clearDimming();
+      return;
+    }
+
+    const { from, to } = focusedClauseRange;
+
+    const applyDimming = () => {
+      if (editor.isDestroyed) return;
+      editorDom.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
+        const h = el as HTMLElement;
+        try {
+          const pos = view.posAtDOM(el, 0);
+          if (pos < from || pos >= to) {
+            h.style.opacity = "0.15";
+            h.style.transition = "opacity 200ms ease-out";
+          } else {
+            h.style.opacity = "";
+            h.style.transition = "";
+          }
+        } catch {
+          h.style.opacity = "0.15";
+          h.style.transition = "opacity 200ms ease-out";
+        }
+      });
+    };
+
+    applyDimming();
+
+    editor.on("update", applyDimming);
+    return () => {
+      editor.off("update", applyDimming);
+      clearDimming();
+    };
+  }, [editor, focusedClauseRange]);
+
+  // ── Click-outside to exit focus mode ──────────────────────────────────
+  // When in focus mode, clicking on the dimmed area exits focus mode.
+  useEffect(() => {
+    if (!editor || !focusedClauseRange) return;
+
+    const handleEditorClick = () => {
+      // Check if the current selection is outside the focused clause range
+      const { from } = editor.state.selection;
+      if (from < focusedClauseRange.from || from >= focusedClauseRange.to) {
+        // Clicked outside focused clause — exit focus mode
+        setAnalysisBubbleData(null);
+        setFocusedClauseAnchorId(null);
+        setFocusedClauseRange(null);
+        setFocusedAnnotationIds(null);
+      }
+    };
+
+    // Use a short delay to avoid racing with the clause indicator click
+    const handleClick = () => {
+      requestAnimationFrame(handleEditorClick);
+    };
+
+    const editorDom = editor.view.dom;
+    editorDom.addEventListener("click", handleClick);
+    return () => editorDom.removeEventListener("click", handleClick);
+  }, [editor, focusedClauseRange]);
 
   /** Open the annotations panel directly to the AI Review tab.
    *  If already open on AI Review, close the panel (toggle behavior). */
@@ -2368,6 +2506,8 @@ export function ContractEditor({
           editorMode={editorMode}
           onModeChange={handleModeChange}
           onOpenAiReview={handleOpenAiReview}
+          reviewStatus={reviewStatus}
+          reviewStale={reviewStale}
         />
 
         {/* ── 4. Find & Replace bar (conditional) ──────────────────────── */}
@@ -2472,7 +2612,7 @@ export function ContractEditor({
               dismissedFindings={dismissedFindings}
               appliedFindings={appliedFindings}
               reviewStatus={reviewStatus}
-              onIndicatorClick={handleOpenFindingBubble}
+              onIndicatorClick={handleOpenAnalysisBubble}
             />
 
 
@@ -2483,6 +2623,7 @@ export function ContractEditor({
               redlines={redlinesList}
               activeAnnotationId={activeCommentId ?? activeRedlineId}
               panelOpen={showComments}
+              focusedAnnotationIds={focusedAnnotationIds}
               onSetActive={(id, type) => {
                 if (type === "comment") {
                   setActiveCommentId(id);
@@ -2567,17 +2708,18 @@ export function ContractEditor({
           onOpenChange={setShareDialogOpen}
         />
       )}
-      {/* Left-margin finding bubble — fixed viewport position */}
-      {findingBubbleData && (
-        <FindingBubble
-          findings={findingBubbleData.findings}
-          position={{ top: findingBubbleData.top, left: findingBubbleData.left }}
+      {/* Left-margin AI analysis bubble — fixed viewport position */}
+      {analysisBubbleData && (
+        <AIAnalysisBubble
+          findings={analysisBubbleData.findings}
+          position={{ left: analysisBubbleData.left, canvasTop: analysisBubbleData.canvasTop }}
           appliedFindings={appliedFindings}
           dismissedFindings={dismissedFindings}
           onApply={handleApplyFinding}
-          onAcceptRisk={dismissFinding}
           onDismiss={handleBubbleDismiss}
-          onClose={handleCloseFindingBubble}
+          onClose={handleCloseAnalysisBubble}
+          contractId={contractId}
+          contractType={quickScanData?.contractType ?? null}
         />
       )}
       {/* Simplify popover — fixed position to render above annotations panel */}

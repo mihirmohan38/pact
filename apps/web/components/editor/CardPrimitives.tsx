@@ -210,7 +210,7 @@ const SEVERITY_STYLES: Record<Severity, { bg: string; text: string; label: strin
   },
   informational: {
     bg: "bg-[oklch(0.96_0.01_0)]",
-    text: "text-foreground/40",
+    text: "text-foreground/30",
     label: "Info",
   },
 };

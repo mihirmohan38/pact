@@ -30,12 +30,13 @@ import { Sparkles, Loader2, AlertTriangle, ChevronDown, CheckCircle2, FileSearch
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import type { QuickScanResult } from "@/lib/ai/schemas";
-import type {
-  ContractReviewResult,
-  ReviewFinding,
-  AnchorMap,
-  AiAnalysisStatus,
-  ReviewCounts,
+import {
+  findingKey,
+  type ContractReviewResult,
+  type ReviewFinding,
+  type AnchorMap,
+  type AiAnalysisStatus,
+  type ReviewCounts,
 } from "./hooks/useAiAnalysis";
 import { AIReviewSummaryBar } from "./AIReviewSummaryBar";
 import { ReviewFindingCard } from "./ReviewFindingCard";
@@ -80,8 +81,8 @@ interface AIReviewPanelProps {
   onAnalyze: () => void;
   /** Whether parties have been confirmed — affects CTA copy */
   partiesConfirmed?: boolean;
-  onApplyFinding: (finding: ReviewFinding) => void;
-  onDismissFinding: (anchorId: string) => void;
+  onApplyFinding: (finding: ReviewFinding, key: string) => void;
+  onAcceptRiskFinding: (key: string) => void;
   onGoToAnchor: (anchorId: string) => void;
   isStale?: boolean;
   /** ISO timestamp of when the analysis was created. */
@@ -105,31 +106,37 @@ export function AIReviewPanel({
   onAnalyze,
   partiesConfirmed = false,
   onApplyFinding,
-  onDismissFinding,
+  onAcceptRiskFinding,
   onGoToAnchor,
   isStale = false,
   analysisCreatedAt,
   activeFindingAnchorId,
 }: AIReviewPanelProps) {
-  // Group findings by severity, excluding dismissed ones.
+  // Each finding paired with its unique key (derived from original array index).
+  type KeyedFinding = { finding: ReviewFinding; key: string };
+
+  // Group findings by severity, excluding accepted ones.
   const groupedFindings = useMemo(() => {
     if (!reviewResult) return null;
 
-    const critical: ReviewFinding[] = [];
-    const notable: ReviewFinding[] = [];
-    const informational: ReviewFinding[] = [];
+    const critical: KeyedFinding[] = [];
+    const notable: KeyedFinding[] = [];
+    const informational: KeyedFinding[] = [];
 
-    for (const finding of reviewResult.findings) {
-      if (dismissedFindings.has(finding.anchorId)) continue;
+    for (let i = 0; i < reviewResult.findings.length; i++) {
+      const finding = reviewResult.findings[i]!;
+      const key = findingKey(finding, i);
+      if (dismissedFindings.has(key)) continue;
+      const keyed = { finding, key };
       switch (finding.severity) {
         case "critical":
-          critical.push(finding);
+          critical.push(keyed);
           break;
         case "notable":
-          notable.push(finding);
+          notable.push(keyed);
           break;
         case "informational":
-          informational.push(finding);
+          informational.push(keyed);
           break;
       }
     }
@@ -272,10 +279,10 @@ export function AIReviewPanel({
             {groupedFindings.critical.length > 0 && (
               <FindingSeverityGroup
                 label="Critical"
-                findings={groupedFindings.critical}
+                keyedFindings={groupedFindings.critical}
                 appliedFindings={appliedFindings}
                 onApply={onApplyFinding}
-                onDismiss={onDismissFinding}
+                onAcceptRisk={onAcceptRiskFinding}
                 onGoTo={onGoToAnchor}
                 activeFindingAnchorId={activeFindingAnchorId}
               />
@@ -285,10 +292,10 @@ export function AIReviewPanel({
             {groupedFindings.notable.length > 0 && (
               <FindingSeverityGroup
                 label="Notable"
-                findings={groupedFindings.notable}
+                keyedFindings={groupedFindings.notable}
                 appliedFindings={appliedFindings}
                 onApply={onApplyFinding}
-                onDismiss={onDismissFinding}
+                onAcceptRisk={onAcceptRiskFinding}
                 onGoTo={onGoToAnchor}
                 activeFindingAnchorId={activeFindingAnchorId}
               />
@@ -298,10 +305,10 @@ export function AIReviewPanel({
             {groupedFindings.informational.length > 0 && (
               <FindingSeverityGroup
                 label="Informational"
-                findings={groupedFindings.informational}
+                keyedFindings={groupedFindings.informational}
                 appliedFindings={appliedFindings}
                 onApply={onApplyFinding}
-                onDismiss={onDismissFinding}
+                onAcceptRisk={onAcceptRiskFinding}
                 onGoTo={onGoToAnchor}
                 activeFindingAnchorId={activeFindingAnchorId}
                 defaultExpanded={false}
@@ -328,19 +335,19 @@ export function AIReviewPanel({
 
 function FindingSeverityGroup({
   label,
-  findings,
+  keyedFindings,
   appliedFindings,
   onApply,
-  onDismiss,
+  onAcceptRisk,
   onGoTo,
   activeFindingAnchorId,
   defaultExpanded = true,
 }: {
   label: string;
-  findings: ReviewFinding[];
+  keyedFindings: { finding: ReviewFinding; key: string }[];
   appliedFindings: Set<string>;
-  onApply: (finding: ReviewFinding) => void;
-  onDismiss: (anchorId: string) => void;
+  onApply: (finding: ReviewFinding, key: string) => void;
+  onAcceptRisk: (key: string) => void;
   onGoTo: (anchorId: string) => void;
   activeFindingAnchorId?: string | null | undefined;
   defaultExpanded?: boolean;
@@ -356,7 +363,7 @@ function FindingSeverityGroup({
         <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-foreground/30">
           {label}
           <span className="ml-1.5 tabular-nums normal-case tracking-normal">
-            ({findings.length})
+            ({keyedFindings.length})
           </span>
         </p>
         <ChevronDown
@@ -375,14 +382,15 @@ function FindingSeverityGroup({
         )}
       >
         <div className="flex flex-col gap-1">
-          {findings.map((finding, i) => (
+          {keyedFindings.map(({ finding, key }) => (
             <ReviewFindingCard
-              key={`${finding.anchorId}-${i}`}
+              key={key}
               finding={finding}
-              isApplied={appliedFindings.has(finding.anchorId)}
+              findingKey={key}
+              isApplied={appliedFindings.has(key)}
               isActive={activeFindingAnchorId === finding.anchorId}
               onApply={onApply}
-              onDismiss={onDismiss}
+              onAcceptRisk={onAcceptRisk}
               onGoTo={onGoTo}
             />
           ))}

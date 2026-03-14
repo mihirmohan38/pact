@@ -166,6 +166,21 @@ export interface UseAiAnalysisReturn {
   analysisCreatedAt: string | null;
 }
 
+// ─── Finding Key ──────────────────────────────────────────────────────────────
+
+/**
+ * Unique key for a finding within a findings array. Multiple findings can
+ * share the same anchorId (e.g., two missing-clause findings on ¶27).
+ * The index in the original findings array guarantees uniqueness.
+ *
+ * Format: `anchorId:category:index` — e.g., `¶27:missing:0`, `¶27:missing:1`.
+ * The index is the position in `reviewResult.findings[]`, which is stable
+ * within a session (findings reset on re-analysis).
+ */
+export function findingKey(finding: { anchorId: string; category: string }, index: number): string {
+  return `${finding.anchorId}:${finding.category}:${index}`;
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────────
 
 /** Build triage map + counts from an API results array. */
@@ -220,8 +235,9 @@ function computeReviewCounts(
   let notable = 0;
   let informational = 0;
 
-  for (const f of result.findings) {
-    if (dismissed.has(f.anchorId)) continue;
+  for (let i = 0; i < result.findings.length; i++) {
+    const f = result.findings[i]!;
+    if (dismissed.has(findingKey(f, i))) continue;
     switch (f.severity) {
       case "critical":
         critical++;

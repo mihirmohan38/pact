@@ -3,22 +3,19 @@
 /**
  * ReviewFindingCard — individual AI review finding card.
  *
- * Renders in the AIReviewPanel as a card with two modes:
- *   - Collapsed: severity badge + clause ref + one-line finding + action buttons
- *   - Expanded: full detail with rationale, negotiability,
- *     current/suggested language, customer data flag, team tags, and action buttons
+ * Renders in the AIReviewPanel as a card with two disclosure levels:
  *
- * v2 changes:
- *   - Added: `delete` category, `customerData` indicator, `escalateTo` team tags
- *   - Removed: `marketStandard`, `fallbackLanguage` (benchmarks baked into prompt;
- *     fallback is a future on-demand feature)
+ *   - Collapsed: severity badge + clause name + one-line finding + action buttons
+ *   - Level 1 (first expand): rationale + current/suggested language + actions
+ *   - Level 2 ("More context"): negotiability + team escalation tags + customer data
  *
- * Critical findings default to expanded. Notable/informational default to collapsed.
+ * Critical findings default to Level 1. Notable/informational default to collapsed.
  *
  * States:
  *   - active: default, interactive
- *   - applied: shows checkmark, auto-collapsed, muted
- *   - dismissed: removed from view (filtered by parent)
+ *   - applied: shows "Applied" checkmark, auto-collapsed, muted
+ *   - accepted: shows "Accepted" checkmark, auto-collapsed, muted
+ *   - (both applied and accepted are filtered/muted by parent)
  *
  * DESIGN.md compliance:
  *   - Three text color levels only
@@ -28,7 +25,7 @@
  */
 
 import { useState } from "react";
-import { Check, Sparkles, Trash2, Plus } from "lucide-react";
+import { Check, Sparkles, Trash2, Plus, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ReviewFinding } from "./hooks/useAiAnalysis";
 import {
@@ -77,10 +74,12 @@ const TEAM_TAG_LABELS: Record<string, string> = {
 
 interface ReviewFindingCardProps {
   finding: ReviewFinding;
+  /** Pre-computed unique key for this finding (from parent's findingKey()) */
+  findingKey: string;
   isApplied: boolean;
   isActive?: boolean;
-  onApply: (finding: ReviewFinding) => void;
-  onDismiss: (anchorId: string) => void;
+  onApply: (finding: ReviewFinding, key: string) => void;
+  onAcceptRisk: (key: string) => void;
   onGoTo: (anchorId: string) => void;
 }
 
@@ -88,19 +87,22 @@ interface ReviewFindingCardProps {
 
 export function ReviewFindingCard({
   finding,
+  findingKey: fKey,
   isApplied,
   isActive = false,
   onApply,
-  onDismiss,
+  onAcceptRisk,
   onGoTo,
 }: ReviewFindingCardProps) {
-  // Critical findings default to expanded, others collapsed.
-  const [expanded, setExpanded] = useState(
-    finding.severity === "critical" && !isApplied,
+  // Critical findings default to Level 1 expanded, others collapsed.
+  const [level, setLevel] = useState<0 | 1 | 2>(
+    finding.severity === "critical" && !isApplied ? 1 : 0,
   );
 
   // Applied findings are always collapsed and muted.
-  const showExpanded = expanded && !isApplied;
+  const isResolved = isApplied;
+  const showLevel1 = level >= 1 && !isResolved;
+  const showLevel2 = level >= 2 && !isResolved;
 
   const hasSuggestedLanguage = finding.suggestedLanguage !== null;
   const hasCurrentLanguage = finding.currentLanguage !== null;
@@ -116,13 +118,26 @@ export function ReviewFindingCard({
   const ActionIcon = isDeleteFinding ? Trash2 : isMissingFinding ? Plus : Sparkles;
   const hasAction = isDeleteFinding ? hasCurrentLanguage : hasSuggestedLanguage;
 
+  // Level 2 has content worth showing
+  const hasLevel2Content =
+    finding.negotiability !== undefined ||
+    finding.escalateTo.length > 0 ||
+    finding.customerData;
+
+  // Toggle between levels: 0 → 1 → 2 → 0
+  const handleToggle = () => {
+    if (level === 0) setLevel(1);
+    else if (level === 1 && hasLevel2Content) setLevel(2);
+    else setLevel(0);
+  };
+
   return (
     <CardShell
       isActive={isActive}
       accentColor={SEVERITY_ACCENT[finding.severity]}
       onClick={() => onGoTo(finding.anchorId)}
       data-anchor-id={finding.anchorId}
-      className={cn(isApplied && "opacity-60")}
+      className={cn(isResolved && "opacity-60")}
     >
       {/* ── Header row ────────────────────────────────────────────────────── */}
       <div className="flex items-start gap-2">
@@ -131,16 +146,6 @@ export function ReviewFindingCard({
           <span className="text-[11px] font-medium text-foreground/30 shrink-0">
             {CATEGORY_LABELS[finding.category]}
           </span>
-          {finding.anchorId && (
-            <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
-              ({finding.anchorId})
-            </span>
-          )}
-          {finding.customerData && (
-            <span className="text-[11px] font-medium text-[oklch(0.45_0.12_280)] shrink-0">
-              PII
-            </span>
-          )}
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
@@ -150,32 +155,39 @@ export function ReviewFindingCard({
               Applied
             </span>
           )}
-          {!isApplied && <ExpandToggle expanded={expanded} onToggle={() => setExpanded(!expanded)} />}
+          {!isResolved && <ExpandToggle expanded={level > 0} onToggle={handleToggle} />}
         </div>
       </div>
 
+      {/* ── Clause name ───────────────────────────────────────────────────── */}
+      {finding.clause && (
+        <p className="mt-1 text-[13px] font-medium text-foreground">
+          {finding.clause}
+        </p>
+      )}
+
       {/* ── One-line finding ──────────────────────────────────────────────── */}
-      <p className="mt-2 text-sm text-foreground leading-[1.55]">
+      <p className="mt-1.5 text-sm text-muted-foreground leading-[1.55]">
         {finding.finding}
       </p>
 
-      {/* ── Collapsed action row ─────────────────────────────────────────── */}
-      {!showExpanded && !isApplied && (
+      {/* ── Collapsed action row (Level 0) ────────────────────────────────── */}
+      {!showLevel1 && !isResolved && (
         <div className="mt-3 flex items-center gap-1.5">
           {hasAction && (
-            <ActionButton onClick={() => onApply(finding)} variant="primary">
+            <ActionButton onClick={() => onApply(finding, fKey)} variant="primary">
               <ActionIcon size={10} strokeWidth={2.5} />
               {actionLabel}
             </ActionButton>
           )}
-          <ActionButton onClick={() => onDismiss(finding.anchorId)}>
-            Dismiss
+          <ActionButton onClick={() => onAcceptRisk(fKey)}>
+            Accept risk
           </ActionButton>
         </div>
       )}
 
-      {/* ── Expanded detail ──────────────────────────────────────────────── */}
-      {showExpanded && (
+      {/* ── Level 1: rationale + language + actions ───────────────────────── */}
+      {showLevel1 && (
         <div className="mt-4 space-y-4">
           {/* Rationale */}
           <div>
@@ -186,31 +198,6 @@ export function ReviewFindingCard({
               {finding.rationale}
             </p>
           </div>
-
-          {/* Negotiability */}
-          <div className="flex items-center gap-2.5">
-            <span className="text-[11px] font-medium text-foreground/30">
-              Negotiability:
-            </span>
-            <NegotiabilityBadge level={finding.negotiability} />
-          </div>
-
-          {/* Team escalation tags */}
-          {finding.escalateTo.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] font-medium text-foreground/30">
-                Escalate to:
-              </span>
-              {finding.escalateTo.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center rounded-md bg-[oklch(0.95_0.02_250)] px-1.5 py-0.5 text-[11px] font-medium text-[oklch(0.45_0.08_250)]"
-                >
-                  {TEAM_TAG_LABELS[tag] ?? tag}
-                </span>
-              ))}
-            </div>
-          )}
 
           {/* Current language */}
           {hasCurrentLanguage && (
@@ -230,16 +217,72 @@ export function ReviewFindingCard({
             />
           )}
 
-          {/* Expanded action row */}
+          {/* Level 2 toggle */}
+          {hasLevel2Content && !showLevel2 && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setLevel(2);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors duration-150"
+            >
+              More context
+              <ChevronDown size={11} strokeWidth={2.5} />
+            </button>
+          )}
+
+          {/* ── Level 2: negotiability + escalation + customer data ──────── */}
+          {showLevel2 && (
+            <div className="space-y-3 pt-1 border-t border-black/[0.04]">
+              {/* Negotiability */}
+              <div className="flex items-center gap-2.5">
+                <span className="text-[11px] font-medium text-foreground/30">
+                  Negotiability:
+                </span>
+                <NegotiabilityBadge level={finding.negotiability} />
+              </div>
+
+              {/* Customer data flag */}
+              {finding.customerData && (
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[11px] font-medium text-foreground/30">
+                    Involves:
+                  </span>
+                  <span className="text-[11px] font-medium text-[oklch(0.45_0.12_280)]">
+                    Customer / personal data
+                  </span>
+                </div>
+              )}
+
+              {/* Team escalation tags */}
+              {finding.escalateTo.length > 0 && (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-medium text-foreground/30">
+                    Escalate to:
+                  </span>
+                  {finding.escalateTo.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center rounded-md bg-[oklch(0.95_0.02_250)] px-1.5 py-0.5 text-[11px] font-medium text-[oklch(0.45_0.08_250)]"
+                    >
+                      {TEAM_TAG_LABELS[tag] ?? tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Action row */}
           <div className="flex items-center gap-1.5 pt-1">
             {hasAction && (
-              <ActionButton onClick={() => onApply(finding)} variant="primary">
+              <ActionButton onClick={() => onApply(finding, fKey)} variant="primary">
                 <ActionIcon size={10} strokeWidth={2.5} />
                 {actionLabel}
               </ActionButton>
             )}
-            <ActionButton onClick={() => onDismiss(finding.anchorId)}>
-              Dismiss
+            <ActionButton onClick={() => onAcceptRisk(fKey)}>
+              Accept risk
             </ActionButton>
             <GoToButton onClick={() => onGoTo(finding.anchorId)} />
           </div>
