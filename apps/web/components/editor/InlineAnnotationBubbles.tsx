@@ -555,6 +555,7 @@ function RedlineBubble({
   isExternal = false,
   triageInfo,
   className: extraClassName,
+  groupMembers,
 }: {
   redline: Redline;
   editor: Editor | null;
@@ -569,31 +570,67 @@ function RedlineBubble({
   isExternal?: boolean;
   triageInfo?: (TriageItem & { category: TriageCategory }) | undefined;
   className?: string;
+  /** All members of the replace group (if this redline is part of a grouped set). */
+  groupMembers?: Redline[];
 }) {
   const [hovered, setHovered] = useState(false);
+  const isReplace = !!groupMembers && groupMembers.length > 0;
   const isInsert = redline.changeType === "insert";
-  const label = isInsert ? "Add" : "Delete";
+  const label = isReplace ? "Replace" : isInsert ? "Add" : "Delete";
 
-  // For insertions, read live text from the document so the bubble updates
-  // when the user edits inside the mark (e.g. in Editing mode).
-  let text: string;
-  if (isInsert && editor && !editor.isDestroyed) {
-    const markType = editor.state.schema.marks["insertionMark"];
+  // ── Live text from the document ────────────────────────────────────
+  // Read mark text directly from the ProseMirror doc so the bubble
+  // updates immediately when the user edits inside a mark.
+
+  /**
+   * Read the live text for a specific mark from the document.
+   * Falls back to the provided default if the mark is not found.
+   */
+  const readLiveText = (
+    markName: "insertionMark" | "deletionMark",
+    markId: string,
+    fallback: string,
+  ): string => {
+    if (!editor || editor.isDestroyed) return fallback;
+    const markType = editor.state.schema.marks[markName];
+    if (!markType) return fallback;
     let liveText = "";
-    if (markType) {
-      editor.state.doc.descendants((node) => {
-        if (!node.isText) return;
-        const mark = node.marks.find(
-          (m) => m.type === markType && m.attrs.redlineId === redline.markId
-        );
-        if (mark) liveText += node.text ?? "";
-      });
-    }
-    text = liveText || redline.proposedText;
+    editor.state.doc.descendants((node) => {
+      if (!node.isText) return;
+      const mark = node.marks.find(
+        (m) => m.type === markType && m.attrs.redlineId === markId,
+      );
+      if (mark) liveText += node.text ?? "";
+    });
+    return liveText || fallback;
+  };
+
+  // For a replace group, aggregate live text for all delete/insert members.
+  // The diff may produce multiple small delete/insert pairs (e.g., changing
+  // two words in a sentence), so we concatenate them all.
+  const allMembers = isReplace ? groupMembers! : [];
+  const aggregatedDeleteText = isReplace
+    ? allMembers
+        .filter((m) => m.changeType === "delete")
+        .map((m) => readLiveText("deletionMark", m.markId, m.originalText ?? m.proposedText))
+        .join("")
+    : null;
+  const aggregatedInsertText = isReplace
+    ? allMembers
+        .filter((m) => m.changeType === "insert")
+        .map((m) => readLiveText("insertionMark", m.markId, m.proposedText))
+        .join("")
+    : null;
+
+  // For standalone insertions, read live text from the document so the
+  // bubble updates when the user edits inside the mark.
+  let text: string;
+  if (isReplace) {
+    text = ""; // Replace uses aggregatedDeleteText/aggregatedInsertText in JSX.
+  } else if (isInsert) {
+    text = readLiveText("insertionMark", redline.markId, redline.proposedText);
   } else {
-    text = isInsert
-      ? redline.proposedText
-      : redline.originalText ?? redline.proposedText;
+    text = readLiveText("deletionMark", redline.markId, redline.originalText ?? redline.proposedText);
   }
   const showActions = isActive || hovered;
 
@@ -658,21 +695,39 @@ function RedlineBubble({
             <BubbleTriageBadge category={triageInfo.category} />
           </div>
         )}
-        <p className="text-[13px] leading-relaxed">
-          <span
-            className={cn(
-              "font-semibold",
-              isInsert
-                ? "text-[oklch(0.35_0.12_145)]"
-                : "text-[oklch(0.40_0.14_25)]"
-            )}
-          >
-            {label}:
-          </span>{" "}
-          <span className="text-muted-foreground">
-            &ldquo;{text}&rdquo;
-          </span>
-        </p>
+        {isReplace ? (
+          <div className="text-[13px] leading-relaxed">
+            <span className="font-semibold text-[oklch(0.45_0.10_270)]">
+              Replace:
+            </span>
+            <p className="mt-0.5">
+              <span className="text-[oklch(0.40_0.14_25)] line-through">
+                &ldquo;{aggregatedDeleteText}&rdquo;
+              </span>
+            </p>
+            <p className="mt-0.5">
+              <span className="text-[oklch(0.35_0.12_145)]">
+                &ldquo;{aggregatedInsertText}&rdquo;
+              </span>
+            </p>
+          </div>
+        ) : (
+          <p className="text-[13px] leading-relaxed">
+            <span
+              className={cn(
+                "font-semibold",
+                isInsert
+                  ? "text-[oklch(0.35_0.12_145)]"
+                  : "text-[oklch(0.40_0.14_25)]"
+              )}
+            >
+              {label}:
+            </span>{" "}
+            <span className="text-muted-foreground">
+              &ldquo;{text}&rdquo;
+            </span>
+          </p>
+        )}
         {triageInfo && (
           <p className="mt-1 text-[11px] text-muted-foreground/80 leading-relaxed italic">
             {triageInfo.summary}
@@ -961,15 +1016,32 @@ export function InlineAnnotationBubbles({
       newPositions.push({ id: c.id, type: "comment", ...coords });
     }
 
+    // For grouped redlines (replace), emit a single bubble using the deletion's
+    // position (the original text location). Track processed groupIds to avoid
+    // duplicating the bubble for both the delete and insert halves.
+    const processedGroups = new Set<string>();
     for (const r of redlines) {
       if (r.status !== "pending") continue;
+      if (r.groupId && processedGroups.has(r.groupId)) continue;
+      if (r.groupId) processedGroups.add(r.groupId);
+
+      // For grouped redlines, prefer the deletion member's position (original text location).
+      let representative = r;
+      if (r.groupId) {
+        const delMember = redlines.find(
+          (s) => s.groupId === r.groupId && s.changeType === "delete" && s.status === "pending"
+        );
+        if (delMember) representative = delMember;
+      }
+
       const markName =
-        r.changeType === "insert" ? "insertionMark" : "deletionMark";
-      const pos = findMarkPosition(editor, markName, "redlineId", r.markId);
+        representative.changeType === "insert" ? "insertionMark" : "deletionMark";
+      const pos = findMarkPosition(editor, markName, "redlineId", representative.markId);
       if (pos === null) continue;
       const coords = getCanvasRelativePosition(editor, pos);
       if (!coords) continue;
-      newPositions.push({ id: r.id, type: "redline", ...coords });
+      // Use the representative's ID as the bubble ID.
+      newPositions.push({ id: representative.id, type: "redline", ...coords });
     }
 
     for (const [id, savedPos] of dismissPositionsRef.current) {
@@ -1204,6 +1276,28 @@ export function InlineAnnotationBubbles({
 
   const hasFocusMode = focusedAnnotationIds !== null;
 
+  // ── Focus mode: compute fixed positions for focused bubbles ───────────
+  // In focus mode, focused bubbles pin to the viewport (position:fixed) so
+  // they stay visible while the user scrolls the document underneath.
+  const focusedFixedPositions = new Map<string, { top: number; left: number }>();
+  if (hasFocusMode && editor && !editor.isDestroyed) {
+    const canvas = editor.view.dom.closest(".editor-canvas") as HTMLElement | null;
+    if (canvas) {
+      const canvasRect = canvas.getBoundingClientRect();
+      const FOCUS_GAP = 10;
+      const START_OFFSET = 80; // px from canvas top
+      let stackTop = canvasRect.top + START_OFFSET;
+      const focusedBubbles = renderPositions.filter((bp) => isBubbleFocused(bp));
+      for (const bp of focusedBubbles) {
+        focusedFixedPositions.set(bp.id, {
+          top: stackTop,
+          left: canvasRect.left + bp.left,
+        });
+        stackTop += (bp.height ?? FALLBACK_HEIGHT) + FOCUS_GAP;
+      }
+    }
+  }
+
   return (
     <div ref={containerRef} className="contents">
       {renderPositions.map((bp) => {
@@ -1220,11 +1314,17 @@ export function InlineAnnotationBubbles({
         const focusStyle: React.CSSProperties = dimmed
           ? { opacity: 0.12, filter: "blur(1px)", pointerEvents: "none", transition: "opacity 200ms ease-out, filter 200ms ease-out" }
           : focused
-            ? { transform: "scale(1.02)", transition: "transform 200ms ease-out, box-shadow 200ms ease-out" }
+            ? { transition: "box-shadow 200ms ease-out" }
             : {};
         const focusClassName = focused
           ? "ring-1 ring-black/[0.08] shadow-[0_2px_12px_rgba(0,0,0,0.10)]"
           : "";
+
+        // In focus mode, focused bubbles use position:fixed to stay on screen.
+        const fixedPos = focusedFixedPositions.get(bp.id);
+        const positionStyle: React.CSSProperties = fixedPos
+          ? { position: "fixed", top: `${fixedPos.top}px`, left: `${fixedPos.left}px`, zIndex: 30 }
+          : { top: `${top}px`, left: `${bp.left}px` };
 
         if (bp.type === "comment") {
           const comment = comments.find((c) => c.id === bp.id);
@@ -1236,7 +1336,7 @@ export function InlineAnnotationBubbles({
               bubbleId={bp.id}
               isActive={isThisActive}
               isDismissing={isDismissing}
-              style={{ top: `${top}px`, left: `${bp.left}px`, ...focusStyle }}
+              style={{ ...positionStyle, ...focusStyle }}
               className={focusClassName}
               onSetActive={() => handleBubbleClick(bp.id, "comment")}
               onResolve={() => {
@@ -1260,6 +1360,25 @@ export function InlineAnnotationBubbles({
         if (bp.type === "redline") {
           const redline = redlines.find((r) => r.id === bp.id);
           if (!redline) return null;
+
+          // Find all members of the replace group.
+          const groupMembers = redline.groupId
+            ? redlines.filter(
+                (r) => r.groupId === redline.groupId && r.status === "pending"
+              )
+            : undefined;
+
+          // For a grouped replace, dismiss all group member bubbles together.
+          const dismissGroupBubble = (action: () => Promise<void>) => {
+            dismissBubble(bp.id, action);
+            // Also dismiss any sibling bubbles (defensive, shouldn't happen after dedup).
+            if (groupMembers) {
+              for (const m of groupMembers) {
+                if (m.id !== bp.id) dismissBubble(m.id, async () => {});
+              }
+            }
+          };
+
           return (
             <RedlineBubble
               key={`redline-${bp.id}`}
@@ -1268,20 +1387,21 @@ export function InlineAnnotationBubbles({
               bubbleId={bp.id}
               isActive={isThisActive}
               isDismissing={isDismissing}
-              style={{ top: `${top}px`, left: `${bp.left}px`, ...focusStyle }}
+              style={{ ...positionStyle, ...focusStyle }}
               className={focusClassName}
               onSetActive={() => handleBubbleClick(bp.id, "redline")}
               onAccept={() => {
-                dismissBubble(bp.id, () => onAcceptRedline(bp.id));
+                dismissGroupBubble(() => onAcceptRedline(bp.id));
               }}
               onReject={() => {
-                dismissBubble(bp.id, () => onRejectRedline(bp.id));
+                dismissGroupBubble(() => onRejectRedline(bp.id));
               }}
               onReply={(body, visibility) =>
                 onReplyRedline(redline.id, body, visibility)
               }
               isExternal={isExternal}
               triageInfo={triageMap?.get(redline.markId)}
+              {...(groupMembers && groupMembers.length > 1 ? { groupMembers } : {})}
             />
           );
         }

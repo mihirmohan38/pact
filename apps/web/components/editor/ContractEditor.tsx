@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection, Plugin, PluginKey } from "@tiptap/pm/state";
+import { TextSelection, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
@@ -90,7 +90,7 @@ import { ClauseIndicators } from "./ClauseIndicators";
 import { AIAnalysisBubble } from "./AIAnalysisBubble";
 import { buildLiveAnchorPositions, getClauseRange, getAnnotationIdsInRange } from "@/lib/ai/anchor-positions";
 import { useComments } from "./hooks/useComments";
-import { useRedlines } from "./hooks/useRedlines";
+import { useRedlines, type Redline } from "./hooks/useRedlines";
 import { useAiAnalysis, findingKey } from "./hooks/useAiAnalysis";
 import { useSimplify } from "./hooks/useSimplify";
 import { useClauseChat } from "./hooks/useClauseChat";
@@ -534,12 +534,31 @@ export function ContractEditor({
   /** Apply fix: creates redlines from AI-suggested language.
    *  Uses the useApplyFinding hook for anchor resolution, text matching,
    *  transaction building, and undo support. */
-  const { applyFinding: handleApplyFinding } = useApplyFinding({
+  const { applyFinding: rawApplyFinding } = useApplyFinding({
     editorRef: editorForAnchorRef,
     authorDisplayName,
     createRedline,
     markFindingApplied,
   });
+
+  // Wrap applyFinding to recompute focused annotation IDs after applying,
+  // so newly created redline marks appear in the focused clause bubble set.
+  const handleApplyFinding = useCallback(
+    async (finding: Parameters<typeof rawApplyFinding>[0], key: string) => {
+      await rawApplyFinding(finding, key);
+
+      // If clause focus mode is active, recompute the annotation IDs in the
+      // focused range so the new redline bubbles appear (not dimmed).
+      if (focusedClauseRange) {
+        const ed = editorForAnchorRef.current;
+        if (ed && !ed.isDestroyed) {
+          const ids = getAnnotationIdsInRange(ed, focusedClauseRange.from, focusedClauseRange.to);
+          setFocusedAnnotationIds(ids);
+        }
+      }
+    },
+    [rawApplyFinding, focusedClauseRange],
+  );
 
   /** Handle "Go to anchor" from the AI Review panel — resolve the anchor's
    *  path to a ProseMirror position and scroll the document to it. */
@@ -1447,64 +1466,97 @@ export function ContractEditor({
     };
   }, [editor, showClauseChatPopover]);
 
-  // ── Clause focus mode — inline style dimming ──────────────────────────
-  // Walks rendered block elements, resolves their ProseMirror position,
-  // and sets inline opacity on elements outside the focused clause range.
-  // Inline styles are used because CSS classes don't reliably apply inside
-  // Tiptap's Page NodeView (ProseMirror re-renders can strip classes).
-  const BLOCK_SELECTOR =
-    ".editor-page-content > p, .editor-page-content > h1, .editor-page-content > h2, " +
-    ".editor-page-content > h3, .editor-page-content > h4, .editor-page-content > h5, " +
-    ".editor-page-content > h6, .editor-page-content > ul, .editor-page-content > ol, " +
-    ".editor-page-content > table, .editor-page-content > blockquote";
+  // ── Clause focus mode — ProseMirror decoration dimming ─────────────────
+  // Uses a ProseMirror plugin with node decorations to dim blocks outside
+  // the focused clause range. Decorations are part of ProseMirror's own
+  // rendering pipeline, so they survive DOM re-renders (unlike inline styles
+  // which get wiped when ProseMirror's MutationObserver re-renders nodes).
+  const clauseFocusKeyRef = useRef(new PluginKey("clauseFocusDimming"));
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
 
-    const view = editor.view;
-    const editorDom = view.dom;
-
-    const clearDimming = () => {
-      editorDom.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
-        const h = el as HTMLElement;
-        h.style.opacity = "";
-        h.style.transition = "";
-      });
-    };
-
     if (!focusedClauseRange) {
-      clearDimming();
+      // Remove the plugin if it exists (no focus mode).
+      try {
+        editor.unregisterPlugin(clauseFocusKeyRef.current);
+        editor.view.dispatch(editor.state.tr);
+      } catch {
+        // Plugin may not be registered.
+      }
       return;
     }
 
     const { from, to } = focusedClauseRange;
+    const pluginKey = clauseFocusKeyRef.current;
 
-    const applyDimming = () => {
-      if (editor.isDestroyed) return;
-      editorDom.querySelectorAll(BLOCK_SELECTOR).forEach((el) => {
-        const h = el as HTMLElement;
-        try {
-          const pos = view.posAtDOM(el, 0);
-          if (pos < from || pos >= to) {
-            h.style.opacity = "0.15";
-            h.style.transition = "opacity 200ms ease-out";
-          } else {
-            h.style.opacity = "";
-            h.style.transition = "";
-          }
-        } catch {
-          h.style.opacity = "0.15";
-          h.style.transition = "opacity 200ms ease-out";
+    // Build decorations: walk all top-level block nodes in each page.
+    // Nodes outside [from, to) get .clause-dimmed, nodes inside get .clause-focused.
+    const buildDecorations = (doc: typeof editor.state.doc) => {
+      const decorations: Decoration[] = [];
+      doc.descendants((node, pos) => {
+        const name = node.type.name;
+
+        // Only decorate direct children of page nodes (top-level blocks).
+        // Skip the page and doc nodes themselves.
+        if (name === "page" || name === "doc") return true;
+
+        // For block nodes (paragraph, heading, table, blockquote, bulletList, orderedList):
+        if (node.isBlock) {
+          const nodeEnd = pos + node.nodeSize;
+          const isInRange = pos >= from && pos < to;
+          decorations.push(
+            Decoration.node(pos, nodeEnd, {
+              class: isInRange ? "clause-focused" : "clause-dimmed",
+            }),
+          );
+          // Don't descend into block children (e.g. list items, table cells)
+          // — the parent decoration covers the entire subtree visually.
+          return false;
         }
+
+        return true;
       });
+      return DecorationSet.create(doc, decorations);
     };
 
-    applyDimming();
+    // Unregister any existing instance before registering a new one.
+    try {
+      editor.unregisterPlugin(pluginKey);
+    } catch {
+      // Not registered yet.
+    }
 
-    editor.on("update", applyDimming);
+    const plugin = new Plugin({
+      key: pluginKey,
+      state: {
+        init(_, state) {
+          return buildDecorations(state.doc);
+        },
+        apply(tr, oldDecorations) {
+          // Rebuild on any doc change so positions stay accurate.
+          if (tr.docChanged) return buildDecorations(tr.doc);
+          return oldDecorations;
+        },
+      },
+      props: {
+        decorations(state) {
+          return pluginKey.getState(state) as DecorationSet;
+        },
+      },
+    });
+
+    editor.registerPlugin(plugin);
+    editor.view.dispatch(editor.state.tr);
+
     return () => {
-      editor.off("update", applyDimming);
-      clearDimming();
+      if (editor.isDestroyed) return;
+      try {
+        editor.unregisterPlugin(pluginKey);
+        editor.view.dispatch(editor.state.tr);
+      } catch {
+        // Editor may be destroyed during cleanup.
+      }
     };
   }, [editor, focusedClauseRange]);
 
@@ -1574,85 +1626,150 @@ export function ContractEditor({
   // These manipulate the document AND call the API to update the DB.
 
   /** Accept a redline: keep the change, remove the mark. */
-  const handleAcceptRedline = useCallback(
-    async (redlineId: string) => {
+  /**
+   * Find all redlines in the same group. If the redline has no groupId,
+   * returns just that single redline. Used for atomic accept/reject.
+   */
+  const findGroupMembers = useCallback(
+    (redlineId: string): Redline[] => {
       const redline = redlinesList.find((r) => r.id === redlineId);
-      if (!redline || !editor) return;
-
-      if (redline.changeType === "insert") {
-        // Accept insertion: keep the text, remove the insertion mark.
-        editor.commands.unsetInsertionMark({ redlineId: redline.markId });
-      } else if (redline.changeType === "delete") {
-        // Accept deletion: remove the marked text entirely.
-        const { doc } = editor.state;
-        const markType = editor.state.schema.marks["deletionMark"];
-        if (markType) {
-          // Find all text nodes with this deletion mark and delete them.
-          const ranges: { from: number; to: number }[] = [];
-          doc.descendants((node, pos) => {
-            if (!node.isText) return;
-            const mark = node.marks.find(
-              (m) => m.type === markType && m.attrs.redlineId === redline.markId
-            );
-            if (mark) {
-              ranges.push({ from: pos, to: pos + node.nodeSize });
-            }
-          });
-          // Delete in reverse order to maintain positions.
-          const { tr } = editor.state;
-          for (let i = ranges.length - 1; i >= 0; i--) {
-            tr.delete(ranges[i]!.from, ranges[i]!.to);
-          }
-          editor.view.dispatch(tr);
-        }
-      }
-
-      await acceptRedlineApi(redlineId);
+      if (!redline) return [];
+      if (!redline.groupId) return [redline];
+      return redlinesList.filter((r) => r.groupId === redline.groupId);
     },
-    [editor, redlinesList, acceptRedlineApi]
+    [redlinesList]
   );
 
-  /** Reject a redline: revert the change, remove the mark. */
-  const handleRejectRedline = useCallback(
-    async (redlineId: string) => {
-      const redline = redlinesList.find((r) => r.id === redlineId);
-      if (!redline || !editor) return;
+  /**
+   * Apply the editor mutation for accepting a single redline (no DB call).
+   * Operates on the given transaction so multiple group members can be
+   * batched into one atomic ProseMirror transaction.
+   */
+  const applyAcceptMutation = useCallback(
+    (redline: Redline, tr: Transaction) => {
+      if (!editor) return;
+      if (redline.changeType === "insert") {
+        // Accept insertion: keep the text, remove the insertion mark.
+        const markType = editor.state.schema.marks["insertionMark"];
+        if (!markType) return;
+        tr.doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          const mark = node.marks.find(
+            (m) => m.type === markType && m.attrs.redlineId === redline.markId
+          );
+          if (mark) tr.removeMark(pos, pos + node.nodeSize, mark);
+        });
+      } else if (redline.changeType === "delete") {
+        // Accept deletion: remove the marked text entirely.
+        const markType = editor.state.schema.marks["deletionMark"];
+        if (!markType) return;
+        const ranges: { from: number; to: number }[] = [];
+        tr.doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          const mark = node.marks.find(
+            (m) => m.type === markType && m.attrs.redlineId === redline.markId
+          );
+          if (mark) ranges.push({ from: pos, to: pos + node.nodeSize });
+        });
+        // Delete in reverse order to maintain positions.
+        for (let i = ranges.length - 1; i >= 0; i--) {
+          tr.delete(ranges[i]!.from, ranges[i]!.to);
+        }
+      }
+    },
+    [editor]
+  );
 
+  /**
+   * Apply the editor mutation for rejecting a single redline (no DB call).
+   */
+  const applyRejectMutation = useCallback(
+    (redline: Redline, tr: Transaction) => {
+      if (!editor) return;
       if (redline.changeType === "insert") {
         // Reject insertion: delete the inserted text.
-        const { doc } = editor.state;
         const markType = editor.state.schema.marks["insertionMark"];
-        if (markType) {
-          const ranges: { from: number; to: number }[] = [];
-          doc.descendants((node, pos) => {
-            if (!node.isText) return;
-            const mark = node.marks.find(
-              (m) => m.type === markType && m.attrs.redlineId === redline.markId
-            );
-            if (mark) {
-              ranges.push({ from: pos, to: pos + node.nodeSize });
-            }
-          });
-          const { tr } = editor.state;
-          for (let i = ranges.length - 1; i >= 0; i--) {
-            tr.delete(ranges[i]!.from, ranges[i]!.to);
-          }
-          editor.view.dispatch(tr);
+        if (!markType) return;
+        const ranges: { from: number; to: number }[] = [];
+        tr.doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          const mark = node.marks.find(
+            (m) => m.type === markType && m.attrs.redlineId === redline.markId
+          );
+          if (mark) ranges.push({ from: pos, to: pos + node.nodeSize });
+        });
+        for (let i = ranges.length - 1; i >= 0; i--) {
+          tr.delete(ranges[i]!.from, ranges[i]!.to);
         }
       } else if (redline.changeType === "delete") {
         // Reject deletion: keep the text, just remove the deletion mark.
-        editor.commands.unsetDeletionMark({ redlineId: redline.markId });
+        const markType = editor.state.schema.marks["deletionMark"];
+        if (!markType) return;
+        tr.doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          const mark = node.marks.find(
+            (m) => m.type === markType && m.attrs.redlineId === redline.markId
+          );
+          if (mark) tr.removeMark(pos, pos + node.nodeSize, mark);
+        });
       }
-
-      await rejectRedlineApi(redlineId);
     },
-    [editor, redlinesList, rejectRedlineApi]
+    [editor]
+  );
+
+  const handleAcceptRedline = useCallback(
+    async (redlineId: string) => {
+      if (!editor) return;
+      const members = findGroupMembers(redlineId);
+      if (members.length === 0) return;
+
+      // Apply all mutations in a single ProseMirror transaction for atomic undo.
+      // Process deletions first (they remove text), then insertions (they keep text).
+      // This ordering ensures position stability within the transaction.
+      const { tr } = editor.state;
+      const deletions = members.filter((m) => m.changeType === "delete");
+      const insertions = members.filter((m) => m.changeType === "insert");
+      for (const ins of insertions) applyAcceptMutation(ins, tr);
+      for (const del of deletions) applyAcceptMutation(del, tr);
+      editor.view.dispatch(tr);
+
+      // Resolve all group members in the DB.
+      await Promise.all(members.map((m) => acceptRedlineApi(m.id)));
+    },
+    [editor, findGroupMembers, applyAcceptMutation, acceptRedlineApi]
+  );
+
+  /** Reject a redline (or replace group): revert the change, remove marks. */
+  const handleRejectRedline = useCallback(
+    async (redlineId: string) => {
+      if (!editor) return;
+      const members = findGroupMembers(redlineId);
+      if (members.length === 0) return;
+
+      // Apply all mutations in a single ProseMirror transaction.
+      // Process insertions first (reject = delete inserted text), then deletions
+      // (reject = keep original text, remove mark).
+      const { tr } = editor.state;
+      const insertions = members.filter((m) => m.changeType === "insert");
+      const deletions = members.filter((m) => m.changeType === "delete");
+      for (const ins of insertions) applyRejectMutation(ins, tr);
+      for (const del of deletions) applyRejectMutation(del, tr);
+      editor.view.dispatch(tr);
+
+      // Resolve all group members in the DB.
+      await Promise.all(members.map((m) => rejectRedlineApi(m.id)));
+    },
+    [editor, findGroupMembers, applyRejectMutation, rejectRedlineApi]
   );
 
   /** Bulk accept — accept all pending redlines. */
   const handleBulkAccept = useCallback(async () => {
     const pending = redlinesList.filter((r) => r.status === "pending");
+    // Track already-processed group IDs to avoid double-processing group members.
+    const processedGroups = new Set<string>();
     for (const r of pending) {
+      if (r.groupId && processedGroups.has(r.groupId)) continue;
+      if (r.groupId) processedGroups.add(r.groupId);
       await handleAcceptRedline(r.id);
     }
   }, [redlinesList, handleAcceptRedline]);
@@ -1660,7 +1777,10 @@ export function ContractEditor({
   /** Bulk reject — reject all pending redlines. */
   const handleBulkReject = useCallback(async () => {
     const pending = redlinesList.filter((r) => r.status === "pending");
+    const processedGroups = new Set<string>();
     for (const r of pending) {
+      if (r.groupId && processedGroups.has(r.groupId)) continue;
+      if (r.groupId) processedGroups.add(r.groupId);
       await handleRejectRedline(r.id);
     }
   }, [redlinesList, handleRejectRedline]);
@@ -1672,38 +1792,21 @@ export function ContractEditor({
    */
   const handleWithdrawRedline = useCallback(
     async (redlineId: string) => {
-      const redline = redlinesList.find((r) => r.id === redlineId);
-      if (!redline || !editor) return;
+      if (!editor) return;
+      // Withdraw mirrors reject for document mutations (revert the change).
+      const members = findGroupMembers(redlineId);
+      if (members.length === 0) return;
 
-      if (redline.changeType === "insert") {
-        // Withdraw insertion: delete the inserted text.
-        const { doc } = editor.state;
-        const markType = editor.state.schema.marks["insertionMark"];
-        if (markType) {
-          const ranges: { from: number; to: number }[] = [];
-          doc.descendants((node, pos) => {
-            if (!node.isText) return;
-            const mark = node.marks.find(
-              (m) => m.type === markType && m.attrs.redlineId === redline.markId
-            );
-            if (mark) {
-              ranges.push({ from: pos, to: pos + node.nodeSize });
-            }
-          });
-          const { tr } = editor.state;
-          for (let i = ranges.length - 1; i >= 0; i--) {
-            tr.delete(ranges[i]!.from, ranges[i]!.to);
-          }
-          editor.view.dispatch(tr);
-        }
-      } else if (redline.changeType === "delete") {
-        // Withdraw deletion: keep the text, remove the deletion mark.
-        editor.commands.unsetDeletionMark({ redlineId: redline.markId });
-      }
+      const { tr } = editor.state;
+      const insertions = members.filter((m) => m.changeType === "insert");
+      const deletions = members.filter((m) => m.changeType === "delete");
+      for (const ins of insertions) applyRejectMutation(ins, tr);
+      for (const del of deletions) applyRejectMutation(del, tr);
+      editor.view.dispatch(tr);
 
-      await withdrawRedlineApi(redlineId);
+      await Promise.all(members.map((m) => withdrawRedlineApi(m.id)));
     },
-    [editor, redlinesList, withdrawRedlineApi]
+    [editor, findGroupMembers, applyRejectMutation, withdrawRedlineApi]
   );
 
   // ── Editor mode switching ──────────────────────────────────────────────
@@ -1736,6 +1839,7 @@ export function ContractEditor({
     markId: string;                      // UUID stored in the Tiptap InsertionMark attr
     dbId: string | null;                 // DB redlines.id (null while first POST is in-flight)
     dbIdPromise: Promise<string | null>; // resolves after first POST
+    groupId: string | null;              // non-null when this insertion is part of a replace
   }
   const insertionRunRef = useRef<InsertionRun | null>(null);
 
@@ -1891,11 +1995,14 @@ export function ContractEditor({
           if (!delMarkType) return false;
 
           // Check if the char to the right of cursor already has a deletionMark
-          // → reuse its redlineId (extending the same run).
+          // → reuse its redlineId (extending the same run). But never extend a
+          // deletion that belongs to a replace group — it would corrupt the
+          // grouped pair.
           const rightNode = resolved.nodeAfter;
           const existingDelMark = findDeletionMark(rightNode);
+          const canExtendDel = existingDelMark && !existingDelMark.attrs.groupId;
 
-          const markId = existingDelMark
+          const markId = canExtendDel
             ? (existingDelMark.attrs.redlineId as string)
             : crypto.randomUUID();
 
@@ -1905,7 +2012,7 @@ export function ContractEditor({
           delTr.setSelection(TextSelection.create(delTr.doc, from - 1));
           editor.view.dispatch(delTr);
 
-          if (!existingDelMark) {
+          if (!canExtendDel) {
             createRedline({ markId, changeType: "delete", originalText: charBefore, proposedText: charBefore });
           }
 
@@ -1984,8 +2091,9 @@ export function ContractEditor({
 
             const leftNode = resolved.nodeBefore;
             const existingDelMark = findDeletionMark(leftNode);
+            const canExtendDel = existingDelMark && !existingDelMark.attrs.groupId;
 
-            const markId = existingDelMark
+            const markId = canExtendDel
               ? (existingDelMark.attrs.redlineId as string)
               : crypto.randomUUID();
 
@@ -1994,7 +2102,7 @@ export function ContractEditor({
             delTr.setSelection(TextSelection.create(delTr.doc, from + 1));
             editor.view.dispatch(delTr);
 
-            if (!existingDelMark) {
+            if (!canExtendDel) {
               createRedline({ markId, changeType: "delete", originalText: charAfter, proposedText: charAfter });
             }
 
@@ -2015,13 +2123,16 @@ export function ContractEditor({
 
       // ── Printable characters — wrap in insertion mark ───────────────
       if (event.key.length === 1) {
-        // If there's a selection, first wrap it as a deletion
+        // If there's a selection, first wrap it as a deletion and link
+        // the upcoming insertion via a shared groupId (replace redline).
+        let replaceGroupId: string | null = null;
         if (!empty) {
           const selectedText = editor.state.doc.textBetween(from, to);
           const delMarkId = crypto.randomUUID();
+          replaceGroupId = crypto.randomUUID();
           editor.chain()
             .focus()
-            .setDeletionMark({ redlineId: delMarkId, authorName: authorDisplayName })
+            .setDeletionMark({ redlineId: delMarkId, authorName: authorDisplayName, groupId: replaceGroupId })
             .run();
 
           createRedline({
@@ -2029,6 +2140,7 @@ export function ContractEditor({
             changeType: "delete",
             originalText: selectedText,
             proposedText: selectedText,
+            groupId: replaceGroupId,
           });
 
           // Move cursor to end of selection
@@ -2089,6 +2201,7 @@ export function ContractEditor({
                 markId: insMarkId,
                 dbId: existing.id,
                 dbIdPromise: Promise.resolve(existing.id),
+                groupId: existing.groupId,
               };
               extendInsertion(existing.id, fullText);
             }
@@ -2102,7 +2215,7 @@ export function ContractEditor({
           editor.chain()
             .focus()
             .unsetMark('deletionMark')
-            .setInsertionMark({ redlineId: markId, authorName: authorDisplayName })
+            .setInsertionMark({ redlineId: markId, authorName: authorDisplayName, groupId: replaceGroupId })
             .insertContent(event.key)
             .run();
 
@@ -2110,12 +2223,14 @@ export function ContractEditor({
             markId,
             changeType: "insert",
             proposedText: event.key,
+            ...(replaceGroupId ? { groupId: replaceGroupId } : {}),
           });
 
           insertionRunRef.current = {
             markId,
             dbId: null,
             dbIdPromise,
+            groupId: replaceGroupId,
           };
 
           // Resolve dbId eagerly so subsequent keystrokes can use it.
