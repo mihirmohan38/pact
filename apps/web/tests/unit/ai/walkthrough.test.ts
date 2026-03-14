@@ -13,7 +13,8 @@ import {
   countIssuesRemaining,
 } from "../../../lib/ai/walkthrough";
 import type { FindingAction } from "../../../lib/ai/walkthrough";
-import type { ReviewFinding, ReviewAcceptable, PreSigningAlert } from "../../../lib/ai/schemas";
+import type { ReviewFinding, PreSigningAlert } from "../../../lib/ai/schemas";
+import type { ReviewAcceptable } from "../../../lib/ai/walkthrough";
 
 // ─── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -25,12 +26,12 @@ function makeFinding(anchorId: string, category: "risk" | "one_sided" | "vague" 
     severity: "critical",
     finding: "Test finding",
     rationale: "Test rationale",
-    marketStandard: "Market standard",
     negotiability: "high",
+    customerData: false,
+    escalateTo: [],
     suggestedLanguage: "Suggested text",
     currentLanguage: "Current text",
     insertAfter: null,
-    fallbackLanguage: null,
   } as ReviewFinding;
 }
 

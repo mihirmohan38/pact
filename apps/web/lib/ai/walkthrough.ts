@@ -7,7 +7,14 @@
 //   - normalizeFindingActions: converts v1 format to v2 (defensive runtime normalizer)
 //   - Issues remaining counter
 
-import type { ReviewFinding, ReviewAcceptable, PreSigningAlert } from "./schemas";
+import type { ReviewFinding, PreSigningAlert } from "./schemas";
+
+/** Acceptable clause — derived client-side in v2 (not from review result) */
+export interface ReviewAcceptable {
+  anchorId: string;
+  clause: string;
+  summary: string;
+}
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 

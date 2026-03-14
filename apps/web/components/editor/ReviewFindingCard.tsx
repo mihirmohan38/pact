@@ -5,8 +5,13 @@
  *
  * Renders in the AIReviewPanel as a card with two modes:
  *   - Collapsed: severity badge + clause ref + one-line finding + action buttons
- *   - Expanded: full detail with rationale, market standard, negotiability,
- *     current/suggested/fallback language, and action buttons
+ *   - Expanded: full detail with rationale, negotiability,
+ *     current/suggested language, customer data flag, team tags, and action buttons
+ *
+ * v2 changes:
+ *   - Added: `delete` category, `customerData` indicator, `escalateTo` team tags
+ *   - Removed: `marketStandard`, `fallbackLanguage` (benchmarks baked into prompt;
+ *     fallback is a future on-demand feature)
  *
  * Critical findings default to expanded. Notable/informational default to collapsed.
  *
@@ -23,7 +28,7 @@
  */
 
 import { useState } from "react";
-import { Check, Sparkles } from "lucide-react";
+import { Check, Sparkles, Trash2, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ReviewFinding } from "./hooks/useAiAnalysis";
 import {
@@ -52,6 +57,20 @@ const CATEGORY_LABELS: Record<ReviewFinding["category"], string> = {
   missing: "Missing clause",
   vague: "Vague language",
   consistency: "Consistency",
+  delete: "Remove",
+};
+
+// ─── Team tag labels ────────────────────────────────────────────────────────────
+
+const TEAM_TAG_LABELS: Record<string, string> = {
+  legal: "Legal",
+  privacy: "Privacy",
+  compliance: "Compliance",
+  fincrime: "FinCrime",
+  finance: "Finance",
+  engineering: "Engineering",
+  security: "Security",
+  commercial: "Commercial",
 };
 
 // ─── Props ──────────────────────────────────────────────────────────────────────
@@ -85,7 +104,17 @@ export function ReviewFindingCard({
 
   const hasSuggestedLanguage = finding.suggestedLanguage !== null;
   const hasCurrentLanguage = finding.currentLanguage !== null;
-  const hasFallbackLanguage = finding.fallbackLanguage !== null;
+  const isDeleteFinding = finding.category === "delete";
+  const isMissingFinding = finding.category === "missing";
+
+  // Action button label and icon based on category
+  const actionLabel = isDeleteFinding
+    ? "Remove clause"
+    : isMissingFinding
+      ? "Insert clause"
+      : "Apply fix";
+  const ActionIcon = isDeleteFinding ? Trash2 : isMissingFinding ? Plus : Sparkles;
+  const hasAction = isDeleteFinding ? hasCurrentLanguage : hasSuggestedLanguage;
 
   return (
     <CardShell
@@ -105,6 +134,11 @@ export function ReviewFindingCard({
           {finding.anchorId && (
             <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
               ({finding.anchorId})
+            </span>
+          )}
+          {finding.customerData && (
+            <span className="text-[11px] font-medium text-[oklch(0.45_0.12_280)] shrink-0">
+              PII
             </span>
           )}
         </div>
@@ -128,10 +162,10 @@ export function ReviewFindingCard({
       {/* ── Collapsed action row ─────────────────────────────────────────── */}
       {!showExpanded && !isApplied && (
         <div className="mt-3 flex items-center gap-1.5">
-          {hasSuggestedLanguage && (
+          {hasAction && (
             <ActionButton onClick={() => onApply(finding)} variant="primary">
-              <Sparkles size={10} strokeWidth={2.5} />
-              Apply fix
+              <ActionIcon size={10} strokeWidth={2.5} />
+              {actionLabel}
             </ActionButton>
           )}
           <ActionButton onClick={() => onDismiss(finding.anchorId)}>
@@ -153,18 +187,6 @@ export function ReviewFindingCard({
             </p>
           </div>
 
-          {/* Market standard */}
-          {finding.marketStandard && (
-            <div>
-              <p className="text-[11px] font-medium text-foreground/30 mb-1">
-                Market standard
-              </p>
-              <p className="text-[13px] text-muted-foreground leading-relaxed">
-                {finding.marketStandard}
-              </p>
-            </div>
-          )}
-
           {/* Negotiability */}
           <div className="flex items-center gap-2.5">
             <span className="text-[11px] font-medium text-foreground/30">
@@ -173,10 +195,27 @@ export function ReviewFindingCard({
             <NegotiabilityBadge level={finding.negotiability} />
           </div>
 
+          {/* Team escalation tags */}
+          {finding.escalateTo.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-medium text-foreground/30">
+                Escalate to:
+              </span>
+              {finding.escalateTo.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center rounded-md bg-[oklch(0.95_0.02_250)] px-1.5 py-0.5 text-[11px] font-medium text-[oklch(0.45_0.08_250)]"
+                >
+                  {TEAM_TAG_LABELS[tag] ?? tag}
+                </span>
+              ))}
+            </div>
+          )}
+
           {/* Current language */}
           {hasCurrentLanguage && (
             <QuotedLanguage
-              label="Current language"
+              label={isDeleteFinding ? "Text to remove" : "Current language"}
               text={finding.currentLanguage!}
               variant="current"
             />
@@ -185,27 +224,18 @@ export function ReviewFindingCard({
           {/* Suggested language */}
           {hasSuggestedLanguage && (
             <QuotedLanguage
-              label="Suggested language"
+              label={isMissingFinding ? "Suggested clause" : "Suggested language"}
               text={finding.suggestedLanguage!}
               variant="suggested"
             />
           )}
 
-          {/* Fallback language */}
-          {hasFallbackLanguage && (
-            <QuotedLanguage
-              label="Fallback (compromise)"
-              text={finding.fallbackLanguage!}
-              variant="fallback"
-            />
-          )}
-
           {/* Expanded action row */}
           <div className="flex items-center gap-1.5 pt-1">
-            {hasSuggestedLanguage && (
+            {hasAction && (
               <ActionButton onClick={() => onApply(finding)} variant="primary">
-                <Sparkles size={10} strokeWidth={2.5} />
-                Apply fix
+                <ActionIcon size={10} strokeWidth={2.5} />
+                {actionLabel}
               </ActionButton>
             )}
             <ActionButton onClick={() => onDismiss(finding.anchorId)}>

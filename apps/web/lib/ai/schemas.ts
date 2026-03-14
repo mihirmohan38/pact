@@ -208,19 +208,40 @@ export const preSigningResultSchema = z.object({
 });
 export type PreSigningResult = z.infer<typeof preSigningResultSchema>;
 
-// ─── F8: Contract Review (Combined Analysis) ───────────────────────────────
-// Single-pass fintech-focused analysis that produces all findings for a
-// plain document: risks, one-sided language, vague terms, consistency
-// issues, missing clauses, and acceptable clause summaries.
+// ─── F8: Contract Review (Deep Analysis) ────────────────────────────────────
+// Single-pass fintech-focused analysis that produces clause-by-clause
+// findings: risks, one-sided language, vague terms, consistency issues,
+// missing clauses, and clauses to delete.
 //
-// v2 changes: preSigningAlerts removed (separate feature now),
-// `clause` field added to findings for human-readable clause names in the
-// walkthrough UI (replaces raw ¶ anchor IDs).
+// v2 changes:
+//   - Returns ONLY findings[] — no contractType, overallRisk, executiveSummary
+//     (provided by quick scan), no acceptable[] (derived client-side).
+//   - Added: `delete` category, `customerData` flag, `escalateTo` team tags.
+//   - Removed: `marketStandard`, `fallbackLanguage` (benchmarks baked into
+//     prompt; fallback is a future on-demand feature).
+//   - preSigningAlerts removed (separate feature).
+//   - `clause` field for human-readable clause names in walkthrough UI.
 //
 // Uses a discriminated union on `category` so that each finding type has
 // the correct required/null fields — invalid states are unrepresentable.
-// Replacement findings MUST have currentLanguage + suggestedLanguage.
-// Missing clause findings MUST have insertAfter + suggestedLanguage.
+//   - Replace: currentLanguage + suggestedLanguage required
+//   - Missing: insertAfter + suggestedLanguage required, currentLanguage null
+//   - Delete: currentLanguage required, suggestedLanguage null
+
+/** Controlled set of team tags for cross-team escalation */
+const escalateToSchema = z.array(
+  z.enum([
+    "legal",
+    "privacy",
+    "compliance",
+    "fincrime",
+    "finance",
+    "engineering",
+    "security",
+    "commercial",
+  ]),
+);
+export type EscalateToTag = z.infer<typeof escalateToSchema>[number];
 
 /** Common fields shared by all finding variants */
 const reviewFindingBase = {
@@ -231,13 +252,13 @@ const reviewFindingBase = {
   severity: z.enum(["critical", "notable", "informational"]),
   /** One-line description of the issue */
   finding: z.string(),
-  /** Why this matters — concrete impact */
+  /** Why this matters — concrete impact, negotiation context, exposure details */
   rationale: z.string(),
-  /** What's normal for this contract type. null if not applicable. */
-  marketStandard: z.string().nullable(),
   negotiability: z.enum(["high", "medium", "low", "none"]),
-  /** Compromise position if primary suggestion is rejected. null if none. */
-  fallbackLanguage: z.string().nullable(),
+  /** True when finding involves customer/personal data */
+  customerData: z.boolean(),
+  /** Teams needing specialist review */
+  escalateTo: escalateToSchema,
 };
 
 /**
@@ -272,52 +293,99 @@ const missingClauseFindingSchema = z.object({
 });
 
 /**
- * A review finding is either a replacement (existing clause needs changes)
- * or a missing clause (new clause should be added). The `category` field
- * discriminates between the two variants at parse time.
+ * Delete finding — for clauses that should be removed entirely.
+ * currentLanguage is required (text to delete); suggestedLanguage must be null.
+ */
+const deleteFindingSchema = z.object({
+  ...reviewFindingBase,
+  category: z.literal("delete"),
+  /** Exact text to be removed from the document */
+  currentLanguage: z.string(),
+  /** Not applicable for delete findings */
+  suggestedLanguage: z.null(),
+  /** Not applicable for delete findings */
+  insertAfter: z.null(),
+});
+
+/**
+ * A review finding is one of three actions:
+ *   - Replace: existing clause needs changes (risk, one_sided, vague, consistency)
+ *   - Missing: new clause should be added
+ *   - Delete: clause should be removed
+ * The `category` field discriminates between variants at parse time.
  */
 export const reviewFindingSchema = z.discriminatedUnion("category", [
   replacementFindingSchema,
   missingClauseFindingSchema,
+  deleteFindingSchema,
 ]);
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
 
-const reviewAcceptableSchema = z.object({
-  anchorId: z.string().describe("Paragraph anchor ID from the document, e.g. '¶13'. Must reference a real [¶N] marker."),
-  /** Clause name / title */
-  clause: z.string(),
-  /** One-line summary of why it's acceptable */
-  summary: z.string(),
-});
-export type ReviewAcceptable = z.infer<typeof reviewAcceptableSchema>;
-
+/**
+ * v2 review result: findings only.
+ * contractType, overallRisk, executiveSummary → provided by quick scan.
+ * acceptable → derived client-side (any anchored paragraph NOT in a finding).
+ */
 export const contractReviewResultSchema = z.object({
-  /** AI-inferred contract type */
-  contractType: z.string(),
-  /** Overall risk assessment */
-  overallRisk: z.enum(["high", "medium", "low"]),
-  /** Executive summary — includes liability exposure paragraph in v2 */
-  executiveSummary: z.string(),
   /** Flagged findings sorted by severity (critical first) */
   findings: z.array(reviewFindingSchema),
-  /** Clauses reviewed and found acceptable */
-  acceptable: z.array(reviewAcceptableSchema),
-  // NOTE: preSigningAlerts removed in v2 — separate feature now.
-  // See preSigningResultSchema above.
 });
 export type ContractReviewResult = z.infer<typeof contractReviewResultSchema>;
 
 /**
- * Strips `preSigningAlerts` from v1 cached review results so they pass
- * the updated Zod schema. Called in the cache read path.
+ * Migrates cached review results from v1 format to v2.
+ *
+ * Strips fields that are no longer part of the review result schema:
+ *   - preSigningAlerts (moved to separate feature in v2)
+ *   - contractType, overallRisk, executiveSummary (moved to quick scan)
+ *   - acceptable (derived client-side in v2)
+ *
+ * Also migrates v1 findings: strips `marketStandard` and `fallbackLanguage`,
+ * adds default `customerData: false` and `escalateTo: []`.
+ *
+ * Called in the cache read path.
  */
 export function migrateReviewResult(raw: unknown): unknown {
-  if (raw && typeof raw === "object" && "preSigningAlerts" in raw) {
-    const { preSigningAlerts, ...rest } = raw as Record<string, unknown>;
-    void preSigningAlerts; // suppress unused warning
-    return rest;
+  if (!raw || typeof raw !== "object") return raw;
+
+  const obj = raw as Record<string, unknown>;
+
+  // Strip top-level fields removed in v2
+  const {
+    preSigningAlerts: _pre,
+    contractType: _ct,
+    overallRisk: _or,
+    executiveSummary: _es,
+    acceptable: _acc,
+    ...rest
+  } = obj;
+  void _pre; void _ct; void _or; void _es; void _acc;
+
+  // Migrate findings if present
+  if (Array.isArray(rest.findings)) {
+    rest.findings = rest.findings.map((f: unknown) => {
+      if (!f || typeof f !== "object") return f;
+      const finding = f as Record<string, unknown>;
+      const {
+        marketStandard: _ms,
+        fallbackLanguage: _fl,
+        ...findingRest
+      } = finding;
+      void _ms; void _fl;
+
+      // Add v2 fields with defaults if missing
+      if (!("customerData" in findingRest)) {
+        findingRest.customerData = false;
+      }
+      if (!("escalateTo" in findingRest)) {
+        findingRest.escalateTo = [];
+      }
+
+      return findingRest;
+    });
   }
-  return raw;
+
+  return rest;
 }
 
 // ─── Schema Registry ────────────────────────────────────────────────────────────
@@ -363,18 +431,17 @@ const flatReviewFindingSchema = z.object({
   clause: z.string().describe("Human-readable clause name, e.g. 'Limitation of Liability (§7)'"),
   severity: z.enum(["critical", "notable", "informational"]),
   finding: z.string(),
-  rationale: z.string(),
-  /** "" when not applicable */
-  marketStandard: z.string(),
+  rationale: z.string().describe("Why this matters — concrete impact, negotiation context, exposure details"),
   negotiability: z.enum(["high", "medium", "low", "none"]),
-  /** "" when no fallback */
-  fallbackLanguage: z.string(),
-  category: z.enum(["risk", "one_sided", "vague", "consistency", "missing"]),
-  /** "" for missing-clause findings (no existing text to replace) */
-  currentLanguage: z.string(),
-  suggestedLanguage: z.string(),
-  /** "" for replacement findings (no insertion point needed) */
-  insertAfter: z.string().describe("Paragraph anchor to insert after for missing clause findings (e.g. '¶25'), or empty string for replacements"),
+  customerData: z.boolean().describe("True when finding involves customer or personal data"),
+  escalateTo: z.array(z.string()).describe("Team tags needing specialist review. Valid: legal, privacy, compliance, fincrime, finance, engineering, security, commercial. Empty array if none."),
+  category: z.enum(["risk", "one_sided", "vague", "consistency", "missing", "delete"]),
+  /** "" for missing-clause and delete findings (no existing text to replace for missing; text in currentLanguage for delete) */
+  currentLanguage: z.string().describe("Exact quote from document. Required for replace/delete. Empty string for missing."),
+  /** "" for delete findings (nothing to suggest) */
+  suggestedLanguage: z.string().describe("Replacement or new clause text. Required for replace/missing. Empty string for delete."),
+  /** "" for replacement and delete findings (no insertion point needed) */
+  insertAfter: z.string().describe("Paragraph anchor to insert after for missing clause findings (e.g. '¶25'), or empty string for replacements/deletes"),
 });
 
 /** Flat pre-signing alert — anchorId is always a string ("" for doc-level). */
@@ -386,14 +453,10 @@ const flatPreSigningAlertSchema = z.object({
 
 /**
  * Flat review result — fed to Claude's structured output API.
- * NOTE: preSigningAlerts removed in v2 — separate feature with its own schema.
+ * v2: findings only. No contractType, overallRisk, executiveSummary, acceptable.
  */
 const flatContractReviewResultSchema = z.object({
-  contractType: z.string(),
-  overallRisk: z.enum(["high", "medium", "low"]),
-  executiveSummary: z.string(),
   findings: z.array(flatReviewFindingSchema),
-  acceptable: z.array(reviewAcceptableSchema),
 });
 
 /** Flat pre-signing result — fed to Claude's structured output API. */
@@ -406,32 +469,34 @@ const flatPreSigningResultSchema = z.object({
  * strict discriminated-union shape expected by `contractReviewResultSchema`.
  *
  * Conversions:
- *   - "" → null for nullable fields (marketStandard, fallbackLanguage)
- *   - category "missing" → currentLanguage: null, insertAfter: string
- *   - other categories → currentLanguage: string, insertAfter: null
+ *   - category "missing" → currentLanguage: null, insertAfter: string, suggestedLanguage: string
+ *   - category "delete"  → suggestedLanguage: null, insertAfter: null, currentLanguage: string
+ *   - other categories   → currentLanguage: string, insertAfter: null, suggestedLanguage: string
+ *   - escalateTo: validated against known tags, unknowns filtered out
  */
 export function transformReviewResult(
   flat: z.infer<typeof flatContractReviewResultSchema>,
 ): unknown {
+  const validTags = new Set([
+    "legal", "privacy", "compliance", "fincrime",
+    "finance", "engineering", "security", "commercial",
+  ]);
+
   return {
-    contractType: flat.contractType,
-    overallRisk: flat.overallRisk,
-    executiveSummary: flat.executiveSummary,
     findings: flat.findings.map((f) => ({
       anchorId: f.anchorId,
       clause: f.clause,
       severity: f.severity,
       finding: f.finding,
       rationale: f.rationale,
-      marketStandard: f.marketStandard === "" ? null : f.marketStandard,
       negotiability: f.negotiability,
-      fallbackLanguage: f.fallbackLanguage === "" ? null : f.fallbackLanguage,
+      customerData: f.customerData,
+      escalateTo: (f.escalateTo ?? []).filter((t) => validTags.has(t)),
       category: f.category,
-      suggestedLanguage: f.suggestedLanguage,
       currentLanguage: f.category === "missing" ? null : f.currentLanguage,
+      suggestedLanguage: f.category === "delete" ? null : f.suggestedLanguage,
       insertAfter: f.category === "missing" ? f.insertAfter : null,
     })),
-    acceptable: flat.acceptable,
   };
 }
 

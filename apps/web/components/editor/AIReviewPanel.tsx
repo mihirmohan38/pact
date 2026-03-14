@@ -5,13 +5,18 @@
  *
  * Renders within the AnnotationsPanel when the "AI Review" tab is active.
  * Contains:
- *   - AIReviewSummaryBar at the top (contract type, risk, counts, executive summary)
+ *   - Quick scan summary at the top (contract type, risk, red flags)
+ *   - AIReviewSummaryBar (finding counts, stale banner)
  *   - Finding cards grouped by severity (critical first, then notable, then informational)
- *   - Collapsed "Reviewed & Acceptable" section at the bottom
  *   - Disclaimer footer
  *   - Loading state with progress indicator + rotating status messages
  *   - Error state with retry button
  *   - Empty/idle state when no analysis has been run
+ *
+ * v2 changes:
+ *   - Acceptable clauses section removed (will be derived client-side in Phase 3)
+ *   - Summary bar now uses quick scan data for contract type + risk
+ *   - "delete" category supported in finding cards
  *
  * DESIGN.md compliance:
  *   - Three text color levels only
@@ -21,7 +26,7 @@
  */
 
 import { useState, useMemo, useEffect } from "react";
-import { Sparkles, Loader2, AlertTriangle, ChevronDown, ChevronUp, CheckCircle2, FileSearch, Shield } from "lucide-react";
+import { Sparkles, Loader2, AlertTriangle, ChevronDown, CheckCircle2, FileSearch } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import type { QuickScanResult } from "@/lib/ai/schemas";
@@ -41,20 +46,21 @@ const LOADING_MESSAGES = [
   "Reading contract clauses...",
   "Checking for risks and one-sided terms...",
   "Identifying missing provisions...",
-  "Comparing against market standards...",
+  "Analyzing obligation structures...",
   "Evaluating negotiability...",
+  "Checking fintech regulatory compliance...",
   "Generating suggestions...",
   "Finalizing analysis...",
 ];
 
 const QUIRKY_MESSAGES = [
-  "This might take a minute — go grab a coffee ☕",
-  "Or maybe crack open a cold one 🍺",
-  "Perfect time to blend some sweet greens 🥬",
+  "This might take a minute — go grab a coffee",
+  "Or maybe crack open a cold one",
+  "Perfect time to blend some sweet greens",
   "We're reading the fine print so you don't have to",
-  "Maybe go pet your dog? 🐕",
-  "Sneak in a quick stretch 🧘",
-  "Or treat yourself to a snack 🍪",
+  "Maybe go pet your dog?",
+  "Sneak in a quick stretch",
+  "Or treat yourself to a snack",
   "We promise we're working hard back here",
 ];
 
@@ -105,8 +111,6 @@ export function AIReviewPanel({
   analysisCreatedAt,
   activeFindingAnchorId,
 }: AIReviewPanelProps) {
-  const [showAcceptable, setShowAcceptable] = useState(false);
-
   // Group findings by severity, excluding dismissed ones.
   const groupedFindings = useMemo(() => {
     if (!reviewResult) return null;
@@ -176,7 +180,15 @@ export function AIReviewPanel({
 
   // ── Loading state ─────────────────────────────────────────────────────────
   if (status === "loading") {
-    return <LoadingState />;
+    return (
+      <div className="flex flex-col">
+        {/* Compact loading indicator where the CTA was */}
+        <CompactLoadingState />
+
+        {/* Quick scan summary stays visible so user can continue reviewing */}
+        {quickScan && <QuickScanSection quickScan={quickScan} />}
+      </div>
+    );
   }
 
   // ── Error state ───────────────────────────────────────────────────────────
@@ -235,7 +247,7 @@ export function AIReviewPanel({
 
       {/* ── Summary bar ────────────────────────────────────────────────── */}
       <AIReviewSummaryBar
-        result={reviewResult}
+        quickScan={quickScan}
         counts={reviewCounts}
         isStale={isStale}
         analysisCreatedAt={analysisCreatedAt}
@@ -298,80 +310,8 @@ export function AIReviewPanel({
           </div>
         )}
 
-        {/* ── Reviewed & Acceptable (collapsed) ───────────────────────── */}
-        {reviewResult.acceptable.length > 0 && (
-          <div className="border-t border-black/[0.06]">
-            <button
-              onClick={() => setShowAcceptable(!showAcceptable)}
-              className="flex w-full items-center justify-between px-6 py-3.5 text-left hover:bg-black/[0.025] transition-colors duration-150"
-            >
-              <span className="text-[13px] font-medium text-muted-foreground">
-                <CheckCircle2
-                  size={13}
-                  className="inline-block mr-2 text-[oklch(0.55_0.15_145)]"
-                  strokeWidth={2.5}
-                />
-                {reviewResult.acceptable.length} clauses reviewed &amp; acceptable
-              </span>
-              {showAcceptable ? (
-                <ChevronUp size={13} className="text-muted-foreground" strokeWidth={2.5} />
-              ) : (
-                <ChevronDown size={13} className="text-muted-foreground" strokeWidth={2.5} />
-              )}
-            </button>
-
-            <div
-              className={cn(
-                "overflow-hidden transition-all duration-200",
-                showAcceptable ? "max-h-[2000px] opacity-100" : "max-h-0 opacity-0",
-              )}
-            >
-              <div className="px-6 pb-4 space-y-2.5">
-                {reviewResult.acceptable.map((item, i) => (
-                  <div
-                    key={`${item.anchorId}-${i}`}
-                    className="flex items-start gap-2.5 py-1.5 cursor-pointer hover:bg-black/[0.025] rounded-lg px-3 -mx-3 transition-colors duration-150"
-                    onClick={() => onGoToAnchor(item.anchorId)}
-                  >
-                    <CheckCircle2
-                      size={12}
-                      className="text-[oklch(0.55_0.15_145)] shrink-0 mt-0.5"
-                      strokeWidth={2.5}
-                    />
-                    <div className="min-w-0">
-                      <span className="text-[13px] font-medium text-foreground">
-                        {item.clause}
-                      </span>
-                      <p className="text-xs text-foreground/30 leading-relaxed mt-0.5">
-                        {item.summary}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── Pre-signing alerts (shown at end — review after applying fixes) */}
-        {reviewResult.preSigningAlerts.length > 0 && (
-          <div className="px-6 py-4 border-t border-black/[0.06]">
-            <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[oklch(0.50_0.18_25)] mb-2.5">
-              Pre-signing alerts
-            </p>
-            <div className="space-y-2">
-              {reviewResult.preSigningAlerts.map((alert, i) => (
-                <div
-                  key={`alert-${i}`}
-                  className="flex items-start gap-2.5 text-[13px] text-muted-foreground leading-relaxed"
-                >
-                  <AlertTriangle size={12} className="text-[oklch(0.55_0.18_25)] shrink-0 mt-0.5" strokeWidth={2.5} />
-                  <span>{alert.description}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Pre-signing alerts — separate feature (Phase 2).
+           Will be re-added in Phase 3 as PreSigningAlertRow in the walkthrough. */}
 
         {/* ── Disclaimer footer ───────────────────────────────────────── */}
         <div className="px-6 py-5 border-t border-black/[0.06]">
@@ -452,12 +392,13 @@ function FindingSeverityGroup({
   );
 }
 
-// ─── LoadingState ────────────────────────────────────────────────────────────────
+// ─── CompactLoadingState ─────────────────────────────────────────────────────
 
 /**
- * Animated loading state with rotating status messages and a progress indicator.
+ * Compact loading indicator that replaces the CTA button area while
+ * keeping the quick scan summary visible below.
  */
-function LoadingState() {
+function CompactLoadingState() {
   const [messageIndex, setMessageIndex] = useState(0);
   const [quirkyIndex, setQuirkyIndex] = useState(0);
   const [quirkyVisible, setQuirkyVisible] = useState(true);
@@ -488,27 +429,23 @@ function LoadingState() {
   }, []);
 
   return (
-    <div className="flex flex-col items-center justify-center gap-5 px-10 py-20 text-center">
-      <div className="relative flex h-14 w-14 items-center justify-center">
-        <Loader2 size={28} className="animate-spin text-primary" strokeWidth={1.5} />
-      </div>
-      <div>
+    <div className="flex flex-col items-center gap-3 px-6 py-8 text-center border-b border-black/[0.06]">
+      <div className="flex items-center gap-2.5">
+        <Loader2 size={16} className="animate-spin text-primary" strokeWidth={2} />
         <p
           className="text-sm font-medium text-foreground min-h-[1.5em] transition-opacity duration-200"
           style={{ opacity: quirkyVisible ? 1 : 0 }}
         >
           {QUIRKY_MESSAGES[quirkyIndex]}
         </p>
-        <p
-          className="mt-2.5 text-[13px] text-muted-foreground leading-relaxed min-h-[2em] transition-opacity duration-200"
-          style={{ opacity: statusVisible ? 1 : 0 }}
-        >
-          {LOADING_MESSAGES[messageIndex]}
-        </p>
       </div>
-
-      {/* Progress bar */}
-      <div className="w-56 h-1 rounded-full bg-black/[0.06] overflow-hidden">
+      <p
+        className="text-[13px] text-muted-foreground leading-relaxed min-h-[1.5em] transition-opacity duration-200"
+        style={{ opacity: statusVisible ? 1 : 0 }}
+      >
+        {LOADING_MESSAGES[messageIndex]}
+      </p>
+      <div className="w-48 h-1 rounded-full bg-black/[0.06] overflow-hidden">
         <div className="h-full bg-primary/60 rounded-full animate-progress-indeterminate" />
       </div>
     </div>

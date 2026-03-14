@@ -3,11 +3,11 @@
 /**
  * AIReviewSummaryBar — collapsible summary at top of the AI Review tab.
  *
- * Shows:
- *   - Contract type + overall risk level (color-coded)
- *   - Finding counts by severity
- *   - Executive summary (2-3 sentences)
- *   - Collapse/expand toggle
+ * v2: Contract type, risk level, and executive summary now come from the
+ * quick scan (Haiku), not the deep review result. The deep review only
+ * produces findings. This bar shows:
+ *   - Contract type + overall risk level (from quick scan, color-coded)
+ *   - Finding counts by severity (from deep review)
  *   - "Doc changed since last review" stale banner with re-analyze button
  *
  * DESIGN.md compliance:
@@ -20,7 +20,8 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, AlertTriangle, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { ContractReviewResult, ReviewCounts, OverallRisk } from "./hooks/useAiAnalysis";
+import type { QuickScanResult } from "@/lib/ai/schemas";
+import type { ReviewCounts, OverallRisk } from "./hooks/useAiAnalysis";
 
 // ─── Risk color mapping ─────────────────────────────────────────────────────────
 
@@ -45,7 +46,8 @@ const RISK_STYLES: Record<OverallRisk, { text: string; bg: string; label: string
 // ─── Props ──────────────────────────────────────────────────────────────────────
 
 interface AIReviewSummaryBarProps {
-  result: ContractReviewResult;
+  /** Quick scan data for contract type + risk level */
+  quickScan: QuickScanResult | null;
   counts: ReviewCounts;
   isStale?: boolean;
   analysisCreatedAt?: string | null | undefined;
@@ -67,14 +69,14 @@ function formatRelativeTime(isoDate: string): string {
 // ─── Component ──────────────────────────────────────────────────────────────────
 
 export function AIReviewSummaryBar({
-  result,
+  quickScan,
   counts,
   isStale = false,
   analysisCreatedAt,
   onReanalyze,
 }: AIReviewSummaryBarProps) {
   const [expanded, setExpanded] = useState(true);
-  const riskStyle = RISK_STYLES[result.overallRisk];
+  const riskStyle = quickScan ? RISK_STYLES[quickScan.overallRisk] : null;
 
   return (
     <div className="border-b border-black/[0.06] px-6 py-4">
@@ -103,20 +105,30 @@ export function AIReviewSummaryBar({
       {/* ── Header: type + risk + counts + toggle ────────────────────────── */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          {/* Contract type + risk badge */}
+          {/* Contract type + risk badge (from quick scan) */}
           <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="text-sm font-semibold text-foreground">
-              {result.contractType}
-            </span>
-            <span
-              className={cn(
-                "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold",
-                riskStyle.bg,
-                riskStyle.text,
-              )}
-            >
-              {riskStyle.label}
-            </span>
+            {quickScan ? (
+              <>
+                <span className="text-sm font-semibold text-foreground">
+                  {quickScan.contractType}
+                </span>
+                {riskStyle && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold",
+                      riskStyle.bg,
+                      riskStyle.text,
+                    )}
+                  >
+                    {riskStyle.label}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="text-sm font-semibold text-foreground">
+                Deep Analysis
+              </span>
+            )}
           </div>
 
           {/* Finding counts */}
@@ -159,7 +171,7 @@ export function AIReviewSummaryBar({
         </button>
       </div>
 
-      {/* ── Executive summary (expandable) ────────────────────────────────── */}
+      {/* ── Finding details (expandable) ─────────────────────────────────── */}
       <div
         className={cn(
           "overflow-hidden transition-all duration-200",
@@ -167,7 +179,9 @@ export function AIReviewSummaryBar({
         )}
       >
         <p className="text-[13px] text-muted-foreground leading-relaxed">
-          {result.executiveSummary}
+          {counts.total === 0
+            ? "All clauses reviewed — no issues found."
+            : `${counts.total} finding${counts.total === 1 ? "" : "s"} across the contract.`}
         </p>
       </div>
     </div>

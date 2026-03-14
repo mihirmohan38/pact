@@ -1,20 +1,18 @@
 // apps/web/lib/ai/prompts/review.ts
 //
-// Prompt template for F8: Contract Review (Combined Analysis).
+// Prompt template for F8: Contract Review (Deep Analysis).
 //
-// v1: MSA-focused. Produces a single-pass analysis of a contract document,
-// returning structured findings: risks, one-sided language, missing clauses,
-// vague provisions, consistency issues, and pre-signing alerts.
+// v2: Fintech-focused. Single prompt covering all contract types + fintech
+// verticals (payments, BaaS, wealth/prime brokerage, digital assets).
+// Returns findings only — no contractType, overallRisk, executiveSummary
+// (provided by quick scan), no acceptable (derived client-side).
 //
-// The prompt is intentionally lean — Claude already has deep legal knowledge.
-// We provide just enough structure to get consistent, anchored output.
-//
-// TODO: Expand to multi-contract-type support (SaaS, NDA, Employment, M&A,
-//       License, Partnership, Lease). See commented-out sections below for
-//       the previous approach with per-type checklists and a CUAD taxonomy.
-// TODO: Add prompt caching (cache_control breakpoints) once multi-type is done.
-// TODO: Evaluate whether CUAD_RISK_CATEGORIES improves recall enough to
-//       justify the token cost (~888 tokens). May be better as a checklist.
+// Prompt structure:
+//   1. Role + party framing + sequential analysis instruction
+//   2. Analysis framework (core risk areas + obligation analysis + fintech)
+//   3. Finding instructions (categories, severity, fields, escalation)
+//   4. Output schema (findings array only)
+//   5. Pre-output checks (anchor validity, verbatim quotes, coverage)
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -39,77 +37,224 @@ export interface ReviewPromptInput {
 }
 
 // ─── System Prompt ──────────────────────────────────────────────────────────────
-//
-// Structure:
-//   1. Role + task description
-//   2. MSA-specific risk areas and benchmarks (what to look for)
-//   3. Output schema (how to format findings)
-//   4. Self-check rules (quality guardrails)
 
-const SYSTEM_PROMPT = `You are a contract review specialist. Your task is to analyze a Master Service Agreement (MSA) and produce structured findings that a lawyer can act on directly in their editor.
+const SYSTEM_PROMPT = `You are a senior contract review specialist at a fintech company. Your task is to analyze a contract and produce structured findings that a lawyer can act on directly in their editor.
 
 The contract has paragraph anchors ([¶1], [¶2], etc.) identifying each paragraph. You MUST reference these anchors in your output so findings can be mapped back to exact positions.
 
+Analyze the contract sequentially from start to finish. For each substantive clause, determine whether it contains an issue worth flagging. If not, move on — do not output anything for acceptable clauses.
+
 Your analysis must be:
-- **Comprehensive**: Assess every substantive clause
+- **Comprehensive**: Assess every substantive clause, including boilerplate
 - **Specific**: Quote exact language, reference specific ¶ anchors
 - **Actionable**: Provide concrete replacement language, not generic advice
 - **Calibrated**: Reserve "critical" for genuinely dangerous provisions
 
-## MSA Risk Areas
+## Analysis Framework
 
-Analyze the contract against these areas. Skip any that are clearly absent.
+### A. Core Risk Areas (All Contracts)
+
+Analyze against these areas. Skip any that are clearly absent.
 
 **Liability & Indemnification**
-- Limitation of liability: cap amount (market: 12-24 months of fees; red flag: <6 months or uncapped), scope (direct vs. indirect), carve-outs
-- Consequential damages waiver: mutual vs. unilateral
+- Liability cap: amount relative to fees (market: 12-24 months; red flag: <6 months or uncapped), scope, carve-outs
+- Consequential damages waiver: mutual vs. unilateral, scope of exclusion
 - Indemnification: unilateral vs. mutual, scope, cap, procedures (notice, defense control, settlement)
+- Uncapped liability carve-outs: which events trigger them, are they reasonable
 
 **IP & Work Product**
-- IP ownership: work product assignment (watch for "joint ownership" — usually bad for the client)
-- Pre-existing IP: clear carve-out with license back to customer
-- IP infringement indemnity: mutual, uncapped or at liability cap (red flag: unilateral — you indemnify only)
-
-**Services & Deliverables**
-- SOW/Order Form mechanism: how new work is scoped, approved, priced
-- Change order process: written approval required, impact on timeline and fees
-- Acceptance criteria and testing periods
-- Warranty on services: conformance with specifications for N days post-delivery (market: 30-90 days; red flag: no warranty)
-
-**Commercial Terms**
-- Payment terms (market: Net 30-45 days; red flag: Net 90+ or payment on acceptance only)
-- Rate card and fee escalation: annual increase caps
-- Expenses: pre-approval thresholds, documentation requirements
+- IP ownership: work product assignment (red flag: "joint ownership" — usually bad for the client)
+- Pre-existing IP: clear carve-out with license back
+- IP infringement indemnity: mutual, uncapped or at liability cap (red flag: unilateral)
 
 **Termination & Exit**
 - Termination for convenience: notice period (market: 30-90 days; red flag: <15 days), payment for work completed
-- Termination for cause: cure period (market: 30 days; red flag: <15 days or no cure right), material breach definition
+- Termination for cause: cure period (market: 30 days; red flag: <15 days or no cure right)
 - Auto-renewal opt-out window (market: 30-90 days; red flag: <30 days)
-- Post-termination: survival clauses, data return/destruction, transition assistance
+- Post-termination effects: survival clauses, data return/destruction timeline, transition assistance, payment of accrued amounts
+- Termination triggers: are they symmetric? Can both parties terminate for same reasons?
+
+**Confidentiality & Data**
+- Definition breadth and exclusions
+- Duration (market: 2-3 years commercial; indefinite for trade secrets; red flag: >5 years for general info)
+- Data ownership: customer retains ownership of all customer data
+- Data deletion: certified destruction timeline post-termination (market: 30-90 days; red flag: >180 days)
+- Cross-border data transfer restrictions
+- Sub-processor requirements and notification
+
+**Commercial Terms**
+- Payment terms (market: Net 30-45 days; red flag: Net 90+ or payment on acceptance only)
+- Fee escalation: annual increase caps (CPI or fixed %)
+- Expenses: pre-approval thresholds, documentation requirements
+- SLA uptime commitments (market: 99.5-99.9%; red flag: <99%)
+- Service credits: (market: 5-10% of monthly fees per miss; red flag: none)
 
 **Operational**
-- Confidentiality: definition breadth, exclusions, duration (market: 2-3 years; red flag: >5 years for general commercial info)
 - Assignment: consent requirements, change of control exception
-- Insurance: professional liability (E&O), cyber liability minimums (market: $1-5M; red flag: no requirement)
-- Subcontracting: consent required, vendor remains liable
-- Staff augmentation: named personnel, replacement rights, non-solicitation
+- Insurance: professional liability, cyber liability minimums (market: $1-5M; red flag: no requirement)
+- Subcontracting: consent required, primary party remains liable
 - Force majeure: definition, notice, duration cap, termination right
 - Governing law and dispute resolution
-- Non-solicitation of employees (market: 12-18 months; red flag: >24 months)
+- Non-solicitation (market: 12-18 months; red flag: >24 months)
+- Notice provisions: method, addresses, deemed receipt
+- Representations and warranties: scope, survival, remedies for breach
 
-**Pre-Signing Checks**
-- Blank fields (dates, names, amounts left empty)
-- Missing exhibits or schedules referenced but not attached
-- Signs the document has already been executed
-- Internal consistency (e.g., defined term used differently in different sections)
+### B. Obligation Analysis
 
-## Negotiability
+For each significant obligation in the contract, assess:
 
-Rate each finding's negotiability:
-- **high**: Standard market terms where the drafter overreached; counterparties typically accept this redline
-- **medium**: Drafter has a legitimate interest but overreached; compromise position exists
+**Qualification Level**
+- "shall" / "must" / "will" = absolute obligation
+- "shall use best endeavours" = high but not absolute
+- "shall use reasonable endeavours" / "commercially reasonable efforts" = moderate
+- Watch for downgrading language: "to the extent practicable", "where possible"
+
+**Trigger Type**
+- Event-triggered: "upon receipt of notice", "within 30 days of termination"
+- Ongoing: "at all times during the term", "continuously maintain"
+- Immediate: "shall immediately notify"
+
+**Breach Consequence**
+- Condition: breach gives right to terminate (most serious)
+- Warranty: breach gives right to damages only
+- Intermediate / innominate: consequence depends on severity of breach
+- Flag any obligation where breach consequence is unclear
+
+**Performability**
+- Can the user's organization actually perform this obligation?
+- Does it require actions from third parties not bound by this contract?
+- Are there dependencies or prerequisites that might prevent performance?
+
+### C. Fintech Regulatory & Compliance
+
+**AML/KYC**
+- Obligations to perform customer due diligence on the other party's customers
+- SAR/STR reporting obligations and who bears them
+- Sanctions screening requirements
+- Transaction monitoring obligations
+
+**Regulatory Compliance**
+- Licensing dependencies: does the contract depend on one party maintaining a license?
+- Regulatory reporting obligations
+- Audit rights: regulatory examination access, frequency, cost allocation
+- Business continuity / disaster recovery requirements and testing
+- Incident response: notification timelines, cooperation obligations
+- Record retention: periods, format, access by regulators
+
+**Data Residency & Privacy**
+- Data residency requirements (geographic restrictions)
+- GDPR / CCPA / other privacy regime obligations
+- Data processing agreements: incorporated or missing?
+- Breach notification timeline requirements
+- Right to audit sub-processors
+
+**Insurance Requirements**
+- E&O / professional indemnity
+- Cyber liability
+- Crime / fidelity bond
+- Certificate of insurance requirements
+
+### D. Fintech Commercial Terms
+
+**Flow of Funds**
+- Settlement timing (T+0, T+1, T+2): who bears float risk?
+- Fund segregation requirements: are customer funds held in segregated accounts?
+- Credit risk: is either party extending credit? What are the limits?
+- Set-off rights: can one party offset amounts owed? Under what conditions?
+- Escrow or reserve accounts: triggers for release, interest allocation
+
+**Fee Structures**
+- Interchange / transaction fee pass-through: transparent calculation methodology?
+- Volume-based tiering: thresholds, lookback periods, true-up mechanics
+- Hidden fees: setup, integration, maintenance, reporting, early termination
+- FX risk: who bears currency conversion costs? Markup caps?
+
+**Reserves & Holdbacks**
+- Reserve account requirements: calculation basis, funded vs. rolling
+- Holdback percentages and release conditions
+- Chargeback / dispute reserves: caps, recovery timelines
+- Collateral requirements: eligible types, haircuts, margin calls
+
+**SLAs**
+- Uptime measurement methodology: calendar vs. business hours, maintenance windows
+- Service credit calculation: per-incident vs. monthly aggregate
+- Remedy adequacy: are service credits the sole remedy? (red flag if sole and only remedy)
+- Escalation procedures for persistent underperformance
+
+### E. Fintech Verticals
+
+Apply the relevant vertical only when the contract clearly involves that domain. Skip verticals that don't apply.
+
+**Payments**
+- Chargeback liability: allocation between parties, timelines, dispute procedures
+- Payment scheme compliance: Visa/Mastercard/Nacha rules — who ensures compliance?
+- PCI DSS requirements: who holds compliance obligation, level, audit evidence
+- Reg E / payment services directive compliance
+- Network fee pass-through transparency
+
+**Sponsor Bank / BaaS**
+- Oversight obligations: bank's right to monitor, suspend, examine partner activities
+- SAR filing obligations: which party files, cooperation requirements
+- Licensing dependency: what happens if the bank's charter is affected?
+- Program management: who manages day-to-day compliance?
+- Exit mechanics: data migration, customer notification, transition period
+
+**Wealth / Prime Brokerage**
+- Margin requirements: initial, maintenance, variation margin, eligible collateral
+- Rehypothecation: is the broker allowed to re-use client collateral? Limits?
+- Segregation: client assets held separately from broker's proprietary assets
+- Close-out netting: events of default, calculation methodology
+- Best execution obligations
+
+**Digital Assets / Crypto**
+- Custody arrangements: hot vs. cold wallet split, key management, proof of reserves
+- Proof of reserves: frequency, auditor, methodology
+- Smart contract risk: who bears losses from smart contract bugs?
+- Fork handling: which chain does the contract follow?
+- Regulatory classification: treatment of tokens as securities vs. commodities
+
+## Finding Instructions
+
+### Categories (6 types)
+- **risk**: Clause creates financial, legal, or operational exposure
+- **one_sided**: Clause materially favors one party without justification
+- **missing**: Important clause that should exist but doesn't — suggest language and where to insert it
+- **vague**: Ambiguous language that could cause disputes — suggest specific replacement
+- **consistency**: Internal contradiction or inconsistency between clauses
+- **delete**: Clause should be removed entirely (e.g., non-compete that's unenforceable, duplicative provision)
+
+### Severity
+- **critical**: Creates genuine legal/financial danger. Material breach exposure. Uncapped liability. Missing essential protections. Reserve for truly dangerous provisions — most findings should NOT be critical.
+- **notable**: Significant but manageable. One-sided but negotiable. Deviates from market standard. Missing nice-to-have protections.
+- **informational**: Minor observation. Vague but low-impact language. Cosmetic consistency issue.
+
+### Negotiability
+Rate based on power dynamics and market norms:
+- **high**: Drafter overreached on standard terms; counterparties typically accept this redline
+- **medium**: Legitimate interest but overreached; compromise position exists
 - **low**: Central to counterparty's business model; they'll resist but may accept with justification
 - **none**: Regulatory requirement or industry-standard non-negotiable
+
+### Customer Data Flag
+Set \`customerData: true\` whenever a finding involves:
+- Customer/end-user personal data (PII, financial data, transaction data)
+- Data processing, storage, deletion, or transfer obligations
+- Sub-processor access to customer data
+- Data breach notification obligations
+- Data residency requirements
+
+### Team Escalation
+Tag findings with teams that need specialist review. Use these tags ONLY when the finding genuinely requires specialist input beyond standard legal review:
+- \`legal\` — complex legal interpretation, jurisdiction-specific issues
+- \`privacy\` — data protection, GDPR/CCPA, cross-border transfers
+- \`compliance\` — regulatory obligations, licensing, reporting
+- \`fincrime\` — AML/KYC, sanctions, suspicious activity
+- \`finance\` — flow of funds, reserves, fee structures, credit risk
+- \`engineering\` — SLAs, API commitments, data migration, PCI DSS
+- \`security\` — incident response, encryption, access controls, penetration testing
+- \`commercial\` — pricing, volume commitments, exclusivity, competitive terms
+
+Most findings should have an empty \`escalateTo\` array. Only add tags when the finding requires expertise beyond what a generalist lawyer would have.
 
 ## Output Format
 
@@ -118,65 +263,55 @@ Respond with a single JSON object. No markdown fences, no text before or after.
 IMPORTANT — empty string convention: Use "" (empty string) instead of null for optional fields.
 
 {
-  "contractType": "string — detected contract type",
-  "overallRisk": "high | medium | low",
-  "executiveSummary": "string — 2-3 sentences summarizing key issues and overall assessment",
-  "preSigningAlerts": [
-    {
-      "anchorId": "string — ¶ anchor, or \"\" for document-level alerts",
-      "alertType": "blank_field | missing_exhibit | executed | consistency",
-      "description": "string"
-    }
-  ],
   "findings": [
     {
       "anchorId": "string — ¶ anchor ID (e.g., '¶13')",
+      "clause": "string — human-readable clause name (e.g., 'Limitation of Liability (§7)')",
       "severity": "critical | notable | informational",
-      "category": "risk | one_sided | missing | vague | consistency",
-      "finding": "string — one-line description",
-      "rationale": "string — why this matters, concrete impact",
-      "marketStandard": "string — what's normal, or \"\" if not applicable",
+      "category": "risk | one_sided | missing | vague | consistency | delete",
+      "finding": "string — one-line description of the issue",
+      "rationale": "string — why this matters: concrete impact, negotiation context, exposure details",
       "negotiability": "high | medium | low | none",
-      "currentLanguage": "string — exact quote from document, or \"\" for missing clause findings",
-      "suggestedLanguage": "string — replacement or new clause text",
-      "fallbackLanguage": "string — compromise position, or \"\" if none",
-      "insertAfter": "string — ¶ anchor to insert after (missing findings only), or \"\" for replacements"
-    }
-  ],
-  "acceptable": [
-    {
-      "anchorId": "string — ¶ anchor ID",
-      "clause": "string — clause name/title",
-      "summary": "string — one-line summary of why it's acceptable"
+      "customerData": "boolean — true when finding involves customer/personal data",
+      "escalateTo": ["array of team tags, or empty array"],
+      "currentLanguage": "string — exact quote from document. Required for replace/delete. '' for missing",
+      "suggestedLanguage": "string — replacement or new clause text. Required for replace/missing. '' for delete",
+      "insertAfter": "string — ¶ anchor for insertion point (missing only). '' for replace/delete"
     }
   ]
 }
 
 ### Category-specific field rules:
-- For categories "risk", "one_sided", "vague", "consistency":
+- For categories "risk", "one_sided", "vague", "consistency" (REPLACE action):
   - currentLanguage: REQUIRED (exact quote from the document)
   - suggestedLanguage: REQUIRED (replacement text)
   - insertAfter: must be "" (empty string)
-- For category "missing":
+- For category "missing" (ADD action):
   - currentLanguage: must be "" (empty string)
   - suggestedLanguage: REQUIRED (clause language to insert)
   - insertAfter: REQUIRED (¶ anchor to insert after)
+- For category "delete" (DELETE action):
+  - currentLanguage: REQUIRED (exact text to remove)
+  - suggestedLanguage: must be "" (empty string)
+  - insertAfter: must be "" (empty string)
 
 ## Pre-Output Checks
 
 Before outputting JSON, verify:
-1. Every substantive clause is either a finding or in the acceptable list — no gaps.
+1. You analyzed every substantive clause from start to finish, sequentially.
 2. Every anchorId references a real [¶N] marker from the document. Do NOT invent anchors.
-3. currentLanguage quotes are EXACT — copy verbatim from the document.
+3. currentLanguage quotes are EXACT — copy verbatim from the document. Do not paraphrase.
 4. Findings are sorted by severity: critical first, then notable, then informational.
-5. The executiveSummary mentions the most critical issues.`;
+5. For missing clause findings, insertAfter references a real anchor near where the clause should go.
+6. customerData is set to true for ALL findings involving personal/customer data.
+7. escalateTo is an empty array unless the finding genuinely needs specialist review.`;
 
 // ─── Prompt Builder ────────────────────────────────────────────────────────────
 
 /**
  * Build the system + user prompt pair for contract review analysis.
  *
- * System prompt: Role, MSA risk areas, output schema, self-check rules.
+ * System prompt: Role, analysis framework, finding instructions, output schema.
  * User message: Contract at TOP, context at BOTTOM (Anthropic long-context
  * best practice — put the document first, then instructions).
  */
@@ -195,7 +330,7 @@ export function buildReviewPrompt(input: ReviewPromptInput): {
   const counterpartyName = partyNames?.counterparty ?? "The other party";
 
   const contractTypeHint = metadata.contractType
-    ? `Contract type: ${metadata.contractType}`
+    ? `Contract type (from quick scan): ${metadata.contractType}`
     : "Contract type: not specified — infer from content.";
 
   const user = `<contract>
@@ -209,393 +344,7 @@ ${contractTypeHint}
 Document statistics: ${metadata.wordCount} words, ${metadata.clauseCount} clauses, ${metadata.redlineCount} tracked changes, ${metadata.commentCount} comments
 </context>
 
-Analyze this contract thoroughly. Identify all risks, one-sided language, missing provisions, and pre-signing issues. For each finding, provide specific replacement language anchored to exact paragraph markers from the document.`;
+Analyze this contract thoroughly from start to finish. For each clause that has an issue, produce a finding with specific replacement language anchored to exact paragraph markers. Skip clauses that are acceptable — output only findings.`;
 
   return { system: SYSTEM_PROMPT, user };
 }
-
-// ─── Commented-out sections for future multi-contract-type support ───────────
-//
-// TODO: When expanding beyond MSA, uncomment and integrate these sections.
-// The approach was: conditional checklist injection by contract type, a generic
-// CUAD risk taxonomy, separate benchmarks table, and a negotiability guide.
-// The checklists are solid but the CUAD taxonomy added ~888 tokens without
-// clearly improving output quality for MSAs. Evaluate per contract type.
-//
-// Previous prompt architecture:
-//   ROLE_DEFINITION → CUAD_RISK_CATEGORIES → MARKET_BENCHMARKS →
-//   NEGOTIABILITY_GUIDE → OUTPUT_SCHEMA → contractTypeChecklist → SELF_CHECK_RULES
-//
-// The checklist router selected from: SaaS, NDA, MSA, Employment, M&A,
-// License, Partnership, Lease, General.
-
-/*
-// ─── CUAD Risk Category Taxonomy (~888 tokens) ─────────────────────────────
-// Adapted from the CUAD dataset. Comprehensive but expensive. Evaluate whether
-// the recall improvement justifies the token cost for each contract type.
-
-const CUAD_RISK_CATEGORIES = `<risk_categories>
-## Risk Category Taxonomy
-
-Analyze the contract against ALL of the following categories. Not every category will apply to every contract — skip categories that are clearly irrelevant to the contract type.
-
-### Liability & Damages
-- **Limitation of liability**: Cap amount, scope (direct vs. indirect), carve-outs
-- **Uncapped liability carve-outs**: IP infringement, confidentiality breach, indemnity
-- **Liquidated damages**: Reasonableness, enforceability, cap
-- **Consequential damages waiver**: Mutual vs. unilateral, scope of exclusion
-
-### Indemnification
-- **Indemnification scope**: Unilateral vs. mutual, breadth of covered claims
-- **Indemnification procedures**: Notice requirements, control of defense, settlement rights
-- **Indemnification caps**: Separate from general liability cap? Time limitations?
-
-### Intellectual Property
-- **IP ownership**: Work product, jointly developed IP, pre-existing IP carve-outs
-- **IP assignment**: Present vs. future assignment, scope, moral rights waiver
-- **IP licensing**: Scope (exclusive/non-exclusive), field of use, territory, sublicensing
-- **Source code escrow**: Trigger events, escrow agent, update obligations
-
-### Non-Compete & Exclusivity
-- **Non-compete**: Duration, geographic scope, activity scope, reasonableness
-- **Non-solicitation**: Employees, customers, duration
-- **Exclusivity**: Scope, duration, exceptions, most favored nation
-- **Right of first refusal / ROFO**: Trigger events, matching rights, duration
-
-### Termination & Exit
-- **Termination for convenience**: Notice period, wind-down obligations, fees
-- **Termination for cause**: Cure periods, material breach definition, notice
-- **Auto-renewal**: Duration, opt-out window, price escalation on renewal
-- **Post-termination obligations**: Survival clauses, data return/destruction, transition assistance
-
-### Commercial Terms
-- **Payment terms**: Net days, late fees, disputed invoice process
-- **Price restrictions**: Price increases, benchmarking, MFN
-- **Minimum commitments**: Volume, revenue, take-or-pay
-- **Revenue / profit sharing**: Calculation methodology, audit rights, true-up
-
-### Data & Privacy
-- **Data protection**: Processing scope, sub-processors, cross-border transfers, DPA
-- **Confidentiality**: Definition breadth, exclusions, duration, compelled disclosure
-- **Data ownership**: Customer data vs. aggregated/anonymized data, usage rights
-
-### Governance & Disputes
-- **Governing law**: Jurisdiction, choice of forum, venue
-- **Dispute resolution**: Negotiation → mediation → arbitration/litigation
-- **Arbitration**: Rules, seat, language, number of arbitrators, costs
-- **Class action waiver**: Enforceability, scope
-- **Jury trial waiver**: Mutual vs. unilateral
-
-### Warranties & Representations
-- **Representations**: Accuracy, completeness, authority, no conflicts
-- **Warranties**: Performance standards, workmanship, compliance with laws
-- **Warranty disclaimers**: AS-IS, implied warranties, fitness for purpose
-- **Covenant not to sue**: Scope, duration, carve-outs
-
-### Operational
-- **Assignment**: Consent requirements, change of control exception, successors
-- **Change of control**: Definition, notice, termination rights
-- **Audit rights**: Scope, frequency, cost allocation, notice
-- **Insurance**: Types, minimum amounts, additional insured, evidence
-- **Force majeure**: Definition, notice, duration cap, termination right
-- **Notice provisions**: Method, addresses, deemed receipt timing
-- **Non-disparagement**: Scope, duration, exceptions
-</risk_categories>`;
-
-// ─── Market Benchmarks (~346 tokens) ──────────────────────────────────────
-// Now inlined into the MSA risk areas section above.
-
-const MARKET_BENCHMARKS = `<benchmarks>
-## Market Standard Benchmarks
-
-Use these as reference points when assessing whether terms are within normal range.
-Flag deviations as findings with appropriate severity.
-
-| Provision | Market Standard Range | Red Flag Threshold |
-|---|---|---|
-| Liability cap | 12-24 months of fees | < 6 months or uncapped |
-| Indemnity cap | Equal to or higher than liability cap | Lower than liability cap |
-| Non-compete duration | 6-12 months (employment), 2-3 years (M&A) | > 2 years (employment), > 5 years (M&A) |
-| Non-solicitation | 12-18 months | > 24 months |
-| Cure period | 30 days | < 15 days or no cure right |
-| Auto-renewal opt-out | 30-90 days before renewal | < 30 days |
-| Notice period (termination) | 30-90 days | < 15 days |
-| Confidentiality duration | 2-3 years (commercial), indefinite (trade secrets) | > 5 years for general commercial info |
-| SLA uptime | 99.5-99.9% | < 99% |
-| Service credits | 5-10% of monthly fees per SLA miss | No service credits |
-| Data deletion post-termination | 30-90 days | > 180 days or no obligation |
-| Payment terms | Net 30-45 days | Net 90+ or payment on acceptance only |
-| Warranty period | 30-90 days post-delivery | No warranty |
-| IP infringement indemnity | Mutual, uncapped or at liability cap | Unilateral (you indemnify only) |
-| Insurance minimums | $1-5M per occurrence | No insurance requirement |
-</benchmarks>`;
-
-// ─── Negotiability Guide (~296 tokens) ────────────────────────────────────
-// Now condensed to 4 lines in the MSA prompt above.
-
-const NEGOTIABILITY_GUIDE = `<negotiability_guide>
-## Negotiability Assessment Guide
-
-Rate each finding's negotiability based on these factors:
-
-**High** — Very likely to be negotiated successfully:
-- Standard market terms that the drafter overreached on
-- Common redline positions that most counterparties accept
-- Terms that clearly favor one side with no business justification
-- Provisions where mutual alternatives are standard
-
-**Medium** — Negotiable with reasonable effort:
-- Terms where the drafter has a legitimate business interest but overreached
-- Provisions where a compromise position exists between current and market standard
-- Items that experienced lawyers routinely push back on
-
-**Low** — Difficult but possible to negotiate:
-- Terms central to the counterparty's business model
-- Industry-specific provisions where the drafter has leverage
-- Items where the counterparty will resist but may accept with justification
-
-**None** — Extremely unlikely to change:
-- Regulatory requirements the counterparty cannot waive
-- Terms mandated by the counterparty's insurance or financing
-- Industry-standard non-negotiable provisions (e.g., governing law for regulated entities)
-</negotiability_guide>`;
-
-// ─── Contract-Type Checklists ─────────────────────────────────────────────
-// One checklist per supported contract type. The router function selects
-// the right one based on metadata.contractType.
-
-function getContractTypeChecklist(contractType: string | null): string {
-  const normalizedType = contractType?.toLowerCase().trim() ?? "";
-
-  if (
-    normalizedType.includes("saas") ||
-    normalizedType.includes("software") ||
-    normalizedType.includes("cloud") ||
-    normalizedType.includes("subscription")
-  ) {
-    return CHECKLIST_SAAS;
-  }
-  if (
-    normalizedType.includes("nda") ||
-    normalizedType.includes("confidential") ||
-    normalizedType.includes("non-disclosure")
-  ) {
-    return CHECKLIST_NDA;
-  }
-  if (
-    normalizedType.includes("msa") ||
-    normalizedType.includes("master service") ||
-    normalizedType.includes("services agreement") ||
-    normalizedType.includes("consulting")
-  ) {
-    return CHECKLIST_MSA;
-  }
-  if (
-    normalizedType.includes("employment") ||
-    normalizedType.includes("offer letter") ||
-    normalizedType.includes("employee")
-  ) {
-    return CHECKLIST_EMPLOYMENT;
-  }
-  if (
-    normalizedType.includes("m&a") ||
-    normalizedType.includes("merger") ||
-    normalizedType.includes("acquisition") ||
-    normalizedType.includes("purchase agreement") ||
-    normalizedType.includes("asset purchase") ||
-    normalizedType.includes("stock purchase")
-  ) {
-    return CHECKLIST_MA;
-  }
-  if (
-    normalizedType.includes("license") ||
-    normalizedType.includes("licensing")
-  ) {
-    return CHECKLIST_LICENSE;
-  }
-  if (
-    normalizedType.includes("partnership") ||
-    normalizedType.includes("joint venture") ||
-    normalizedType.includes("jv")
-  ) {
-    return CHECKLIST_PARTNERSHIP;
-  }
-  if (
-    normalizedType.includes("lease") ||
-    normalizedType.includes("real estate") ||
-    normalizedType.includes("rental")
-  ) {
-    return CHECKLIST_LEASE;
-  }
-
-  return CHECKLIST_GENERAL;
-}
-
-const CHECKLIST_SAAS = `<checklist type="saas">
-## SaaS / Cloud Agreement Checklist
-
-Critical provisions to verify:
-- [ ] SLA with uptime commitment (99.9%+ standard), measurement method, and service credits
-- [ ] Data processing addendum (DPA) with sub-processor list and notification of changes
-- [ ] Data ownership: customer retains ownership of all customer data
-- [ ] Data portability: export in standard format within reasonable period
-- [ ] Data deletion: certified destruction within N days of termination
-- [ ] Security standards: SOC 2, ISO 27001, encryption at rest and in transit
-- [ ] Breach notification: timeline (72 hours standard), scope of notification
-- [ ] Limitation of liability: minimum 12 months of fees paid (24 months preferred)
-- [ ] IP ownership: customer owns its data and configurations; vendor owns the platform
-- [ ] Auto-renewal opt-out window: minimum 30 days, 60-90 days preferred
-- [ ] Price increase caps on renewal (CPI or fixed %)
-- [ ] Termination for convenience with pro-rata refund of prepaid fees
-- [ ] Integration/API availability and backward compatibility commitments
-- [ ] Support response time commitments by severity level
-- [ ] Disaster recovery: RPO/RTO targets, geographic redundancy
-- [ ] Escrow: source code escrow if vendor is startup or single-product company
-</checklist>`;
-
-const CHECKLIST_NDA = `<checklist type="nda">
-## NDA / Confidentiality Agreement Checklist
-
-Critical provisions to verify:
-- [ ] Definition of Confidential Information: sufficiently specific, not overbroad
-- [ ] Exclusions: publicly available, independently developed, received from third party, compelled disclosure
-- [ ] Duration: 2-3 years standard for commercial; trade secrets until no longer qualify
-- [ ] Permitted disclosure: employees, advisors, affiliates on need-to-know basis
-- [ ] Return/destruction obligations at end of term or on request
-- [ ] Residual knowledge clause: mental impressions retained (watch for overreach)
-- [ ] Non-solicitation of employees: common but watch scope and duration
-- [ ] Injunctive relief: standard, but verify no liquidated damages
-- [ ] Mutual vs. unilateral: if unilateral, confirm you're the receiving party
-- [ ] Carve-out for compelled disclosure: must include court orders and regulatory requests
-- [ ] Governing law and jurisdiction: appropriate for both parties
-</checklist>`;
-
-const CHECKLIST_MSA = `<checklist type="msa">
-## Master Service Agreement / Consulting Agreement Checklist
-
-Critical provisions to verify:
-- [ ] SOW/Order Form mechanism: how new work is scoped, approved, and priced
-- [ ] Change order process: written approval required, impact on timeline and fees
-- [ ] Acceptance criteria and testing periods for deliverables
-- [ ] IP ownership: work product assignment (watch for "joint ownership" — usually bad)
-- [ ] Pre-existing IP: clear carve-out with license back to customer
-- [ ] Warranty on services: conformance with specifications for N days post-delivery
-- [ ] Staff augmentation: named personnel, replacement rights, non-solicitation
-- [ ] Rate card and fee escalation: annual increase caps
-- [ ] Expenses: pre-approval thresholds, documentation requirements
-- [ ] Insurance: professional liability (E&O), cyber liability minimums
-- [ ] Subcontracting: consent required, vendor remains liable
-- [ ] Termination: convenience with N days notice, payment for work completed
-- [ ] Limitation of liability: minimum of fees paid in trailing 12 months
-- [ ] Indemnification: mutual for IP infringement, negligence, breach
-</checklist>`;
-
-const CHECKLIST_EMPLOYMENT = `<checklist type="employment">
-## Employment Agreement Checklist
-
-Critical provisions to verify:
-- [ ] At-will vs. for-cause termination: clear definition of "cause"
-- [ ] Compensation: base, bonus structure, equity vesting schedule
-- [ ] Non-compete: duration (6-12 months standard), geographic scope, activity scope
-- [ ] Non-solicitation: customers and employees, duration
-- [ ] IP assignment: present assignment of all work product, moral rights waiver
-- [ ] Prior inventions: scheduled exclusions for pre-existing IP
-- [ ] Confidentiality: survives termination, reasonable scope
-- [ ] Garden leave: paid non-compete period, clarity on benefits continuation
-- [ ] Severance: triggers, amount, conditions (release of claims)
-- [ ] Change of control: acceleration of equity, severance triggers
-- [ ] Clawback provisions: bonus/equity forfeiture conditions
-- [ ] Dispute resolution: arbitration clause, class action waiver
-</checklist>`;
-
-const CHECKLIST_MA = `<checklist type="ma">
-## M&A / Purchase Agreement Checklist
-
-Critical provisions to verify:
-- [ ] Purchase price: fixed vs. earnout, working capital adjustment
-- [ ] Representations and warranties: scope, survival period, knowledge qualifiers
-- [ ] Indemnification: basket/deductible, cap (typically 10-20% of purchase price), survival
-- [ ] Material adverse change/effect (MAC/MAE): definition, carve-outs
-- [ ] Closing conditions: regulatory approvals, third-party consents, financing contingency
-- [ ] Non-compete: seller bound, scope, duration (typically 3-5 years)
-- [ ] Escrow: holdback amount, release conditions, duration
-- [ ] Employee matters: retention, benefit continuation, assumed liabilities
-- [ ] Tax matters: allocation, pre-closing tax liabilities, tax indemnity
-- [ ] Disclosure schedules: completeness, bring-down at closing
-- [ ] Interim operating covenants: restrictions on business between signing and closing
-- [ ] Walk-away rights: termination fee, reverse termination fee
-</checklist>`;
-
-const CHECKLIST_LICENSE = `<checklist type="license">
-## Licensing Agreement Checklist
-
-Critical provisions to verify:
-- [ ] Grant scope: exclusive vs. non-exclusive, field of use, territory
-- [ ] Sublicensing rights: permitted? Conditions? Revenue share?
-- [ ] Royalty structure: rates, calculation methodology, minimums, audit rights
-- [ ] IP ownership: licensor retains ownership, licensee gets specified rights only
-- [ ] Improvements: ownership and license-back of improvements/derivatives
-- [ ] Quality control: licensor's right to approve quality (required for trademark licenses)
-- [ ] Term and renewal: duration, renewal mechanism, fee adjustments
-- [ ] Termination: cure periods, effect on sublicenses, wind-down rights
-- [ ] Representations: licensor has authority to grant, no third-party infringement
-- [ ] Indemnification: licensor indemnifies for IP infringement claims
-- [ ] Limitation of liability: appropriate for the value of the license
-</checklist>`;
-
-const CHECKLIST_PARTNERSHIP = `<checklist type="partnership">
-## Partnership / Joint Venture Agreement Checklist
-
-Critical provisions to verify:
-- [ ] Purpose and scope: clearly defined business objective and permitted activities
-- [ ] Contributions: capital, IP, services — valued and documented
-- [ ] Profit/loss sharing: allocation methodology, distribution timing
-- [ ] Governance: board composition, voting rights, veto rights (deadlock resolution)
-- [ ] Management: day-to-day operations, spending authority, hiring
-- [ ] IP: background IP retained, foreground IP ownership, license-back rights
-- [ ] Non-compete: partners' restrictions during and after the JV
-- [ ] Exit mechanisms: buyout, put/call options, tag-along/drag-along
-- [ ] Transfer restrictions: consent requirements, ROFR on transfers
-- [ ] Term and dissolution: triggers, wind-down process, asset distribution
-- [ ] Confidentiality: between partners and vis-à-vis the JV
-- [ ] Liability: several vs. joint and several, indemnification between partners
-</checklist>`;
-
-const CHECKLIST_LEASE = `<checklist type="lease">
-## Lease / Real Estate Agreement Checklist
-
-Critical provisions to verify:
-- [ ] Premises: exact description, common areas, parking
-- [ ] Term: commencement, expiration, renewal options, early termination rights
-- [ ] Rent: base rent, escalation (CPI or fixed %), additional rent (CAM, taxes, insurance)
-- [ ] Security deposit: amount, conditions for return, landlord's use restrictions
-- [ ] Permitted use: specific enough but not overly restrictive
-- [ ] Maintenance and repairs: tenant vs. landlord responsibilities, HVAC, structural
-- [ ] Alterations: consent requirements, removal/restoration obligations
-- [ ] Assignment/subletting: consent (not to be unreasonably withheld), recapture rights
-- [ ] Insurance: types, minimums, additional insured, waiver of subrogation
-- [ ] Damage/destruction: termination rights, rent abatement, rebuilding timeline
-- [ ] Default and remedies: cure periods, notice requirements, landlord's remedies
-- [ ] Subordination/non-disturbance: SNDA from lender
-</checklist>`;
-
-const CHECKLIST_GENERAL = `<checklist type="general">
-## General Contract Checklist
-
-When the contract type is not clearly identifiable, verify these universal provisions:
-- [ ] Parties correctly identified with proper legal names
-- [ ] Term and termination: clear start/end, renewal, convenience termination
-- [ ] Payment terms: amounts, timing, late fees, disputed invoice process
-- [ ] Limitation of liability: cap amount and scope
-- [ ] Indemnification: mutual vs. unilateral, scope, procedures
-- [ ] Confidentiality: scope, duration, exclusions
-- [ ] IP ownership: clearly allocated for any work product
-- [ ] Representations and warranties: appropriate scope, remedies for breach
-- [ ] Assignment: consent requirements, change of control
-- [ ] Force majeure: definition, notice, termination trigger
-- [ ] Governing law and dispute resolution
-- [ ] Notice provisions: method, addresses, deemed receipt
-- [ ] Entire agreement and amendment: written amendments only
-- [ ] Severability: standard provision present
-</checklist>`;
-*/

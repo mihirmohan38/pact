@@ -49,47 +49,35 @@ interface TriageResult {
 }
 
 // ─── Contract Review types ──────────────────────────────────────────────────────
-// Defined inline because the schemas.ts file may not exist yet in this worktree.
-// When @/lib/ai/schemas exports these, switch to that import.
 
 export type ReviewSeverity = "critical" | "notable" | "informational";
-export type ReviewCategory = "risk" | "one_sided" | "missing" | "vague" | "consistency";
+export type ReviewCategory = "risk" | "one_sided" | "missing" | "vague" | "consistency" | "delete";
 export type Negotiability = "high" | "medium" | "low" | "none";
 export type OverallRisk = "high" | "medium" | "low";
+export type EscalateToTag = "legal" | "privacy" | "compliance" | "fincrime" | "finance" | "engineering" | "security" | "commercial";
 
 export interface ReviewFinding {
   anchorId: string;
+  clause: string;
   severity: ReviewSeverity;
   category: ReviewCategory;
   finding: string;
   rationale: string;
-  marketStandard: string | null;
   negotiability: Negotiability;
+  customerData: boolean;
+  escalateTo: EscalateToTag[];
   currentLanguage: string | null;
   suggestedLanguage: string | null;
-  fallbackLanguage: string | null;
   insertAfter: string | null;
 }
 
-export interface ReviewAcceptable {
-  anchorId: string;
-  clause: string;
-  summary: string;
-}
-
-export interface PreSigningAlert {
-  anchorId: string | null;
-  alertType: "blank_field" | "missing_exhibit" | "executed" | "consistency";
-  description: string;
-}
-
+/**
+ * v2 review result: findings only.
+ * contractType, overallRisk, executiveSummary → provided by quick scan.
+ * acceptable → derived client-side in Phase 3 walkthrough.
+ */
 export interface ContractReviewResult {
-  contractType: string;
-  overallRisk: OverallRisk;
-  executiveSummary: string;
-  preSigningAlerts: PreSigningAlert[];
   findings: ReviewFinding[];
-  acceptable: ReviewAcceptable[];
 }
 
 export type AnchorMap = Record<string, {

@@ -2,17 +2,12 @@
 //
 // Unit tests for the contractReviewResultSchema (contract review AI output).
 //
-// These tests verify the Zod schema that validates Claude's JSON output for
-// the combined contract review feature. The schema uses a discriminated union
-// on `category` to enforce different required fields for replacement findings
-// vs. missing clause findings. This is critical because:
-//   - Replacement findings MUST have currentLanguage + suggestedLanguage
-//   - Missing clause findings MUST have insertAfter + suggestedLanguage,
-//     and MUST NOT have currentLanguage
-//   - Getting this wrong means Apply actions silently fail in the frontend
-//
-// v2 changes: preSigningAlerts removed from review schema (separate feature),
-// `clause` field added to all findings.
+// v2 changes:
+//   - Review result is findings-only (no contractType, overallRisk, executiveSummary, acceptable)
+//   - Added: `delete` category, `customerData` boolean, `escalateTo` team tags
+//   - Removed: `marketStandard`, `fallbackLanguage` from findings
+//   - Three finding actions: Replace, Missing (Add), Delete
+//   - migrateReviewResult handles v1→v2 cached result migration
 
 import { describe, it, expect } from "vitest";
 import {
@@ -36,14 +31,13 @@ function makeReplacementFinding(overrides: Record<string, unknown> = {}) {
     severity: "critical",
     category: "risk",
     finding: "Unlimited indemnification favoring counterparty",
-    rationale: "No cap on indemnity exposure for IP infringement claims",
-    marketStandard: "Typically capped at 2x annual contract value",
+    rationale: "No cap on indemnity exposure for IP infringement claims. This creates unlimited financial exposure.",
     negotiability: "high",
+    customerData: false,
+    escalateTo: [],
     currentLanguage: "Vendor shall indemnify Client for all losses without limitation.",
     suggestedLanguage:
       "Vendor shall indemnify Client for losses up to the total fees paid under this Agreement.",
-    fallbackLanguage:
-      "Vendor shall indemnify Client for direct losses, capped at 2x annual fees.",
     insertAfter: null,
     ...overrides,
   };
@@ -58,36 +52,40 @@ function makeMissingFinding(overrides: Record<string, unknown> = {}) {
     category: "missing",
     finding: "No limitation of liability clause",
     rationale: "Without a liability cap, exposure is theoretically unlimited",
-    marketStandard: "Standard in all commercial agreements",
     negotiability: "high",
+    customerData: false,
+    escalateTo: ["legal"],
     currentLanguage: null,
     suggestedLanguage:
       "Neither party's aggregate liability shall exceed the total fees paid in the 12 months preceding the claim.",
-    fallbackLanguage: null,
     insertAfter: "¶19",
     ...overrides,
   };
 }
 
-/** A valid acceptable item */
-function makeAcceptable(overrides: Record<string, unknown> = {}) {
+/** A valid delete finding (category: "delete" — requires currentLanguage, suggestedLanguage null) */
+function makeDeleteFinding(overrides: Record<string, unknown> = {}) {
   return {
-    anchorId: "¶3",
-    clause: "Governing Law",
-    summary: "Delaware governing law is standard for both parties' jurisdictions",
+    anchorId: "¶30",
+    clause: "Non-Compete (§12)",
+    severity: "notable",
+    category: "delete",
+    finding: "Overbroad non-compete clause likely unenforceable",
+    rationale: "This non-compete is geographically unlimited and has no time restriction. It would not be enforced in most jurisdictions.",
+    negotiability: "high",
+    customerData: false,
+    escalateTo: [],
+    currentLanguage: "Provider shall not engage in any competing business activity worldwide.",
+    suggestedLanguage: null,
+    insertAfter: null,
     ...overrides,
   };
 }
 
-/** Build a valid, fully-populated contract review result (v2 — no preSigningAlerts) */
+/** Build a valid, fully-populated v2 contract review result (findings only) */
 function makeValidResult(overrides: Record<string, unknown> = {}) {
   return {
-    contractType: "MSA",
-    overallRisk: "high",
-    executiveSummary:
-      "This Master Services Agreement contains several high-risk provisions including unlimited indemnification and no liability cap. Immediate attention required on sections 5 and 8.",
-    findings: [makeReplacementFinding(), makeMissingFinding()],
-    acceptable: [makeAcceptable()],
+    findings: [makeReplacementFinding(), makeMissingFinding(), makeDeleteFinding()],
     ...overrides,
   };
 }
@@ -96,17 +94,18 @@ function makeValidResult(overrides: Record<string, unknown> = {}) {
 
 describe("contractReviewResultSchema", () => {
   describe("valid results", () => {
-    it("accepts a complete result with all fields populated", () => {
+    it("accepts a complete result with all finding types", () => {
       const result = contractReviewResultSchema.safeParse(makeValidResult());
       expect(result.success).toBe(true);
     });
 
-    it("accepts a result with mixed finding types (replacement + missing clause)", () => {
+    it("accepts a result with mixed finding types (replacement + missing + delete)", () => {
       const data = makeValidResult({
         findings: [
           makeReplacementFinding({ category: "risk" }),
           makeReplacementFinding({ category: "one_sided", anchorId: "¶8", clause: "Liability (§8)" }),
           makeMissingFinding(),
+          makeDeleteFinding(),
         ],
       });
       const result = contractReviewResultSchema.safeParse(data);
@@ -119,14 +118,16 @@ describe("contractReviewResultSchema", () => {
       expect(result.success).toBe(true);
     });
 
-    it("rejects a result with preSigningAlerts (removed in v2)", () => {
+    it("strips unknown top-level fields (v1 fields like contractType, overallRisk)", () => {
       const data = {
         ...makeValidResult(),
-        preSigningAlerts: [{ anchorId: "¶12", alertType: "blank_field", description: "Blank" }],
+        contractType: "MSA",
+        overallRisk: "high",
+        executiveSummary: "Old summary",
+        acceptable: [{ anchorId: "¶3", clause: "Governing Law", summary: "Fine" }],
       };
-      const result = contractReviewResultSchema.safeParse(data);
       // Zod strips unknown keys by default — this should still pass
-      // because preSigningAlerts is simply ignored
+      const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(true);
     });
 
@@ -188,6 +189,30 @@ describe("contractReviewResultSchema", () => {
       expect(result.success).toBe(false);
     });
 
+    it("accepts a delete finding with currentLanguage and null suggestedLanguage", () => {
+      const data = makeValidResult({
+        findings: [makeDeleteFinding()],
+      });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(true);
+    });
+
+    it("rejects a delete finding with suggestedLanguage set", () => {
+      const data = makeValidResult({
+        findings: [makeDeleteFinding({ suggestedLanguage: "Some text" })],
+      });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(false);
+    });
+
+    it("rejects a delete finding with currentLanguage: null", () => {
+      const data = makeValidResult({
+        findings: [makeDeleteFinding({ currentLanguage: null })],
+      });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(false);
+    });
+
     it("accepts all replacement categories (risk, one_sided, vague, consistency)", () => {
       for (const category of ["risk", "one_sided", "vague", "consistency"]) {
         const data = makeValidResult({
@@ -201,20 +226,55 @@ describe("contractReviewResultSchema", () => {
     });
   });
 
-  // ─── Nullable Fields ────────────────────────────────────────────────────────
+  // ─── New v2 Fields ──────────────────────────────────────────────────────────
 
-  describe("nullable fields", () => {
-    it("accepts null fallbackLanguage (no compromise position available)", () => {
+  describe("v2 fields", () => {
+    it("accepts customerData: true", () => {
       const data = makeValidResult({
-        findings: [makeReplacementFinding({ fallbackLanguage: null })],
+        findings: [makeReplacementFinding({ customerData: true })],
       });
       const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(true);
     });
 
-    it("accepts null marketStandard (not applicable for this clause type)", () => {
+    it("rejects missing customerData field", () => {
+      const finding = makeReplacementFinding();
+      const { customerData: _, ...noCustomerData } = finding;
+      const data = makeValidResult({ findings: [noCustomerData] });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(false);
+    });
+
+    it("accepts valid escalateTo tags", () => {
       const data = makeValidResult({
-        findings: [makeReplacementFinding({ marketStandard: null })],
+        findings: [makeReplacementFinding({
+          escalateTo: ["legal", "privacy", "compliance", "fincrime"],
+        })],
+      });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(true);
+    });
+
+    it("accepts empty escalateTo array", () => {
+      const data = makeValidResult({
+        findings: [makeReplacementFinding({ escalateTo: [] })],
+      });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(true);
+    });
+
+    it("rejects invalid escalateTo tag", () => {
+      const data = makeValidResult({
+        findings: [makeReplacementFinding({ escalateTo: ["marketing"] })],
+      });
+      const result = contractReviewResultSchema.safeParse(data);
+      expect(result.success).toBe(false);
+    });
+
+    it("accepts all valid escalateTo tags", () => {
+      const allTags = ["legal", "privacy", "compliance", "fincrime", "finance", "engineering", "security", "commercial"];
+      const data = makeValidResult({
+        findings: [makeReplacementFinding({ escalateTo: allTags })],
       });
       const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(true);
@@ -238,20 +298,6 @@ describe("contractReviewResultSchema", () => {
       });
       const result = contractReviewResultSchema.safeParse(data);
       expect(result.success).toBe(false);
-    });
-
-    it("rejects invalid overallRisk enum value", () => {
-      const data = makeValidResult({ overallRisk: "extreme" });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(false);
-    });
-
-    it("only accepts high | medium | low for overallRisk", () => {
-      for (const risk of ["high", "medium", "low"]) {
-        const data = makeValidResult({ overallRisk: risk });
-        const result = contractReviewResultSchema.safeParse(data);
-        expect(result.success).toBe(true);
-      }
     });
 
     it("rejects invalid negotiability enum value", () => {
@@ -298,79 +344,8 @@ describe("contractReviewResultSchema", () => {
       expect(result.success).toBe(false);
     });
 
-    it("rejects result with missing executiveSummary", () => {
-      const { executiveSummary: _, ...noSummary } = makeValidResult();
-      const result = contractReviewResultSchema.safeParse(noSummary);
-      expect(result.success).toBe(false);
-    });
-
-    it("rejects result with missing overallRisk", () => {
-      const { overallRisk: _, ...noRisk } = makeValidResult();
-      const result = contractReviewResultSchema.safeParse(noRisk);
-      expect(result.success).toBe(false);
-    });
-
-    it("rejects result with missing contractType", () => {
-      const { contractType: _, ...noType } = makeValidResult();
-      const result = contractReviewResultSchema.safeParse(noType);
-      expect(result.success).toBe(false);
-    });
-  });
-
-  // ─── Executive Summary ────────────────────────────────────────────────────
-
-  describe("executiveSummary validation", () => {
-    it("accepts a non-empty executive summary string", () => {
-      const data = makeValidResult({
-        executiveSummary: "Low-risk agreement with standard terms.",
-      });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(true);
-    });
-  });
-
-  // ─── Acceptable Items ─────────────────────────────────────────────────────
-
-  describe("acceptable items", () => {
-    it("accepts valid acceptable items", () => {
-      const data = makeValidResult({
-        acceptable: [
-          makeAcceptable(),
-          makeAcceptable({
-            anchorId: "¶10",
-            clause: "Termination",
-            summary: "Standard mutual termination for convenience with 30 days notice",
-          }),
-        ],
-      });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(true);
-    });
-
-    it("accepts empty acceptable array", () => {
-      const data = makeValidResult({ acceptable: [] });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(true);
-    });
-
-    it("rejects acceptable item missing anchorId", () => {
-      const { anchorId: _, ...noAnchor } = makeAcceptable();
-      const data = makeValidResult({ acceptable: [noAnchor] });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(false);
-    });
-
-    it("rejects acceptable item missing clause", () => {
-      const { clause: _, ...noClause } = makeAcceptable();
-      const data = makeValidResult({ acceptable: [noClause] });
-      const result = contractReviewResultSchema.safeParse(data);
-      expect(result.success).toBe(false);
-    });
-
-    it("rejects acceptable item missing summary", () => {
-      const { summary: _, ...noSummary } = makeAcceptable();
-      const data = makeValidResult({ acceptable: [noSummary] });
-      const result = contractReviewResultSchema.safeParse(data);
+    it("rejects result with missing findings array", () => {
+      const result = contractReviewResultSchema.safeParse({});
       expect(result.success).toBe(false);
     });
   });
@@ -413,65 +388,106 @@ describe("preSigningResultSchema", () => {
 });
 
 // ─── migrateReviewResult ────────────────────────────────────────────────────
-// Tests for v1 → v2 cached result migration (strip preSigningAlerts)
+// Tests for v1 → v2 cached result migration
 
 describe("migrateReviewResult", () => {
-  it("strips preSigningAlerts from v1 cached results", () => {
+  it("strips v1 top-level fields (preSigningAlerts, contractType, overallRisk, executiveSummary, acceptable)", () => {
     const v1Result = {
       contractType: "MSA",
       overallRisk: "high",
       executiveSummary: "Summary",
       preSigningAlerts: [{ anchorId: "¶12", alertType: "blank_field", description: "Blank" }],
+      acceptable: [{ anchorId: "¶3", clause: "Gov Law", summary: "Fine" }],
       findings: [],
-      acceptable: [],
     };
     const migrated = migrateReviewResult(v1Result) as Record<string, unknown>;
     expect(migrated).not.toHaveProperty("preSigningAlerts");
-    expect(migrated.contractType).toBe("MSA");
+    expect(migrated).not.toHaveProperty("contractType");
+    expect(migrated).not.toHaveProperty("overallRisk");
+    expect(migrated).not.toHaveProperty("executiveSummary");
+    expect(migrated).not.toHaveProperty("acceptable");
     expect(migrated.findings).toEqual([]);
   });
 
-  it("passes through v2 results unchanged", () => {
-    const v2Result = {
+  it("migrates v1 findings: strips marketStandard/fallbackLanguage, adds customerData/escalateTo", () => {
+    const v1Result = {
       contractType: "MSA",
       overallRisk: "high",
       executiveSummary: "Summary",
-      findings: [],
+      findings: [{
+        anchorId: "¶5",
+        clause: "Liability",
+        severity: "critical",
+        category: "risk",
+        finding: "Test",
+        rationale: "Reason",
+        marketStandard: "2x fees",
+        negotiability: "high",
+        fallbackLanguage: "Compromise text",
+        currentLanguage: "Original",
+        suggestedLanguage: "Replacement",
+        insertAfter: null,
+      }],
       acceptable: [],
     };
-    const migrated = migrateReviewResult(v2Result);
-    expect(migrated).toEqual(v2Result);
+    const migrated = migrateReviewResult(v1Result) as { findings: Array<Record<string, unknown>> };
+    const finding = migrated.findings[0]!;
+    expect(finding).not.toHaveProperty("marketStandard");
+    expect(finding).not.toHaveProperty("fallbackLanguage");
+    expect(finding.customerData).toBe(false);
+    expect(finding.escalateTo).toEqual([]);
+    expect(finding.anchorId).toBe("¶5");
+    expect(finding.currentLanguage).toBe("Original");
+  });
+
+  it("preserves existing v2 finding fields during migration", () => {
+    const v2Finding = {
+      anchorId: "¶5",
+      clause: "Liability",
+      severity: "critical",
+      category: "risk",
+      finding: "Test",
+      rationale: "Reason",
+      negotiability: "high",
+      customerData: true,
+      escalateTo: ["privacy"],
+      currentLanguage: "Original",
+      suggestedLanguage: "Replacement",
+      insertAfter: null,
+    };
+    const result = {
+      findings: [v2Finding],
+    };
+    const migrated = migrateReviewResult(result) as { findings: Array<Record<string, unknown>> };
+    const finding = migrated.findings[0]!;
+    expect(finding.customerData).toBe(true);
+    expect(finding.escalateTo).toEqual(["privacy"]);
   });
 
   it("handles null/undefined gracefully", () => {
     expect(migrateReviewResult(null)).toBeNull();
     expect(migrateReviewResult(undefined)).toBeUndefined();
   });
+
+  it("passes through non-object values", () => {
+    expect(migrateReviewResult("string")).toBe("string");
+    expect(migrateReviewResult(42)).toBe(42);
+  });
 });
 
 // ─── transformReviewResult ──────────────────────────────────────────────────
-// Tests for the flat → strict transform layer.
+// Tests for the flat → strict transform layer (v2).
 
 describe("transformReviewResult", () => {
   /** Build a flat review result as Claude's structured output would produce */
   function makeFlatResult(overrides: Record<string, unknown> = {}) {
     return {
-      contractType: "MSA",
-      overallRisk: "high",
-      executiveSummary: "High-risk agreement with unlimited indemnification.",
-      findings: [makeFlatReplacementFinding(), makeFlatMissingFinding()],
-      acceptable: [
-        {
-          anchorId: "¶3",
-          clause: "Governing Law",
-          summary: "Standard Delaware governing law",
-        },
-      ],
+      findings: [makeFlatReplacementFinding(), makeFlatMissingFinding(), makeFlatDeleteFinding()],
       ...overrides,
     };
   }
 
-  /** Flat replacement finding — uses "" for insertAfter (not applicable) */
+  /** Flat replacement finding */
   function makeFlatReplacementFinding(overrides: Record<string, unknown> = {}) {
     return {
       anchorId: "¶5",
@@ -480,17 +496,17 @@ describe("transformReviewResult", () => {
       category: "risk",
       finding: "Unlimited indemnification",
       rationale: "No cap on indemnity exposure",
-      marketStandard: "Capped at 2x annual fees",
       negotiability: "high",
+      customerData: false,
+      escalateTo: [],
       currentLanguage: "Vendor shall indemnify without limitation.",
       suggestedLanguage: "Vendor shall indemnify up to total fees paid.",
-      fallbackLanguage: "Vendor shall indemnify up to 2x annual fees.",
       insertAfter: "",
       ...overrides,
     };
   }
 
-  /** Flat missing finding — uses "" for currentLanguage (no existing text) */
+  /** Flat missing finding */
   function makeFlatMissingFinding(overrides: Record<string, unknown> = {}) {
     return {
       anchorId: "¶20",
@@ -499,12 +515,31 @@ describe("transformReviewResult", () => {
       category: "missing",
       finding: "No limitation of liability",
       rationale: "Unlimited exposure without a cap",
-      marketStandard: "Standard in all commercial agreements",
       negotiability: "high",
+      customerData: false,
+      escalateTo: [],
       currentLanguage: "",
       suggestedLanguage: "Neither party's liability shall exceed fees paid in trailing 12 months.",
-      fallbackLanguage: "",
       insertAfter: "¶19",
+      ...overrides,
+    };
+  }
+
+  /** Flat delete finding */
+  function makeFlatDeleteFinding(overrides: Record<string, unknown> = {}) {
+    return {
+      anchorId: "¶30",
+      clause: "Non-Compete (§12)",
+      severity: "notable",
+      category: "delete",
+      finding: "Overbroad non-compete",
+      rationale: "Unenforceable in most jurisdictions",
+      negotiability: "high",
+      customerData: false,
+      escalateTo: [],
+      currentLanguage: "Provider shall not compete worldwide.",
+      suggestedLanguage: "",
+      insertAfter: "",
       ...overrides,
     };
   }
@@ -514,30 +549,6 @@ describe("transformReviewResult", () => {
     const transformed = transformReviewResult(asFlat(flat));
     const result = contractReviewResultSchema.safeParse(transformed);
     expect(result.success).toBe(true);
-  });
-
-  it("converts empty marketStandard to null", () => {
-    const flat = makeFlatResult({
-      findings: [makeFlatReplacementFinding({ marketStandard: "" })],
-    });
-    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ marketStandard: unknown }> };
-    expect(transformed.findings[0]!.marketStandard).toBeNull();
-  });
-
-  it("preserves non-empty marketStandard as-is", () => {
-    const flat = makeFlatResult({
-      findings: [makeFlatReplacementFinding({ marketStandard: "Capped at 2x" })],
-    });
-    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ marketStandard: unknown }> };
-    expect(transformed.findings[0]!.marketStandard).toBe("Capped at 2x");
-  });
-
-  it("converts empty fallbackLanguage to null", () => {
-    const flat = makeFlatResult({
-      findings: [makeFlatReplacementFinding({ fallbackLanguage: "" })],
-    });
-    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ fallbackLanguage: unknown }> };
-    expect(transformed.findings[0]!.fallbackLanguage).toBeNull();
   });
 
   it("sets insertAfter to null for replacement findings", () => {
@@ -556,6 +567,14 @@ describe("transformReviewResult", () => {
     expect(transformed.findings[0]!.currentLanguage).toBeNull();
   });
 
+  it("sets suggestedLanguage to null for delete findings", () => {
+    const flat = makeFlatResult({
+      findings: [makeFlatDeleteFinding({ suggestedLanguage: "" })],
+    });
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ suggestedLanguage: unknown }> };
+    expect(transformed.findings[0]!.suggestedLanguage).toBeNull();
+  });
+
   it("preserves currentLanguage for replacement findings", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ currentLanguage: "Some clause text" })],
@@ -572,12 +591,37 @@ describe("transformReviewResult", () => {
     expect(transformed.findings[0]!.insertAfter).toBe("¶19");
   });
 
+  it("preserves currentLanguage for delete findings", () => {
+    const flat = makeFlatResult({
+      findings: [makeFlatDeleteFinding({ currentLanguage: "Text to remove" })],
+    });
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ currentLanguage: unknown }> };
+    expect(transformed.findings[0]!.currentLanguage).toBe("Text to remove");
+  });
+
   it("preserves clause field in transformed output", () => {
     const flat = makeFlatResult({
       findings: [makeFlatReplacementFinding({ clause: "Liability (§7)" })],
     });
     const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ clause: unknown }> };
     expect(transformed.findings[0]!.clause).toBe("Liability (§7)");
+  });
+
+  it("preserves customerData and escalateTo fields", () => {
+    const flat = makeFlatResult({
+      findings: [makeFlatReplacementFinding({ customerData: true, escalateTo: ["privacy", "compliance"] })],
+    });
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ customerData: boolean; escalateTo: string[] }> };
+    expect(transformed.findings[0]!.customerData).toBe(true);
+    expect(transformed.findings[0]!.escalateTo).toEqual(["privacy", "compliance"]);
+  });
+
+  it("filters out invalid escalateTo tags", () => {
+    const flat = makeFlatResult({
+      findings: [makeFlatReplacementFinding({ escalateTo: ["legal", "marketing", "privacy"] })],
+    });
+    const transformed = transformReviewResult(asFlat(flat)) as { findings: Array<{ escalateTo: string[] }> };
+    expect(transformed.findings[0]!.escalateTo).toEqual(["legal", "privacy"]);
   });
 
   it("handles all replacement categories (risk, one_sided, vague, consistency)", () => {
@@ -591,12 +635,13 @@ describe("transformReviewResult", () => {
     }
   });
 
-  it("correctly transforms a mix of replacement + missing findings", () => {
+  it("correctly transforms a mix of replacement + missing + delete findings", () => {
     const flat = makeFlatResult({
       findings: [
         makeFlatReplacementFinding({ category: "risk" }),
         makeFlatReplacementFinding({ category: "one_sided", anchorId: "¶8", clause: "IP (§8)" }),
         makeFlatMissingFinding(),
+        makeFlatDeleteFinding(),
       ],
     });
     const transformed = transformReviewResult(asFlat(flat));
@@ -609,22 +654,6 @@ describe("transformReviewResult", () => {
     const transformed = transformReviewResult(asFlat(flat));
     const result = contractReviewResultSchema.safeParse(transformed);
     expect(result.success).toBe(true);
-  });
-
-  it("passes through top-level fields unchanged", () => {
-    const flat = makeFlatResult();
-    const transformed = transformReviewResult(asFlat(flat)) as Record<string, unknown>;
-    expect(transformed.contractType).toBe("MSA");
-    expect(transformed.overallRisk).toBe("high");
-    expect(transformed.executiveSummary).toBe("High-risk agreement with unlimited indemnification.");
-  });
-
-  it("passes through acceptable items unchanged", () => {
-    const flat = makeFlatResult();
-    const transformed = transformReviewResult(asFlat(flat)) as { acceptable: Array<Record<string, unknown>> };
-    expect(transformed.acceptable).toEqual([
-      { anchorId: "¶3", clause: "Governing Law", summary: "Standard Delaware governing law" },
-    ]);
   });
 });
 

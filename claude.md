@@ -2,6 +2,8 @@
 
 **CHANGELOG RULE: Every time the user asks you to commit or push code, ask whether they want a changelog post generated for this change. If yes, create/update an MDX file in `apps/web/content/changelog/` following the builder-authentic tone (first-person "we built X because Y"). Each post must include: frontmatter (title, slug, date, category, summary, seoKeywords, personas) and body sections (What we built, Why we built this, Who needs this, Common questions). SEO keywords should target long-tail search intent. See existing posts in `content/changelog/` for the format.**
 
+**VERCEL SERVERLESS RULE: Never use fire-and-forget (`void asyncFn()`) for background work in API routes. Vercel terminates serverless functions once the response is sent, so background promises will be killed mid-flight. Use Next.js `after()` from `next/server` to keep the function alive for post-response work. This applies to any async operation that should complete after the response: AI calls, email sends, analytics, cache warming, etc.**
+
 ---
 
 Review this plan thoroughly before making any code changes. For every issue or recommendation, explain the concrete tradeoffs, give me an opinionated recommendation, and ask for my input before assuming a direction.
