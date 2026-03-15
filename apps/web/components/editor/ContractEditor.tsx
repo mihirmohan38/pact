@@ -764,7 +764,8 @@ export function ContractEditor({
       setFocusedClauseRange(null);
       setFocusedAnnotationIds(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps — only react to panel toggle
+    // Only react to panel toggle
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showComments]);
 
   // Trigger pulse animation when the completion card first appears.

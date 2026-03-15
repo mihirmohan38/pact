@@ -179,7 +179,8 @@ export function AIAnalysisBubble({
   useEffect(() => {
     chat.reset();
     setChatInput("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps — reset on finding change only
+    // Reset on finding change only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [findingKey]);
 
   // Scroll to bottom of chat when new messages arrive.
