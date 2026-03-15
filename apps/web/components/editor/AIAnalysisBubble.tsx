@@ -122,6 +122,8 @@ interface AIAnalysisBubbleProps {
   onApply: (finding: ReviewFinding, key: string) => void;
   /** Dismiss the finding — resolves without applying */
   onDismiss: (key: string) => void;
+  /** Reopen a previously dismissed or applied finding */
+  onReopen: (key: string) => void;
   /** Close the bubble */
   onClose: () => void;
   /** Contract ID for API calls */
@@ -139,6 +141,7 @@ export function AIAnalysisBubble({
   dismissedFindings,
   onApply,
   onDismiss,
+  onReopen,
   onClose,
   contractId,
   contractType,
@@ -338,8 +341,18 @@ export function AIAnalysisBubble({
           )}
           {isDismissed && (
             <span className="text-[11px] font-medium text-foreground/30">
-              Dismissed
+              Risk accepted
             </span>
+          )}
+
+          {/* Reopen — available on resolved findings */}
+          {isResolved && (
+            <button
+              onClick={() => onReopen(fKey)}
+              className="inline-flex items-center rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-black/[0.04] transition-colors"
+            >
+              Reopen
+            </button>
           )}
 
           {/* Dismiss — always accessible from the header */}

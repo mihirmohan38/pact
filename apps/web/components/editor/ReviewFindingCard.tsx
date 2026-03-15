@@ -25,7 +25,7 @@
  */
 
 import { useState } from "react";
-import { Check, Sparkles, Trash2, Plus, ChevronDown } from "lucide-react";
+import { Check, ShieldCheck, Sparkles, Trash2, Plus, ChevronDown, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ReviewFinding } from "./hooks/useAiAnalysis";
 import {
@@ -77,9 +77,11 @@ interface ReviewFindingCardProps {
   /** Pre-computed unique key for this finding (from parent's findingKey()) */
   findingKey: string;
   isApplied: boolean;
+  isDismissed: boolean;
   isActive?: boolean;
   onApply: (finding: ReviewFinding, key: string) => void;
   onAcceptRisk: (key: string) => void;
+  onReopen: (key: string) => void;
   onGoTo: (anchorId: string) => void;
 }
 
@@ -89,18 +91,18 @@ export function ReviewFindingCard({
   finding,
   findingKey: fKey,
   isApplied,
+  isDismissed,
   isActive = false,
   onApply,
   onAcceptRisk,
+  onReopen,
   onGoTo,
 }: ReviewFindingCardProps) {
   // Critical findings default to Level 1 expanded, others collapsed.
+  const isResolved = isApplied || isDismissed;
   const [level, setLevel] = useState<0 | 1 | 2>(
-    finding.severity === "critical" && !isApplied ? 1 : 0,
+    finding.severity === "critical" && !isResolved ? 1 : 0,
   );
-
-  // Applied findings are always collapsed and muted.
-  const isResolved = isApplied;
   const showLevel1 = level >= 1 && !isResolved;
   const showLevel2 = level >= 2 && !isResolved;
 
@@ -148,12 +150,30 @@ export function ReviewFindingCard({
           </span>
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {isApplied && (
             <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[oklch(0.45_0.15_145)]">
               <Check size={11} strokeWidth={2.5} />
               Applied
             </span>
+          )}
+          {isDismissed && (
+            <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[oklch(0.45_0.15_145)]">
+              <ShieldCheck size={11} strokeWidth={2.5} />
+              Risk accepted
+            </span>
+          )}
+          {isResolved && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onReopen(fKey);
+              }}
+              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors duration-150 ml-1"
+              title="Reopen this finding"
+            >
+              <RotateCcw size={10} strokeWidth={2.5} />
+            </button>
           )}
           {!isResolved && <ExpandToggle expanded={level > 0} onToggle={handleToggle} />}
         </div>

@@ -154,10 +154,12 @@ export interface UseAiAnalysisReturn {
   dismissedFindings: Set<string>;
   /** Set of applied finding anchorIds */
   appliedFindings: Set<string>;
-  /** Dismiss a finding by anchorId */
-  dismissFinding: (anchorId: string) => void;
-  /** Mark a finding as applied by anchorId */
-  markFindingApplied: (anchorId: string) => void;
+  /** Dismiss a finding by key */
+  dismissFinding: (key: string) => void;
+  /** Mark a finding as applied by key */
+  markFindingApplied: (key: string) => void;
+  /** Reopen a previously dismissed or applied finding by key */
+  reopenFinding: (key: string) => void;
   /** Computed review finding counts (excluding dismissed) */
   reviewCounts: ReviewCounts | null;
   /** Whether the current results are stale (document changed since analysis) */
@@ -312,17 +314,25 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
       const currentAnalysisId = analysisIdRef.current;
       if (!currentAnalysisId) return;
 
-      const actions: Record<string, "dismissed" | "applied"> = {};
-      for (const id of dismissedRef.current) actions[id] = "dismissed";
-      for (const id of appliedRef.current) actions[id] = "applied";
+      // v2 format: object values with { action, note? } — matches FindingAction type
+      // and the PATCH endpoint's Zod schema.
+      const actions: Record<string, { action: "dismissed" | "applied" }> = {};
+      for (const id of dismissedRef.current) actions[id] = { action: "dismissed" };
+      for (const id of appliedRef.current) actions[id] = { action: "applied" };
 
-      await fetch(`/api/contracts/${contractId}/ai/findings`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ analysisId: currentAnalysisId, actions }),
-      }).catch(() => {
-        // Silent — finding actions are best-effort persistence.
-      });
+      try {
+        const res = await fetch(`/api/contracts/${contractId}/ai/findings`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ analysisId: currentAnalysisId, actions }),
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          console.error("[persist-finding-actions] PATCH failed:", res.status, errBody);
+        }
+      } catch (err) {
+        console.error("[persist-finding-actions] Network error:", err);
+      }
     }, 500);
   }, [contractId]);
 
@@ -367,12 +377,20 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
           setAnalysisId(reviewEntry?.analysisId ?? null);
 
           // Restore persisted finding actions from DB.
+          // The server's normalizeFindingActions adds a "review:" prefix to
+          // bare keys (e.g., "¶27:missing:0" → "review:¶27:missing:0"), but
+          // the frontend uses bare keys (from findingKey()). Strip the prefix
+          // on restore so the keys match what computeClauseStatuses expects.
+          // Also handles v1 (string values) vs v2 (object values) formats.
           if (reviewEntry?.findingActions) {
             const dismissed = new Set<string>();
             const applied = new Set<string>();
-            for (const [anchorId, action] of Object.entries(reviewEntry.findingActions)) {
-              if (action === "dismissed") dismissed.add(anchorId);
-              if (action === "applied") applied.add(anchorId);
+            for (const [rawKey, value] of Object.entries(reviewEntry.findingActions)) {
+              // Strip "review:" or "pre_signing:" prefix added by normalizeFindingActions
+              const key = rawKey.replace(/^(review|pre_signing):/, "");
+              const action = typeof value === "string" ? value : (value as { action: string })?.action;
+              if (action === "dismissed") dismissed.add(key);
+              if (action === "applied") applied.add(key);
             }
             setDismissedFindings(dismissed);
             setAppliedFindings(applied);
@@ -546,6 +564,20 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     persistFindingActions();
   }, [persistFindingActions]);
 
+  const reopenFinding = useCallback((key: string) => {
+    setDismissedFindings((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    setAppliedFindings((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    persistFindingActions();
+  }, [persistFindingActions]);
+
   // ── Reset ─────────────────────────────────────────────────────────────────
 
   const reset = useCallback(() => {
@@ -590,6 +622,7 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     appliedFindings,
     dismissFinding,
     markFindingApplied,
+    reopenFinding,
     reviewCounts,
     // Staleness
     stale,

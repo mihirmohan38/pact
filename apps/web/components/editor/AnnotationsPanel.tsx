@@ -88,6 +88,7 @@ interface AnnotationsPanelProps {
   partiesConfirmed?: boolean;
   onApplyFinding: (finding: ReviewFinding, key: string) => void;
   onAcceptRiskFinding: (key: string) => void;
+  onReopenFinding: (key: string) => void;
   onGoToAnchor: (anchorId: string) => void;
   /** The anchor ID of the finding the editor cursor is currently inside (for bidirectional nav). */
   activeFindingAnchorId?: string | null | undefined;
@@ -136,6 +137,7 @@ export function AnnotationsPanel({
   partiesConfirmed,
   onApplyFinding,
   onAcceptRiskFinding,
+  onReopenFinding,
   onGoToAnchor,
   activeFindingAnchorId,
   isStale = false,
@@ -185,9 +187,47 @@ export function AnnotationsPanel({
   );
 
   // Build unified annotation list.
+  // Grouped redlines (replace) are merged into a single annotation item
+  // so they appear as one card, not two.
   const allAnnotations: AnnotationItem[] = useMemo(() => {
     const commentItems = comments.map(commentToAnnotation);
-    const redlineItems = redlines.map(redlineToAnnotation);
+
+    const processedGroups = new Set<string>();
+    const redlineItems: AnnotationItem[] = [];
+    for (const r of redlines) {
+      if (r.groupId && processedGroups.has(r.groupId)) continue;
+      if (r.groupId) {
+        processedGroups.add(r.groupId);
+        const partner = redlines.find(
+          (s) => s.groupId === r.groupId && s.id !== r.id
+        );
+        // Find ALL members of this group (there can be many delete+insert pairs
+        // from a diff-based replace).
+        const members = redlines.filter((s) => s.groupId === r.groupId);
+        if (members.length > 1) {
+          const dels = members.filter((m) => m.changeType === "delete");
+          const inss = members.filter((m) => m.changeType === "insert");
+          const delText = dels.map((d) => d.originalText ?? d.proposedText).join("");
+          const insText = inss.map((i) => i.proposedText).join("");
+          // Use the first deletion as the representative.
+          const representative = dels[0] ?? members[0]!;
+          redlineItems.push({
+            type: "redline",
+            id: representative.id,
+            markId: representative.markId,
+            authorDisplayName: representative.authorDisplayName,
+            createdAt: representative.createdAt,
+            body: `Replace: "${delText}" → "${insText}"`,
+            isResolved: representative.status !== "pending",
+            redline: representative,
+            groupMembers: members,
+          });
+          continue;
+        }
+      }
+      redlineItems.push(redlineToAnnotation(r));
+    }
+
     return [...commentItems, ...redlineItems].sort(
       (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
     );
@@ -292,6 +332,7 @@ export function AnnotationsPanel({
             partiesConfirmed={partiesConfirmed ?? false}
             onApplyFinding={onApplyFinding}
             onAcceptRiskFinding={onAcceptRiskFinding}
+            onReopenFinding={onReopenFinding}
             onGoToAnchor={onGoToAnchor}
             isStale={isStale}
             analysisCreatedAt={analysisCreatedAt}
