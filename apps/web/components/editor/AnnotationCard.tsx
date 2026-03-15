@@ -39,6 +39,8 @@ export interface AnnotationItem {
   /** Raw data for type-specific rendering. */
   comment?: Comment;
   redline?: Redline;
+  /** For grouped replace: all members of the replace group. */
+  groupMembers?: Redline[];
   /** AI triage info — only present for redlines after analysis is run. */
   triage?: (TriageItem & { category: TriageCategory }) | undefined;
 }
@@ -392,19 +394,36 @@ export function AnnotationCard({
             <div
               className={cn(
                 "inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
-                redline.changeType === "insert"
-                  ? "bg-[oklch(0.95_0.06_145)] text-[oklch(0.35_0.12_145)]"
-                  : "bg-[oklch(0.95_0.06_25)] text-[oklch(0.40_0.14_25)]",
+                item.groupMembers
+                  ? "bg-[oklch(0.93_0.06_270)] text-[oklch(0.45_0.10_270)]"
+                  : redline.changeType === "insert"
+                    ? "bg-[oklch(0.95_0.06_145)] text-[oklch(0.35_0.12_145)]"
+                    : "bg-[oklch(0.95_0.06_25)] text-[oklch(0.40_0.14_25)]",
               )}
             >
-              {redline.changeType === "insert" ? "Insert" : "Delete"}
+              {item.groupMembers ? "Replace" : redline.changeType === "insert" ? "Insert" : "Delete"}
             </div>
             {/* AI triage badge — shows category after analysis */}
             {item.triage && <TriageBadge category={item.triage.category} />}
           </div>
-          <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed">
-            &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
-          </p>
+          {item.groupMembers ? (
+            <>
+              <p className="mt-1.5 text-sm leading-relaxed">
+                <span className="text-[oklch(0.40_0.14_25)] line-through">
+                  &ldquo;{item.groupMembers.filter((m) => m.changeType === "delete").map((m) => m.originalText ?? m.proposedText).join("")}&rdquo;
+                </span>
+              </p>
+              <p className="mt-0.5 text-sm leading-relaxed">
+                <span className="text-[oklch(0.35_0.12_145)]">
+                  &ldquo;{item.groupMembers.filter((m) => m.changeType === "insert").map((m) => m.proposedText).join("")}&rdquo;
+                </span>
+              </p>
+            </>
+          ) : (
+            <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed">
+              &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
+            </p>
+          )}
           {/* AI triage summary — shown below the quoted text */}
           {item.triage && (
             <p className="mt-1 text-[11px] text-muted-foreground/80 leading-relaxed italic">

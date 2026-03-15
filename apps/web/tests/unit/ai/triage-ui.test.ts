@@ -17,6 +17,7 @@ function makeRedline(overrides: Partial<Redline> = {}): Redline {
     id: "r-001",
     contractId: "c-001",
     markId: "mark-aaa",
+    groupId: null,
     changeType: "insert",
     authorId: "u-001",
     authorDisplayName: "Alice",

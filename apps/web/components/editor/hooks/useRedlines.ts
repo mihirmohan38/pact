@@ -26,6 +26,9 @@ export interface Redline {
   id: string;
   contractId: string;
   markId: string;
+  // Optional group ID linking a delete + insert pair into a single "replace".
+  // Standalone inserts or deletes have groupId = null.
+  groupId: string | null;
   changeType: "insert" | "delete" | "modify";
   authorId: string | null;
   authorDisplayName: string;
@@ -56,6 +59,7 @@ interface UseRedlinesReturn {
     changeType: "insert" | "delete";
     originalText?: string;
     proposedText: string;
+    groupId?: string;
   }) => Promise<string | null>;
   /** Update originalText/proposedText for a pending redline (used by deletion run extension). */
   extendDeletion: (dbId: string, originalText: string, proposedText: string) => Promise<void>;
@@ -107,6 +111,7 @@ export function useRedlines(contractId: string, options?: UseRedlinesOptions): U
       changeType: "insert" | "delete";
       originalText?: string;
       proposedText: string;
+      groupId?: string;
     }): Promise<string | null> => {
       try {
         const res = await fetch(`/api/contracts/${contractId}/redlines`, {
@@ -119,6 +124,7 @@ export function useRedlines(contractId: string, options?: UseRedlinesOptions): U
             ...(params.originalText !== undefined
               ? { originalText: params.originalText }
               : {}),
+            ...(params.groupId ? { groupId: params.groupId } : {}),
           }),
         });
         if (!res.ok) return null;
@@ -132,6 +138,7 @@ export function useRedlines(contractId: string, options?: UseRedlinesOptions): U
             id: created.id,
             contractId: created.contractId ?? contractId,
             markId: created.markId ?? params.markId,
+            groupId: created.groupId ?? params.groupId ?? null,
             changeType: created.changeType ?? params.changeType,
             authorId: created.authorId ?? null,
             authorDisplayName: created.authorDisplayName ?? "You",

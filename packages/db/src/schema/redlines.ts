@@ -33,6 +33,10 @@ export const redlines = pgTable(
     // UUID of the ProseMirror mark in the Yjs document that highlights
     // the redlined text range. Stored as a mark attribute in the CRDT.
     markId: uuid("mark_id").notNull(),
+    // Optional group ID linking related redlines. A "replace" is modeled as
+    // a delete + insert pair sharing the same groupId. Standalone inserts or
+    // deletes have groupId = null.
+    groupId: uuid("group_id"),
     // Type of edit: 'insert' (new text added), 'delete' (text removed),
     // 'modify' (existing text replaced with new text).
     changeType: text("change_type")
@@ -65,6 +69,7 @@ export const redlines = pgTable(
     index("redlines_contract_idx").on(table.contractId),
     // Covers the common "show me all pending redlines on this contract" query.
     index("redlines_status_idx").on(table.contractId, table.status),
+    index("redlines_group_idx").on(table.groupId),
   ]
 );
 

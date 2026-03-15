@@ -161,7 +161,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   // party is derived server-side from context — never accepted from the client.
-  const { markId, changeType, proposedText } = parsed.data;
+  const { markId, changeType, proposedText, groupId } = parsed.data;
   const originalText = parsed.data.originalText;
   const party = context.party;
 
@@ -185,6 +185,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       party,
       proposedText,
       ...(originalText !== undefined ? { originalText } : {}),
+      ...(groupId ? { groupId } : {}),
     })
     .returning();
 

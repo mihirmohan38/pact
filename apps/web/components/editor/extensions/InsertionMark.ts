@@ -26,6 +26,7 @@ declare module "@tiptap/core" {
       setInsertionMark: (attrs: {
         redlineId: string;
         authorName: string;
+        groupId?: string | null;
       }) => ReturnType;
       unsetInsertionMark: (attrs: { redlineId: string }) => ReturnType;
     };
@@ -57,6 +58,14 @@ export const InsertionMark = Mark.create<InsertionMarkOptions>({
         renderHTML: (attributes) => {
           if (!attributes.authorName) return {};
           return { "data-author-name": attributes.authorName };
+        },
+      },
+      groupId: {
+        default: null,
+        parseHTML: (element) => element.getAttribute("data-group-id"),
+        renderHTML: (attributes) => {
+          if (!attributes.groupId) return {};
+          return { "data-group-id": attributes.groupId };
         },
       },
     };

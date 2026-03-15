@@ -154,6 +154,9 @@ export const CreateRedlineSchema = z.object({
   changeType: z.enum(REDLINE_CHANGE_TYPES),
   originalText: z.string().optional(),
   proposedText: z.string().min(1),
+  // Optional group ID linking a delete + insert pair into a single "replace".
+  // Standalone inserts or deletes omit this field.
+  groupId: z.string().uuid().optional(),
 });
 
 export const ResolveRedlineSchema = z.object({

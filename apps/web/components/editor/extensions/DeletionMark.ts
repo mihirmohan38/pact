@@ -25,6 +25,7 @@ declare module "@tiptap/core" {
       setDeletionMark: (attrs: {
         redlineId: string;
         authorName: string;
+        groupId?: string | null;
       }) => ReturnType;
       unsetDeletionMark: (attrs: { redlineId: string }) => ReturnType;
     };
@@ -56,6 +57,14 @@ export const DeletionMark = Mark.create<DeletionMarkOptions>({
         renderHTML: (attributes) => {
           if (!attributes.authorName) return {};
           return { "data-author-name": attributes.authorName };
+        },
+      },
+      groupId: {
+        default: null,
+        parseHTML: (element) => element.getAttribute("data-group-id"),
+        renderHTML: (attributes) => {
+          if (!attributes.groupId) return {};
+          return { "data-group-id": attributes.groupId };
         },
       },
     };

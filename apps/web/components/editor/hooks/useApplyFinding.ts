@@ -24,6 +24,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/core";
 import type { ReviewFinding } from "./useAiAnalysis";
 import { buildLiveAnchorPositions } from "@/lib/ai/anchor-positions";
+import { computeSmartDiff, hasChanges } from "@/lib/ai/diff-apply";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
 
@@ -32,6 +33,7 @@ interface CreateRedlineParams {
   changeType: "insert" | "delete";
   originalText?: string;
   proposedText: string;
+  groupId?: string;
 }
 
 interface UseApplyFindingOptions {
@@ -218,7 +220,7 @@ export function useApplyFinding({
           duration: 5000,
         });
       } else {
-        // ── Replacement finding ───────────────────────────────────────────
+        // ── Replacement finding (diff-based) ──────────────────────────────
         if (!finding.currentLanguage || !finding.suggestedLanguage) {
           toast.error("This finding is missing replacement language.");
           return;
@@ -237,9 +239,15 @@ export function useApplyFinding({
           return;
         }
 
-        // Build a single transaction: deletion mark + insertion
-        const delMarkId = crypto.randomUUID();
-        const insMarkId = crypto.randomUUID();
+        // Compute a minimal diff between current and suggested language.
+        // This produces only the actual changes (e.g., "30 days" → "15 days"
+        // only marks "30" → "15") instead of replacing the entire clause.
+        const diffOps = computeSmartDiff(finding.currentLanguage, finding.suggestedLanguage);
+        if (!hasChanges(diffOps)) {
+          toast.info("The suggested text is identical to the current text.");
+          return;
+        }
+
         const delMarkType = editor.schema.marks.deletionMark;
         const insMarkType = editor.schema.marks.insertionMark;
         if (!delMarkType || !insMarkType) {
@@ -249,46 +257,111 @@ export function useApplyFinding({
 
         const { tr } = editor.state;
 
-        // 1. Add DeletionMark on the existing text
-        tr.addMark(
-          match.from,
-          match.to,
-          delMarkType.create({ redlineId: delMarkId, authorName: authorDisplayName }),
-        );
+        // Track mark IDs and their change types for DB record creation.
+        const dbOps: CreateRedlineParams[] = [];
 
-        // 2. Insert suggestedLanguage immediately after with InsertionMark
-        const insertPos = match.to;
-        const insertedText = editor.schema.text(finding.suggestedLanguage, [
-          insMarkType.create({ redlineId: insMarkId, authorName: authorDisplayName }),
-        ]);
-        tr.insert(insertPos, insertedText);
+        // ── Assign groupIds to adjacent delete→insert pairs ──────────────
+        // A "replace" in the diff is a delete immediately followed by an insert
+        // (no equal op between them). Each such pair gets its own groupId so it
+        // displays as a single "Replace" bubble. Isolated deletes or inserts
+        // (not adjacent to a complementary op) are standalone redlines.
+        const groupIds: (string | undefined)[] = new Array(diffOps.length);
+        for (let i = 0; i < diffOps.length; i++) {
+          if (
+            diffOps[i]!.type === "delete" &&
+            i + 1 < diffOps.length &&
+            diffOps[i + 1]!.type === "insert"
+          ) {
+            const gid = crypto.randomUUID();
+            groupIds[i] = gid;
+            groupIds[i + 1] = gid;
+            i++; // skip the insert — it's already paired
+          }
+          // Standalone delete or insert: groupIds[i] remains undefined
+        }
 
-        // 3. Set selection at the start of the inserted text for scroll
-        tr.setSelection(TextSelection.create(tr.doc, insertPos));
+        // Walk the diff ops left-to-right, applying them to the document.
+        // `cursor` tracks our position within the matched range.
+        // `offset` tracks cumulative shift from insertions (which add text
+        // and push subsequent positions forward).
+        let cursor = match.from;
+        let offset = 0;
+        let firstChangePos = match.from;
+        let foundFirstChange = false;
+
+        for (let i = 0; i < diffOps.length; i++) {
+          const op = diffOps[i]!;
+          const pos = cursor + offset;
+          const groupId = groupIds[i];
+
+          if (op.type === "equal") {
+            // Unchanged text — advance cursor past it.
+            cursor += op.text.length;
+          } else if (op.type === "delete") {
+            // Mark existing text for deletion.
+            const markId = crypto.randomUUID();
+            tr.addMark(
+              pos,
+              pos + op.text.length,
+              delMarkType.create({
+                redlineId: markId,
+                authorName: authorDisplayName,
+                ...(groupId ? { groupId } : {}),
+              }),
+            );
+            dbOps.push({
+              markId,
+              changeType: "delete",
+              originalText: op.text,
+              proposedText: op.text,
+              ...(groupId ? { groupId } : {}),
+            });
+            if (!foundFirstChange) {
+              firstChangePos = pos;
+              foundFirstChange = true;
+            }
+            // Advance cursor past the deleted text (it's still in the doc).
+            cursor += op.text.length;
+          } else if (op.type === "insert") {
+            // Insert new text with an insertion mark.
+            const markId = crypto.randomUUID();
+            const insertedText = editor.schema.text(op.text, [
+              insMarkType.create({
+                redlineId: markId,
+                authorName: authorDisplayName,
+                ...(groupId ? { groupId } : {}),
+              }),
+            ]);
+            tr.insert(pos, insertedText);
+            dbOps.push({
+              markId,
+              changeType: "insert",
+              proposedText: op.text,
+              ...(groupId ? { groupId } : {}),
+            });
+            if (!foundFirstChange) {
+              firstChangePos = pos;
+              foundFirstChange = true;
+            }
+            // Inserted text shifts all subsequent positions forward.
+            offset += op.text.length;
+          }
+        }
+
+        // Set selection at the first change for scroll targeting.
+        tr.setSelection(TextSelection.create(tr.doc, firstChangePos));
         editor.view.dispatch(tr);
 
-        // Scroll to the change
-        scrollToPos(editor, insertPos);
+        // Scroll to the first change.
+        scrollToPos(editor, firstChangePos);
 
-        // Create DB records in parallel
-        const [delDbId, insDbId] = await Promise.all([
-          createRedline({
-            markId: delMarkId,
-            changeType: "delete",
-            originalText: finding.currentLanguage,
-            proposedText: finding.currentLanguage,
-          }),
-          createRedline({
-            markId: insMarkId,
-            changeType: "insert",
-            proposedText: finding.suggestedLanguage,
-          }),
-        ]);
+        // Create DB records in parallel.
+        const dbIds = await Promise.all(dbOps.map((op) => createRedline(op)));
 
-        // Track for undo
+        // Track for undo.
         lastUndoRef.current = {
           undoSteps: 1,
-          redlineDbIds: [delDbId, insDbId],
+          redlineDbIds: dbIds,
           finding,
         };
 
