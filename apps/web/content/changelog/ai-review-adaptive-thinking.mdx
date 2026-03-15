@@ -1,0 +1,49 @@
+---
+title: "Deeper AI Review for Long Contracts — Adaptive Thinking"
+slug: ai-review-adaptive-thinking
+date: "2026-03-15"
+category: improvement
+summary: "AI contract review now scales its reasoning to match document complexity. Short contracts stay fast; long contracts get the thorough clause-by-clause analysis they need."
+seoKeywords:
+  - ai contract review long documents
+  - thorough ai legal analysis
+  - ai contract review quality
+  - 40 page contract review ai
+  - deep contract analysis ai
+  - ai review more findings
+  - contract review thoroughness
+personas:
+  - in-house counsel
+  - legal operations
+  - startup founders
+---
+
+## What we built
+
+We upgraded the AI review engine to use adaptive thinking — a new reasoning mode that automatically scales analysis depth to match the complexity of each contract.
+
+Previously, our AI review used a fixed "fast and light" configuration that worked well on shorter agreements (5-15 pages) but produced shallow results on longer, more complex contracts. A 40-page MSA would get roughly the same level of analysis as an 8-page NDA — around 15 findings instead of the 30+ a document that size warrants.
+
+Now, the AI evaluates how complex the contract is and decides how deeply to reason about each clause. Short contracts still get fast results. Long contracts get the thorough, clause-by-clause analysis they need.
+
+## Why we built this
+
+We were testing AI review on a 40-page contract and noticed it was only surfacing about 15 findings. The engine was configured to minimize reasoning time — great for speed, but it was skimming rather than deeply analyzing every substantive clause.
+
+The fix was not to simply "think harder on everything" — that would make short contracts unnecessarily slow. Instead, we switched to adaptive thinking, where Claude decides per-request how much reasoning the document needs. Combined with a balanced effort setting, this gives us the best of both: speed on simple documents, depth on complex ones.
+
+## Who needs this
+
+- **In-house counsel reviewing complex agreements** — MSAs, vendor contracts, partnership agreements with 30+ pages now get meaningfully more findings, especially around cross-referenced obligations and interaction effects between clauses.
+- **Anyone who felt the AI review was "missing things"** — if you ran a review on a long contract and thought "there should be more here," this update directly addresses that.
+
+## Common questions
+
+**Will this make short contract reviews slower?**
+No. The AI may skip deep reasoning entirely on shorter or simpler contracts, keeping response times similar to before.
+
+**How many more findings should I expect?**
+It depends on the contract. A 40-page MSA that previously surfaced 15-20 findings should now produce 25-35+, with better coverage of obligation analysis, cross-clause consistency, and less obvious risk areas.
+
+**Does this cost more?**
+The AI may use more reasoning tokens on complex contracts, which increases our cost per review. We are absorbing this cost — there is no pricing change for users.
