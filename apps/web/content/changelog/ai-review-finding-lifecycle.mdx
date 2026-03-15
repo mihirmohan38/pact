@@ -1,0 +1,52 @@
+---
+title: "AI Review Progress That Sticks — Persistent Finding State + Reopen"
+slug: ai-review-finding-lifecycle
+date: "2026-03-14"
+category: improvement
+summary: "Dismiss a finding, apply a fix, or accept a risk — your progress now persists across sessions. Changed your mind? Reopen any resolved finding with one click."
+seoKeywords:
+  - ai contract review progress
+  - persistent contract review state
+  - reopen dismissed contract finding
+  - contract review audit trail
+  - ai legal review session persistence
+  - accept risk contract clause
+  - contract review lifecycle
+personas:
+  - in-house counsel
+  - legal operations
+  - startup founders
+---
+
+## What we built
+
+We shipped three changes to how AI review findings behave after you act on them:
+
+1. **Your progress persists across sessions.** Dismiss a finding, apply a fix, or accept a risk — refresh the page, close the tab, come back tomorrow. The green "resolved" state is still there. The left-margin clause bars stay green. Your work is saved.
+
+2. **Resolved findings stay visible.** Previously, dismissed findings vanished from the panel entirely. Now they remain in place — muted, with a "Risk accepted" or "Applied" label — so you always have a full picture of what you've reviewed and what's still open.
+
+3. **Reopen any resolved finding.** Changed your mind about accepting a risk? Click the reopen button on any resolved finding card or in the left-margin bubble. The finding returns to its original severity color (red, amber, or gray) and becomes fully actionable again.
+
+## Why we built this
+
+Contract review is rarely a single sitting. You might triage the critical findings today, let a colleague weigh in on a liability cap tomorrow, and circle back to the informational items next week. If your progress resets every time you refresh the page, you're re-reading the same findings and re-making the same decisions.
+
+The reopen flow exists because risk acceptance isn't always permanent. A stakeholder might flag something you dismissed. The deal terms might shift. You need the ability to pull a finding back into active review without re-running the entire AI analysis.
+
+## Who needs this
+
+- **In-house counsel** reviewing contracts over multiple sessions — your triage decisions persist, so you pick up exactly where you left off
+- **Legal ops teams** managing review queues — the visible audit trail of resolved vs. open findings makes handoffs between reviewers seamless
+- **Anyone who changes their mind** — reopen a dismissed finding when new context arrives, without losing the rest of your review progress
+
+## Common questions
+
+**Does reopening a finding undo an applied fix?**
+No. If you applied a suggested language change, the redline stays in the document. Reopening the finding just marks it as "needs attention" again in the AI review panel — it doesn't reverse editor changes.
+
+**What happens to my progress when I re-run the AI analysis?**
+Re-analysis resets all finding states to give you a clean slate. This is intentional — the findings themselves may have changed, so previous dismiss/apply decisions may no longer apply.
+
+**Can I see what I dismissed vs. what I applied?**
+Yes. Resolved findings show distinct labels: "Applied" (with a checkmark) for findings where you used the suggested fix, and "Risk accepted" (with a shield icon) for findings you reviewed and chose to keep as-is.
