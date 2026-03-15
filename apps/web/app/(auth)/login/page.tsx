@@ -23,7 +23,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { signIn, signOut } from "@/lib/auth-client";
+import { signIn } from "@/lib/auth-client";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,12 +84,9 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [mounted, setMounted] = useState(false);
 
-  // Clear any existing session so the user must re-authenticate.
-  useEffect(() => {
-    signOut({ fetchOptions: { onSuccess: () => {} } });
-  }, []);
-
   // Trigger entrance animations
+  // Note: authenticated users never reach this page — middleware redirects
+  // them to /dashboard before the page renders.
   useEffect(() => {
     const t = setTimeout(() => setMounted(true), 50);
     return () => clearTimeout(t);

@@ -51,18 +51,27 @@ function checkMagicLinkRateLimit(ip: string): boolean {
   return true; // allowed
 }
 
+// Auth pages that authenticated users should skip past.
+// If they already have a session cookie, bounce them straight to /dashboard.
+const AUTH_PREFIXES = ["/login", "/signup"];
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const sessionCookie = getSessionCookie(request);
 
-  // Let public routes through without checking for a session.
+  // ── Authenticated user on an auth page → skip to dashboard ────────────────
+  // Checked first so logged-in users never see the login/signup form flash.
+  if (sessionCookie && AUTH_PREFIXES.some((p) => pathname.startsWith(p))) {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  // ── Public routes → pass through without session check ────────────────────
   // Exact match for "/" to avoid it greedily matching every route.
   if (
     PUBLIC_EXACT.includes(pathname) ||
     PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))
   ) {
     // Rate limit magic link resolution to prevent UUID brute-force.
-    // Applied after the public route check so non-magic-link public routes
-    // are unaffected.
     if (pathname.startsWith("/api/share/invite/")) {
       const ip =
         request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
@@ -79,9 +88,8 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Check for a session cookie. better-auth sets this automatically on sign-in.
+  // ── Protected routes → require session cookie ─────────────────────────────
   // If it's missing, the user is definitely not logged in — redirect to /login.
-  const sessionCookie = getSessionCookie(request);
   if (!sessionCookie) {
     const loginUrl = new URL("/login", request.url);
     // Preserve the intended destination so the login page can redirect back after sign-in.
