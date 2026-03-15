@@ -1,8 +1,20 @@
 /**
  * POST /api/contracts/[contractId]/ai/analyze
  *
- * Trigger AI analysis on a contract. Returns results for all requested features
- * in a single JSON response (v1 delivery model — SSE is a future upgrade).
+ * Trigger AI analysis on a contract. Returns results either as:
+ *   - JSON (cache hits — all requested features already cached)
+ *   - SSE stream (cache misses — keeps Vercel connection alive during long Claude calls)
+ *
+ * The SSE stream sends periodic `:ping` comments every 10 seconds to prevent
+ * Vercel from killing the serverless function during long-running Claude API
+ * calls (adaptive thinking on 40+ page contracts can take 5-10 minutes).
+ * The final result is sent as `data: { type: "result", ... }` once the
+ * pipeline completes, followed by `data: { type: "done" }`.
+ *
+ * ⚠️ TECH DEBT: This streaming approach is a workaround for Vercel Hobby's
+ * 300s maxDuration limit. For production, replace with async job + polling
+ * (Inngest or pg-boss worker) so the function returns immediately and the
+ * client polls for results. See memory/project_streaming_workaround.md.
  *
  * Pipeline:
  *   1. Auth via resolveContractAccess — determines caller's party.
@@ -332,7 +344,18 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  // ── 6. Run Claude pipeline for missing features ─────────────────────────────
+  // ── 6. Run Claude pipeline via SSE stream ───────────────────────────────────
+  //
+  // Returns an SSE stream instead of a JSON response. Periodic pings keep
+  // the Vercel serverless function alive during long Claude API calls
+  // (adaptive thinking on large contracts can take 5-10+ minutes).
+  //
+  // Event types sent to the client:
+  //   :ping                          — keep-alive comment (every 10s)
+  //   data: { type: "status", ... }  — progress update
+  //   data: { type: "result", ... }  — final analysis result (same shape as old JSON response)
+  //   data: { type: "done" }         — stream complete
+  //   data: { type: "error", ... }   — pipeline error
 
   log.info({
     event: "ai.analyze.start",
@@ -342,9 +365,6 @@ export async function POST(request: NextRequest, { params }: Params) {
     markdownChars: markdown.length,
     skipStructuredOutput,
   });
-
-  const startTime = Date.now();
-  mark("6_pipeline_start");
 
   // v2: Inject party names from contract row if available (set during import
   // or via party confirmation dialog). Falls back to extraction-derived names.
@@ -363,89 +383,134 @@ export async function POST(request: NextRequest, { params }: Params) {
     ? { internal: rawTerms.user, counterparty: rawTerms.counterparty }
     : undefined;
 
-  const pipeline = await analyzeContract({
-    contractId,
-    docVersion,
-    markdown,
-    metadata,
-    features: missingFeatures,
-    triggeredBy: context.session.user.id,
-    callerParty,
-    ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
-    ...(definedTerms ? { definedTerms } : {}),
-    ...(skipStructuredOutput ? { skipStructuredOutput: true } : {}),
-    ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
-    ...(overrideEffort ? { overrideEffort } : {}),
-    ...(disableThinking ? { disableThinking: true } : {}),
+  const encoder = new TextEncoder();
+  const sseStream = new ReadableStream({
+    async start(controller) {
+      // Helper to send an SSE data event.
+      const send = (event: Record<string, unknown>) => {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      };
+
+      // Keep-alive pings every 10 seconds to prevent Vercel from killing
+      // the function during long Claude API calls.
+      const pingInterval = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`:ping\n\n`));
+        } catch {
+          // Controller already closed — ignore.
+        }
+      }, 10_000);
+
+      try {
+        send({ type: "status", message: "Analyzing contract..." });
+
+        const startTime = Date.now();
+        mark("6_pipeline_start");
+
+        const pipeline = await analyzeContract({
+          contractId,
+          docVersion,
+          markdown,
+          metadata,
+          features: missingFeatures,
+          triggeredBy: context.session.user.id,
+          callerParty,
+          ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
+          ...(definedTerms ? { definedTerms } : {}),
+          ...(skipStructuredOutput ? { skipStructuredOutput: true } : {}),
+          ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
+          ...(overrideEffort ? { overrideEffort } : {}),
+          ...(disableThinking ? { disableThinking: true } : {}),
+        });
+
+        const totalDuration = Date.now() - startTime;
+        mark("6_pipeline_done");
+
+        // ── 7. Cache fresh results ──────────────────────────────────────────
+        const cachePromises = pipeline.results.map((r) =>
+          cacheAnalysis(contractId, docVersion, callerParty, {
+            feature: r.feature,
+            result: r.result,
+            model: r.model,
+            inputTokens: r.inputTokens,
+            outputTokens: r.outputTokens,
+            durationMs: r.durationMs,
+            triggeredBy: context.session.user.id,
+            textHash,
+          }).catch((err) => {
+            log.error({
+              event: "ai.analyze.cache_write_failed",
+              feature: r.feature,
+              error: err instanceof Error ? err.message : "Unknown error",
+            });
+          }),
+        );
+
+        await Promise.allSettled(cachePromises);
+        mark("7_cache_writes");
+
+        // ── 8. Build and send final result ──────────────────────────────────
+        const freshResults = pipeline.results.map((r) => ({
+          feature: r.feature,
+          result: r.result,
+          model: r.model,
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
+          durationMs: r.durationMs,
+          cached: false as const,
+          stale: false,
+          createdAt: new Date().toISOString(),
+          findingActions: null,
+        }));
+
+        mark("8_response_ready");
+
+        log.info({
+          event: "ai.analyze.complete",
+          docVersion,
+          freshFeatures: pipeline.results.map((r) => r.feature),
+          errorFeatures: pipeline.errors.map((e) => e.feature),
+          totalDurationMs: totalDuration,
+          totalInputTokens: pipeline.results.reduce((sum, r) => sum + r.inputTokens, 0),
+          totalOutputTokens: pipeline.results.reduce((sum, r) => sum + r.outputTokens, 0),
+          timing,
+        });
+
+        send({
+          type: "result",
+          data: {
+            docVersion,
+            results: [...cachedResults, ...freshResults],
+            errors: pipeline.errors,
+            ...(includeAnchors ? { anchorMap } : {}),
+            ...(sizeWarning ? { warning: sizeWarning } : {}),
+            _timing: timing,
+            _test: { skipStructuredOutput, overrideBudgetTokens, overrideEffort, disableThinking },
+          },
+        });
+        send({ type: "done" });
+      } catch (err) {
+        const errorMsg =
+          err instanceof Error ? err.message : "Unknown pipeline error";
+
+        log.error({
+          event: "ai.analyze.error",
+          error: errorMsg,
+        });
+
+        send({ type: "error", error: errorMsg });
+      } finally {
+        clearInterval(pingInterval);
+        controller.close();
+      }
+    },
   });
 
-  const totalDuration = Date.now() - startTime;
-  mark("6_pipeline_done");
-
-  // ── 7. Cache fresh results ──────────────────────────────────────────────────
-
-  // Cache in parallel — don't block the response on cache writes.
-  const cachePromises = pipeline.results.map((r) =>
-    cacheAnalysis(contractId, docVersion, callerParty, {
-      feature: r.feature,
-      result: r.result,
-      model: r.model,
-      inputTokens: r.inputTokens,
-      outputTokens: r.outputTokens,
-      durationMs: r.durationMs,
-      triggeredBy: context.session.user.id,
-      textHash,
-    }).catch((err) => {
-      // Cache write failures are non-critical — log and continue.
-      log.error({
-        event: "ai.analyze.cache_write_failed",
-        feature: r.feature,
-        error: err instanceof Error ? err.message : "Unknown error",
-      });
-    }),
-  );
-
-  // Await cache writes but don't let failures block the response.
-  await Promise.allSettled(cachePromises);
-  mark("7_cache_writes");
-
-  // ── 8. Merge and return ─────────────────────────────────────────────────────
-
-  const freshResults = pipeline.results.map((r) => ({
-    feature: r.feature,
-    result: r.result,
-    model: r.model,
-    inputTokens: r.inputTokens,
-    outputTokens: r.outputTokens,
-    durationMs: r.durationMs,
-    cached: false as const,
-    stale: false,
-    createdAt: new Date().toISOString(),
-    findingActions: null,
-  }));
-
-  mark("8_response_ready");
-
-  log.info({
-    event: "ai.analyze.complete",
-    docVersion,
-    freshFeatures: pipeline.results.map((r) => r.feature),
-    errorFeatures: pipeline.errors.map((e) => e.feature),
-    totalDurationMs: totalDuration,
-    totalInputTokens: pipeline.results.reduce((sum, r) => sum + r.inputTokens, 0),
-    totalOutputTokens: pipeline.results.reduce((sum, r) => sum + r.outputTokens, 0),
-    timing,
-  });
-
-  return NextResponse.json({
-    docVersion,
-    results: [...cachedResults, ...freshResults],
-    errors: pipeline.errors,
-    ...(includeAnchors ? { anchorMap } : {}),
-    ...(sizeWarning ? { warning: sizeWarning } : {}),
-    // Temporary: return timing/debug data so we can see it in the browser console.
-    // TODO: Remove once performance is optimized.
-    _timing: timing,
-    _test: { skipStructuredOutput, overrideBudgetTokens, overrideEffort, disableThinking },
+  return new Response(sseStream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    },
   });
 }

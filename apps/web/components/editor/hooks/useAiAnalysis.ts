@@ -187,6 +187,87 @@ export function findingKey(finding: { anchorId: string; category: string }, inde
   return `${finding.anchorId}:${finding.category}:${index}`;
 }
 
+// ─── SSE Stream Reader ───────────────────────────────────────────────────────────
+
+/**
+ * Read an SSE response stream from the analyze endpoint.
+ *
+ * The analyze route returns SSE for cache misses (to keep the Vercel
+ * connection alive during long Claude calls). This reader extracts the
+ * final `result` event payload, which has the same shape as the old
+ * JSON response ({ docVersion, results, errors, anchorMap?, ... }).
+ *
+ * Events:
+ *   :ping             — keep-alive (ignored)
+ *   { type: "status" } — progress update (ignored for now)
+ *   { type: "result" } — final analysis result
+ *   { type: "done" }   — stream complete
+ *   { type: "error" }  — pipeline error
+ */
+async function readAnalyzeStream(
+  response: Response,
+  signal?: AbortSignal,
+): Promise<{
+  docVersion: string;
+  results: AiAnalysisResult[];
+  errors: AiAnalysisError[];
+  anchorMap?: AnchorMap;
+  warning?: string;
+}> {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let resultData: Record<string, unknown> | null = null;
+
+  try {
+    while (true) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      // SSE events are separated by double newlines.
+      const parts = buffer.split("\n\n");
+      // Last part may be incomplete — keep it in the buffer.
+      buffer = parts.pop()!;
+
+      for (const part of parts) {
+        // Skip SSE comments (keep-alive pings).
+        if (part.startsWith(":")) continue;
+
+        // Extract data from `data: {...}` lines.
+        const dataMatch = part.match(/^data:\s*(.+)$/m);
+        if (!dataMatch?.[1]) continue;
+
+        const event = JSON.parse(dataMatch[1]) as { type: string; data?: Record<string, unknown>; error?: string };
+
+        if (event.type === "result" && event.data) {
+          resultData = event.data;
+        } else if (event.type === "error") {
+          throw new Error(event.error ?? "Analysis failed");
+        }
+        // "status" and "done" events are ignored — we just wait for "result".
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (!resultData) {
+    throw new Error("Analysis stream ended without a result");
+  }
+
+  return resultData as {
+    docVersion: string;
+    results: AiAnalysisResult[];
+    errors: AiAnalysisError[];
+    anchorMap?: AnchorMap;
+    warning?: string;
+  };
+}
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────────
 
 /** Build triage map + counts from an API results array. */
@@ -449,7 +530,13 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
         return;
       }
 
-      const data = await res.json();
+      // The analyze route returns SSE for cache misses (to keep the Vercel
+      // connection alive during long Claude calls) and JSON for cache hits.
+      const contentType = res.headers.get("Content-Type") ?? "";
+      const data = contentType.includes("text/event-stream")
+        ? await readAnalyzeStream(res, controller.signal)
+        : await res.json();
+
       const apiResults: AiAnalysisResult[] = data.results ?? [];
       const apiErrors: AiAnalysisError[] = data.errors ?? [];
 
@@ -496,7 +583,13 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
         return;
       }
 
-      const data = await res.json();
+      // The analyze route returns SSE for cache misses (to keep the Vercel
+      // connection alive during long Claude calls) and JSON for cache hits.
+      const contentType = res.headers.get("Content-Type") ?? "";
+      const data = contentType.includes("text/event-stream")
+        ? await readAnalyzeStream(res, controller.signal)
+        : await res.json();
+
       const apiResults: AiAnalysisResult[] = data.results ?? [];
       const apiErrors: AiAnalysisError[] = data.errors ?? [];
 
