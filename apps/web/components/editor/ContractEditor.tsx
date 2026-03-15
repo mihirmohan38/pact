@@ -89,6 +89,7 @@ import { InlineAnnotationBubbles } from "./InlineAnnotationBubbles";
 import { ClauseIndicators } from "./ClauseIndicators";
 import { AIAnalysisBubble } from "./AIAnalysisBubble";
 import { AIReviewCompletionCard } from "./AIReviewCompletionCard";
+import { AIQuickSummaryCard } from "./AIQuickSummaryCard";
 import { buildLiveAnchorPositions, getClauseRange, getAnnotationIdsInRange } from "@/lib/ai/anchor-positions";
 import { useComments } from "./hooks/useComments";
 import { useRedlines, type Redline } from "./hooks/useRedlines";
@@ -415,6 +416,7 @@ export function ContractEditor({
     appliedFindings,
     dismissFinding,
     markFindingApplied,
+    reopenFinding,
     reviewCounts,
     stale: reviewStale,
     analysisCreatedAt,
@@ -461,6 +463,7 @@ export function ContractEditor({
   });
   const [quickScanData, setQuickScanData] = useState<import("@/lib/ai/schemas").QuickScanResult | null>(null);
   const [partiesConfirmed, setPartiesConfirmed] = useState(false);
+  const [showQuickSummaryCard, setShowQuickSummaryCard] = useState(false);
   useEffect(() => {
     let cancelled = false;
     async function fetchContractState() {
@@ -478,9 +481,14 @@ export function ContractEditor({
           const parsed = quickScanResultSchema.safeParse(contract.quickScan);
           if (parsed.success) {
             setQuickScanData(parsed.data);
-            // Returning visit: show card if parties haven't been confirmed yet
             if (!contract.partiesConfirmed) {
+              // Returning visit: show party card if parties haven't been confirmed yet
               setShowPartyConfirmation(true);
+            } else {
+              // Parties confirmed, quick scan exists — show the quick summary card.
+              // If a cached AI review loads (reviewStatus → "success"), the effect
+              // below will auto-hide it.
+              setShowQuickSummaryCard(true);
             }
           }
         }
@@ -736,6 +744,14 @@ export function ContractEditor({
     [dismissFinding],
   );
 
+  /** Reopen a resolved finding from the bubble — stays in focus mode. */
+  const handleBubbleReopen = useCallback(
+    (key: string) => {
+      reopenFinding(key);
+    },
+    [reopenFinding],
+  );
+
   // Close the AI analysis bubble when the annotations panel toggles.
   // The bubble uses position:fixed with coordinates snapshotted at click time.
   // When the panel opens/closes the canvas shifts horizontally, making the
@@ -759,6 +775,15 @@ export function ContractEditor({
     const timer = setTimeout(() => setIndicatorsPulsing(true), 300);
     return () => clearTimeout(timer);
   }, [showCompletionCard]);
+
+  // Hide quick summary card when analysis completes — either via the
+  // completion card appearing (fresh analysis) or reviewStatus becoming
+  // "success" (cached results loaded on mount / page refresh).
+  useEffect(() => {
+    if (showCompletionCard || reviewStatus === "success") {
+      setShowQuickSummaryCard(false);
+    }
+  }, [showCompletionCard, reviewStatus]);
 
   // ── Provider refs ─────────────────────────────────────────────────────────
   //
@@ -2695,12 +2720,14 @@ export function ContractEditor({
                 initialParties={null}
                 existingContractType={null}
                 onConfirm={() => setShowPartyConfirmation(false)}
-                onPartiesConfirmed={() => setPartiesConfirmed(true)}
-                onQuickScanReady={(data) => setQuickScanData(data)}
-                onViewQuickSummary={() => {
-                  setPanelInitialTab("ai-review");
-                  setShowComments(true);
+                onPartiesConfirmed={() => {
+                  setPartiesConfirmed(true);
+                  setShowPartyConfirmation(false);
+                  if (quickScanData) {
+                    setShowQuickSummaryCard(true);
+                  }
                 }}
+                onQuickScanReady={(data) => setQuickScanData(data)}
               />
             )}
             {/* pb-[160px]: bottom space lives here (not on .editor-canvas) because
@@ -2821,6 +2848,7 @@ export function ContractEditor({
               partiesConfirmed={partiesConfirmed}
               onApplyFinding={handleApplyFinding}
               onAcceptRiskFinding={dismissFinding}
+              onReopenFinding={reopenFinding}
               onGoToAnchor={handleGoToAnchor}
               activeFindingAnchorId={activeFindingAnchorId}
               isStale={reviewStale}
@@ -2844,6 +2872,31 @@ export function ContractEditor({
           onOpenChange={setShareDialogOpen}
         />
       )}
+      {/* Left-margin quick summary card — shown after party confirmation */}
+      {showQuickSummaryCard && !showCompletionCard && quickScanData && editor && (() => {
+        const CARD_WIDTH = 320;
+        const GAP = 12;
+        const page = editor.view.dom.querySelector(".editor-page") as HTMLElement | null;
+        const canvas = editor.view.dom.closest(".editor-canvas") as HTMLElement | null;
+        if (!page) return null;
+        const pageRect = page.getBoundingClientRect();
+        const canvasRect = canvas?.getBoundingClientRect();
+        const idealLeft = pageRect.left - CARD_WIDTH - GAP;
+        const left = Math.max(12, idealLeft);
+        const canvasTop = canvasRect?.top ?? 120;
+        const canvasHeight = canvasRect?.height ?? (window.innerHeight - canvasTop);
+        return (
+          <AIQuickSummaryCard
+            quickScan={quickScanData}
+            reviewStatus={reviewStatus}
+            onAnalyze={analyzeReview}
+            onDismiss={() => setShowQuickSummaryCard(false)}
+            left={left}
+            canvasTop={canvasTop}
+            canvasHeight={canvasHeight}
+          />
+        );
+      })()}
       {/* Left-margin completion card — shown after fresh analysis completes */}
       {showCompletionCard && !analysisBubbleData && reviewCounts && editor && (() => {
         // Compute left position: same logic as the bubble — left of the first page.
@@ -2871,6 +2924,7 @@ export function ContractEditor({
           dismissedFindings={dismissedFindings}
           onApply={handleApplyFinding}
           onDismiss={handleBubbleDismiss}
+          onReopen={handleBubbleReopen}
           onClose={handleCloseAnalysisBubble}
           contractId={contractId}
           contractType={quickScanData?.contractType ?? null}

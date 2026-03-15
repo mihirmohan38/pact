@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Check, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -35,8 +35,6 @@ interface PartyConfirmationDialogProps {
   onConfirm: () => void;
   /** Called after user confirms parties (PATCH succeeded) */
   onPartiesConfirmed?: () => void;
-  /** Open the AI Review panel to show the quick scan summary */
-  onViewQuickSummary?: () => void;
   /** Called when quick scan data arrives (so parent can update AI panel) */
   onQuickScanReady?: (data: QuickScanResult) => void;
 }
@@ -54,7 +52,6 @@ export function PartyConfirmationDialog({
   existingContractType,
   onConfirm,
   onPartiesConfirmed,
-  onViewQuickSummary,
   onQuickScanReady,
 }: PartyConfirmationDialogProps) {
   // ── State ───────────────────────────────────────────────────────────────────
@@ -66,14 +63,24 @@ export function PartyConfirmationDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [canvasTop, setCanvasTop] = useState(140); // fallback: header + menu + toolbar ≈ 120px + 20px margin
 
   const pollStartRef = useRef(Date.now());
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
 
-  // ── Fade-in on mount ──────────────────────────────────────────────────────
+  // ── Fade-in on mount + measure canvas position ─────────────────────────
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setVisible(true));
+    const raf = requestAnimationFrame(() => {
+      setVisible(true);
+      // Measure the .editor-canvas to position the card below the toolbar
+      const canvas = cardRef.current?.closest(".editor-canvas") as HTMLElement | null;
+      if (canvas) {
+        const rect = canvas.getBoundingClientRect();
+        setCanvasTop(rect.top + 24); // 24px margin from top of canvas
+      }
+    });
     return () => cancelAnimationFrame(raf);
   }, []);
 
@@ -199,8 +206,10 @@ export function PartyConfirmationDialog({
 
   return (
     <div
-      className="absolute left-6 top-6 z-30 w-[340px] rounded-xl border border-border bg-white shadow-lg transition-all duration-300 ease-out"
+      ref={cardRef}
+      className="fixed left-6 z-50 w-[340px] rounded-xl border border-border bg-white shadow-lg transition-all duration-300 ease-out"
       style={{
+        top: `${canvasTop}px`,
         opacity: visible ? 1 : 0,
         transform: visible ? "translateY(0)" : "translateY(-8px)",
       }}
@@ -231,18 +240,6 @@ export function PartyConfirmationDialog({
                 <X size={14} strokeWidth={2} />
               </button>
             </div>
-            {onViewQuickSummary && (
-              <button
-                onClick={() => {
-                  onViewQuickSummary();
-                  onConfirm();
-                }}
-                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground hover:border-foreground/20"
-              >
-                <Sparkles size={12} strokeWidth={2} />
-                View AI summary
-              </button>
-            )}
           </div>
         ) : (
         <>
