@@ -1,0 +1,1560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pact Voice & Tone Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:             #F4F0EB;
+  --surface:        #FDFBF7;
+  --primary:        #1B4332;
+  --primary-light:  #2D6A4F;
+  --primary-hover:  #143528;
+  --coral:          #E8725C;
+  --coral-light:    #F4A899;
+  --coral-bg:       rgba(232, 114, 92, 0.08);
+  --green-bg:       rgba(27, 67, 50, 0.06);
+  --green-border:   rgba(27, 67, 50, 0.15);
+  --gray-bg:        rgba(120, 113, 108, 0.06);
+  --gray-border:    rgba(120, 113, 108, 0.15);
+  --text-primary:   #1C1917;
+  --text-secondary: #78716C;
+  --text-tertiary:  #A8A29E;
+  --border:         #E7E5E4;
+  --border-light:   #F0EEEB;
+  --shadow-warm:    rgba(160, 120, 80, 0.10);
+  --shadow-warm-md: rgba(160, 120, 80, 0.16);
+
+  --font-serif:     'Lora', Georgia, serif;
+  --font-sans:      'Inter', -apple-system, sans-serif;
+  --font-mono:      'JetBrains Mono', 'Fira Code', monospace;
+  --font-hand:      'Caveat', cursive;
+
+  --radius-sm:      6px;
+  --radius-md:      10px;
+  --radius-lg:      14px;
+  --ease-smooth:    cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  color: var(--text-primary);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  position: relative;
+}
+
+/* Paper grain */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.08;
+  filter: url(#paperGrain);
+  background: transparent;
+  width: 100%;
+  height: 100%;
+}
+
+/* Ink drop */
+.ink-drop {
+  position: fixed;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(27, 67, 50, 0.15) 0%, rgba(27, 67, 50, 0.05) 60%, transparent 100%);
+  pointer-events: none;
+  z-index: 9998;
+  transform: translate(-50%, -50%) scale(0);
+  animation: inkDrop 300ms var(--ease-smooth) forwards;
+}
+@keyframes inkDrop {
+  0%   { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(3); opacity: 0; }
+}
+
+/* ── Sticky Nav ── */
+.sticky-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(244, 240, 235, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 40px;
+}
+.sticky-nav-inner {
+  max-width: 1080px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sticky-nav-inner::-webkit-scrollbar { display: none; }
+.sticky-nav a {
+  display: block;
+  padding: 14px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  transition: color 200ms, border-color 200ms;
+}
+.sticky-nav a:hover {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+/* ── Layout ── */
+.container {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+section {
+  padding: 80px 0;
+  border-bottom: 1px solid var(--border);
+}
+section:last-child { border-bottom: none; }
+
+/* ── Typography ── */
+h1 {
+  font-family: var(--font-serif);
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+h2 {
+  font-family: var(--font-serif);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+h3 {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+h4 {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary);
+  margin-bottom: 20px;
+}
+
+.subtitle {
+  font-size: 18px;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  max-width: 640px;
+}
+
+.section-intro {
+  font-size: 16px;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  max-width: 700px;
+  margin-bottom: 48px;
+}
+
+/* ── Hero ── */
+.hero {
+  padding: 120px 0 80px;
+  border-bottom: 1px solid var(--border);
+}
+.hero h1 { margin-bottom: 20px; }
+.hero .subtitle { margin-bottom: 32px; }
+.hero-personality {
+  display: inline-block;
+  font-family: var(--font-hand);
+  font-size: 22px;
+  color: var(--primary-light);
+  transform: rotate(-1deg);
+  margin-top: 8px;
+}
+
+/* ── Voice Trait Cards ── */
+.trait-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+}
+.trait-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 36px;
+  box-shadow: 0 2px 12px var(--shadow-warm);
+}
+.trait-card h3 {
+  margin-bottom: 4px;
+}
+.trait-desc {
+  font-size: 15px;
+  color: var(--text-secondary);
+  margin-bottom: 20px;
+}
+
+/* Spectrum slider */
+.spectrum {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 12px 16px;
+  background: var(--bg);
+  border-radius: var(--radius-sm);
+}
+.spectrum-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  min-width: 80px;
+}
+.spectrum-label.left { color: var(--primary); text-align: right; }
+.spectrum-label.right { color: var(--text-tertiary); text-align: left; }
+.spectrum-track {
+  flex: 1;
+  height: 4px;
+  background: linear-gradient(90deg, var(--primary) 0%, var(--border) 100%);
+  border-radius: 2px;
+  position: relative;
+}
+.spectrum-dot {
+  position: absolute;
+  top: 50%;
+  left: 30%;
+  width: 14px;
+  height: 14px;
+  background: var(--primary);
+  border: 3px solid var(--surface);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+}
+
+.example-good, .example-bad {
+  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.example-good {
+  background: var(--green-bg);
+  border-left: 3px solid var(--primary);
+  color: var(--text-primary);
+}
+.example-bad {
+  background: var(--coral-bg);
+  border-left: 3px solid var(--coral);
+  color: var(--text-secondary);
+}
+.example-mark {
+  font-weight: 700;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+
+/* ── Tone Map Cards ── */
+.tone-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.tone-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  box-shadow: 0 2px 12px var(--shadow-warm);
+}
+.tone-card h3 { margin-bottom: 4px; }
+.tone-keywords {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+}
+.tone-examples {
+  list-style: none;
+  margin-bottom: 16px;
+}
+.tone-examples li {
+  font-size: 14px;
+  padding: 8px 12px;
+  background: var(--green-bg);
+  border-radius: var(--radius-sm);
+  margin-bottom: 6px;
+  color: var(--text-primary);
+}
+.tone-examples li::before {
+  content: '\2713';
+  color: var(--primary);
+  font-weight: 700;
+  margin-right: 8px;
+}
+.tone-toofar {
+  font-size: 13px;
+  padding: 8px 12px;
+  background: var(--coral-bg);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.tone-toofar::before {
+  content: '\2717';
+  color: var(--coral);
+  font-weight: 700;
+  margin-right: 8px;
+}
+.tone-note {
+  font-family: var(--font-hand);
+  font-size: 16px;
+  color: var(--primary-light);
+  margin-top: 10px;
+}
+
+/* ── Three Column Table ── */
+.three-col-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: 0 2px 12px var(--shadow-warm);
+}
+.three-col-table thead th {
+  background: var(--primary);
+  color: white;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 14px 18px;
+  text-align: left;
+}
+.three-col-table thead th:first-child { border-radius: 0; }
+.three-col-table thead th:last-child { border-radius: 0; }
+.three-col-table tbody tr { transition: background 150ms; }
+.three-col-table tbody tr:hover { background: rgba(27, 67, 50, 0.02); }
+.three-col-table tbody tr:nth-child(even) { background: var(--surface); }
+.three-col-table tbody tr:nth-child(even):hover { background: rgba(27, 67, 50, 0.04); }
+.three-col-table td {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-light);
+  vertical-align: top;
+  line-height: 1.5;
+}
+.three-col-table td:first-child {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  min-width: 140px;
+}
+.col-corporate {
+  color: var(--text-tertiary);
+  font-style: italic;
+}
+.col-pact {
+  color: var(--primary);
+  font-weight: 500;
+}
+.col-toofar {
+  color: var(--coral);
+  font-size: 13px;
+}
+
+/* ── Rule Cards ── */
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.rule-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  box-shadow: 0 2px 12px var(--shadow-warm);
+}
+.rule-card h3 {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  margin-bottom: 12px;
+}
+.rule-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--primary);
+  color: white;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 50%;
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+.rule-examples {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ── Dictionary Table ── */
+.dict-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: 0 2px 12px var(--shadow-warm);
+}
+.dict-table thead th {
+  background: var(--primary);
+  color: white;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 14px 18px;
+  text-align: left;
+}
+.dict-table tbody tr:nth-child(even) { background: var(--surface); }
+.dict-table td {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-light);
+  vertical-align: top;
+}
+.dict-table td:first-child {
+  font-weight: 600;
+  color: var(--primary);
+}
+.dict-table td:nth-child(2) {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+.dict-table td:nth-child(3) {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* ── Mascot section ── */
+.mascot-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.mascot-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  box-shadow: 0 2px 12px var(--shadow-warm);
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+.mascot-icon {
+  width: 56px;
+  height: 56px;
+  background: var(--green-bg);
+  border: 2px solid var(--green-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  flex-shrink: 0;
+}
+.mascot-text { flex: 1; }
+.mascot-text .main-msg {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+.mascot-text .hint-msg {
+  font-family: var(--font-hand);
+  font-size: 17px;
+  color: var(--primary-light);
+}
+.mascot-text .context-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  margin-bottom: 8px;
+}
+
+/* ── Email samples ── */
+.email-sample {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 4px 20px var(--shadow-warm-md);
+  max-width: 520px;
+}
+.email-header {
+  background: var(--primary);
+  color: white;
+  padding: 24px 32px;
+  text-align: center;
+}
+.email-header .logo-text {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.email-body {
+  padding: 32px;
+  font-size: 15px;
+  color: var(--text-primary);
+  line-height: 1.7;
+}
+.email-body p { margin-bottom: 16px; }
+.email-cta {
+  display: inline-block;
+  background: var(--primary);
+  color: white;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 12px 28px;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  margin: 8px 0 16px;
+}
+.email-footer {
+  padding: 20px 32px;
+  border-top: 1px solid var(--border-light);
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+.email-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-top: 32px;
+}
+
+/* ── Formatting rules ── */
+.format-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.format-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+.format-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  min-width: 120px;
+}
+.format-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.format-value.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+/* ── Accessibility list ── */
+.access-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.access-list li {
+  font-size: 15px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.access-list li::before {
+  content: '\2022';
+  color: var(--primary);
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* ── Quick Ref Card ── */
+.quick-ref {
+  background: var(--surface);
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-lg);
+  padding: 48px;
+  box-shadow: 0 4px 24px var(--shadow-warm-md);
+  position: relative;
+}
+.quick-ref::before {
+  content: 'QUICK REFERENCE';
+  position: absolute;
+  top: -12px;
+  left: 40px;
+  background: var(--primary);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 4px 16px;
+  border-radius: 4px;
+}
+.quick-ref h3 {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  margin-bottom: 28px;
+}
+.qr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+}
+.qr-section h4 {
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.qr-section ul {
+  list-style: none;
+  font-size: 14px;
+}
+.qr-section ul li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-light);
+  color: var(--text-secondary);
+}
+.qr-test {
+  margin-top: 32px;
+  padding: 20px 24px;
+  background: var(--green-bg);
+  border-radius: var(--radius-md);
+  border-left: 4px solid var(--primary);
+}
+.qr-test p {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-style: italic;
+  color: var(--primary);
+}
+
+/* Responsive */
+@media (max-width: 860px) {
+  .container { padding: 0 24px; }
+  h1 { font-size: 40px; }
+  h2 { font-size: 28px; }
+  .trait-grid, .tone-grid, .mascot-grid, .email-grid, .rule-examples, .format-grid, .qr-grid {
+    grid-template-columns: 1fr;
+  }
+  .three-col-table { font-size: 13px; }
+  section { padding: 56px 0; }
+}
+</style>
+</head>
+<body>
+
+<!-- Paper grain SVG filter -->
+<svg style="position:absolute;width:0;height:0">
+  <filter id="paperGrain">
+    <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="4" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+</svg>
+
+<!-- ── Sticky Nav ── -->
+<nav class="sticky-nav">
+  <div class="sticky-nav-inner">
+    <a href="#voice">Voice</a>
+    <a href="#tone">Tone</a>
+    <a href="#examples">Examples</a>
+    <a href="#buttons">Buttons & Labels</a>
+    <a href="#headings">Headings</a>
+    <a href="#numbers">Numbers</a>
+    <a href="#mascot">Mascot</a>
+    <a href="#email">Email</a>
+    <a href="#dictionary">Dictionary</a>
+    <a href="#accessibility">Accessibility</a>
+    <a href="#quickref">Quick Ref</a>
+  </div>
+</nav>
+
+<!-- ── 1. Hero ── -->
+<header class="hero">
+  <div class="container">
+    <h4>Pact Content Guide</h4>
+    <h1>Voice & Tone Guide</h1>
+    <p class="subtitle">
+      How we talk. Every word should feel like it was written by a human who actually uses this product.
+    </p>
+    <span class="hero-personality">
+      "The dependable colleague who's fun to be around.<br>
+      Serious when needed, adds a splash of life to boring corporate.<br>
+      Quirky yet professional."
+    </span>
+  </div>
+</header>
+
+<!-- ── 2. The Voice ── -->
+<section id="voice">
+  <div class="container">
+    <h4>Who Pact Is</h4>
+    <h2>The Voice</h2>
+    <p class="section-intro">
+      Voice is <em>who you are</em>. It doesn't change whether you're writing an error message or a landing page headline. These four traits define every word Pact says.
+    </p>
+
+    <div class="trait-grid">
+
+      <!-- Trait 1 -->
+      <div class="trait-card">
+        <h3>Confident, not arrogant</h3>
+        <p class="trait-desc">We know our product is good. We don't need to oversell.</p>
+        <div class="spectrum">
+          <span class="spectrum-label left">Confident</span>
+          <div class="spectrum-track"><div class="spectrum-dot" style="left:30%"></div></div>
+          <span class="spectrum-label right">Arrogant</span>
+        </div>
+        <div class="example-good">
+          <span class="example-mark">Yes</span>
+          "Review any contract in 90 seconds"
+        </div>
+        <div class="example-bad">
+          <span class="example-mark">No</span>
+          "The world's most advanced AI-powered contract intelligence platform"
+        </div>
+      </div>
+
+      <!-- Trait 2 -->
+      <div class="trait-card">
+        <h3>Warm, not cutesy</h3>
+        <p class="trait-desc">We're friendly and human. We're not a cartoon.</p>
+        <div class="spectrum">
+          <span class="spectrum-label left">Warm</span>
+          <div class="spectrum-track"><div class="spectrum-dot" style="left:28%"></div></div>
+          <span class="spectrum-label right">Cutesy</span>
+        </div>
+        <div class="example-good">
+          <span class="example-mark">Yes</span>
+          "Got it. Your contract is ready."
+        </div>
+        <div class="example-bad">
+          <span class="example-mark">No</span>
+          "Yay! Your contract just landed, friend!"
+        </div>
+      </div>
+
+      <!-- Trait 3 -->
+      <div class="trait-card">
+        <h3>Clear, not dumbed-down</h3>
+        <p class="trait-desc">We explain things simply without being condescending. Our users are smart.</p>
+        <div class="spectrum">
+          <span class="spectrum-label left">Clear</span>
+          <div class="spectrum-track"><div class="spectrum-dot" style="left:25%"></div></div>
+          <span class="spectrum-label right">Dumbed-down</span>
+        </div>
+        <div class="example-good">
+          <span class="example-mark">Yes</span>
+          "This clause limits your liability to fees paid in the last 12 months."
+        </div>
+        <div class="example-bad">
+          <span class="example-mark">No</span>
+          "This legal-sounding thing basically means they won't pay you much if something goes wrong"
+        </div>
+      </div>
+
+      <!-- Trait 4 -->
+      <div class="trait-card">
+        <h3>Helpful, not pushy</h3>
+        <p class="trait-desc">We guide, we don't nag. We suggest, we don't mandate.</p>
+        <div class="spectrum">
+          <span class="spectrum-label left">Helpful</span>
+          <div class="spectrum-track"><div class="spectrum-dot" style="left:30%"></div></div>
+          <span class="spectrum-label right">Pushy</span>
+        </div>
+        <div class="example-good">
+          <span class="example-mark">Yes</span>
+          "You might want to review this clause &mdash; similar terms were flagged in 3 past contracts."
+        </div>
+        <div class="example-bad">
+          <span class="example-mark">No</span>
+          "WARNING: This clause MUST be reviewed immediately!"
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ── 3. The Tone ── -->
+<section id="tone">
+  <div class="container">
+    <h4>How Pact Adapts</h4>
+    <h2>The Tone Map</h2>
+    <p class="section-intro">
+      Tone shifts based on the situation. The voice stays the same &mdash; confident, warm, clear, helpful &mdash; but the emotional register changes depending on what the user is experiencing.
+    </p>
+
+    <div class="tone-grid">
+
+      <!-- Celebration -->
+      <div class="tone-card">
+        <h3>Celebration</h3>
+        <p class="tone-keywords">Warm + satisfied. Brief.</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Contract signed, review complete, export done.</p>
+        <ul class="tone-examples">
+          <li>"Done! 12 findings across 4 categories."</li>
+          <li>"Contract signed by all parties."</li>
+        </ul>
+        <div class="tone-toofar">"WOOHOO! You did it!!!"</div>
+      </div>
+
+      <!-- Guidance -->
+      <div class="tone-card">
+        <h3>Guidance</h3>
+        <p class="tone-keywords">Patient + encouraging. A little playful.</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Onboarding, first-time features, tooltips.</p>
+        <ul class="tone-examples">
+          <li>"First time? Upload any .docx and we'll handle the rest."</li>
+          <li>"Pro tip: Cmd+K opens everything."</li>
+        </ul>
+        <div class="tone-toofar">"OMG welcome! You're gonna LOVE this feature!"</div>
+        <p class="tone-note">Caveat font allowed here for handwritten hints.</p>
+      </div>
+
+      <!-- Neutral -->
+      <div class="tone-card">
+        <h3>Neutral</h3>
+        <p class="tone-keywords">Crisp + efficient. No personality.</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Routine actions, confirmations, micro-feedback.</p>
+        <ul class="tone-examples">
+          <li>"Saved"</li>
+          <li>"Comment added"</li>
+          <li>"3 changes accepted"</li>
+        </ul>
+        <div class="tone-toofar">"Your comment has been successfully posted!"</div>
+      </div>
+
+      <!-- Caution -->
+      <div class="tone-card">
+        <h3>Caution</h3>
+        <p class="tone-keywords">Direct + clear. Empathetic, not alarming.</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Destructive actions, warnings, limits.</p>
+        <ul class="tone-examples">
+          <li>"This will permanently delete the contract and all its history. This can't be undone."</li>
+          <li>"This contract is over 150,000 characters. Analysis may take longer than usual."</li>
+        </ul>
+        <div class="tone-toofar">"Whoa, careful! This is a BIG contract!"</div>
+      </div>
+
+      <!-- Error -->
+      <div class="tone-card">
+        <h3>Error</h3>
+        <p class="tone-keywords">Honest + helpful. Take responsibility.</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Something broke, a request failed.</p>
+        <ul class="tone-examples">
+          <li>"Something went wrong on our end. Try again, and if it keeps happening, we're looking into it."</li>
+          <li>"We couldn't reach the server. Check your connection and try again."</li>
+        </ul>
+        <div class="tone-toofar">"Oopsie! Looks like we hit a snag!"</div>
+      </div>
+
+      <!-- Empty -->
+      <div class="tone-card">
+        <h3>Empty</h3>
+        <p class="tone-keywords">Inviting + motivating. Mascot appears.</p>
+        <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Nothing here yet &mdash; first time or zero results.</p>
+        <ul class="tone-examples">
+          <li>"No contracts yet. Upload your first one and we'll get to work."</li>
+          <li>"No findings. That's either very good or very suspicious."</li>
+        </ul>
+        <div class="tone-toofar">"It's lonely in here! Feed me a contract!"</div>
+        <p class="tone-note">A touch of humor is allowed but optional.</p>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ── 4. Three-Column Table ── -->
+<section id="examples">
+  <div class="container">
+    <h4>The Core Reference</h4>
+    <h2>The Three-Column Test</h2>
+    <p class="section-intro">
+      20 real UI situations. For every piece of copy, find the sweet spot between corporate stiffness and personality overdose.
+    </p>
+
+    <div style="overflow-x:auto;">
+    <table class="three-col-table">
+      <thead>
+        <tr>
+          <th>Context</th>
+          <th style="color:rgba(255,255,255,0.6)">Corporate</th>
+          <th>Pact</th>
+          <th style="color:rgba(255,255,255,0.6)">Too Far</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Upload success</td>
+          <td class="col-corporate">"Document uploaded successfully"</td>
+          <td class="col-pact">"Got it. Your contract is ready for review."</td>
+          <td class="col-toofar">"Woohoo! Contract uploaded, bestie!"</td>
+        </tr>
+        <tr>
+          <td>Login error</td>
+          <td class="col-corporate">"Error: Invalid credentials"</td>
+          <td class="col-pact">"That login didn't work. Try again?"</td>
+          <td class="col-toofar">"Oopsie! Wrong password, silly!"</td>
+        </tr>
+        <tr>
+          <td>Empty contracts</td>
+          <td class="col-corporate">"No documents found"</td>
+          <td class="col-pact">"No contracts yet. Upload one to get started."</td>
+          <td class="col-toofar">"It's lonely in here! Feed me a contract!"</td>
+        </tr>
+        <tr>
+          <td>AI analyzing</td>
+          <td class="col-corporate">"Processing document..."</td>
+          <td class="col-pact">"Reading the fine print..."</td>
+          <td class="col-toofar">"Our AI hamster is running on its wheel!"</td>
+        </tr>
+        <tr>
+          <td>AI complete</td>
+          <td class="col-corporate">"Analysis complete. 12 findings detected."</td>
+          <td class="col-pact">"Done. Found 12 things worth looking at."</td>
+          <td class="col-toofar">"BOOM! 12 issues found! Let's gooo!"</td>
+        </tr>
+        <tr>
+          <td>High risk finding</td>
+          <td class="col-corporate">"Critical risk identified in Section 7.2"</td>
+          <td class="col-pact">"High risk: Section 7.2 has an unlimited liability clause."</td>
+          <td class="col-toofar">"RED ALERT! Section 7.2 is DANGEROUS!"</td>
+        </tr>
+        <tr>
+          <td>Accept redline</td>
+          <td class="col-corporate">"Change accepted"</td>
+          <td class="col-pact">"Accepted"</td>
+          <td class="col-toofar">"Nice choice!"</td>
+        </tr>
+        <tr>
+          <td>Reject redline</td>
+          <td class="col-corporate">"Change rejected"</td>
+          <td class="col-pact">"Rejected"</td>
+          <td class="col-toofar">"Buh-bye, change!"</td>
+        </tr>
+        <tr>
+          <td>Delete contract</td>
+          <td class="col-corporate">"Are you sure you want to delete?"</td>
+          <td class="col-pact">"Delete this contract? This can't be undone."</td>
+          <td class="col-toofar">"Yeet this contract into the void?"</td>
+        </tr>
+        <tr>
+          <td>Save</td>
+          <td class="col-corporate">"Document saved"</td>
+          <td class="col-pact">"Saved"</td>
+          <td class="col-toofar">"All safe and sound!"</td>
+        </tr>
+        <tr>
+          <td>Share invite sent</td>
+          <td class="col-corporate">"Invitation sent successfully"</td>
+          <td class="col-pact">"Invite sent to sarah@acme.com"</td>
+          <td class="col-toofar">"Sarah's gonna love this!"</td>
+        </tr>
+        <tr>
+          <td>Comment added</td>
+          <td class="col-corporate">"Comment posted"</td>
+          <td class="col-pact">"Comment added"</td>
+          <td class="col-toofar">"Your thoughts have been immortalized!"</td>
+        </tr>
+        <tr>
+          <td>Export complete</td>
+          <td class="col-corporate">"Export complete. File ready for download."</td>
+          <td class="col-pact">"Your .docx is ready. Download it below."</td>
+          <td class="col-toofar">"Ta-da! Here's your fancy document!"</td>
+        </tr>
+        <tr>
+          <td>Session timeout</td>
+          <td class="col-corporate">"Your session has expired"</td>
+          <td class="col-pact">"You've been signed out. Sign back in to continue."</td>
+          <td class="col-toofar">"Looks like you took a nap! Welcome back!"</td>
+        </tr>
+        <tr>
+          <td>No search results</td>
+          <td class="col-corporate">"0 results"</td>
+          <td class="col-pact">"Nothing matched. Try a broader search?"</td>
+          <td class="col-toofar">"Nada! Zilch! Zero! Try again!"</td>
+        </tr>
+        <tr>
+          <td>First review prompt</td>
+          <td class="col-corporate">"Click to start AI review"</td>
+          <td class="col-pact">"Ready when you are. Hit the sparkle to start."</td>
+          <td class="col-toofar">"Smash that sparkle button!!!"</td>
+        </tr>
+        <tr>
+          <td>Bulk accept</td>
+          <td class="col-corporate">"N changes accepted"</td>
+          <td class="col-pact">"All 7 changes accepted"</td>
+          <td class="col-toofar">"Accepted ALL the things!"</td>
+        </tr>
+        <tr>
+          <td>Loading contract</td>
+          <td class="col-corporate">"Loading..."</td>
+          <td class="col-pact">"Opening your contract..."</td>
+          <td class="col-toofar">"Dusting off the parchment..."</td>
+        </tr>
+        <tr>
+          <td>Feature locked</td>
+          <td class="col-corporate">"This feature requires a paid plan"</td>
+          <td class="col-pact">"This is a Pro feature. Upgrade to unlock it."</td>
+          <td class="col-toofar">"Pay up to unlock the good stuff!"</td>
+        </tr>
+        <tr>
+          <td>Welcome back</td>
+          <td class="col-corporate">"Welcome"</td>
+          <td class="col-pact">"Welcome back, Mihir"</td>
+          <td class="col-toofar">"OMG you're back! We missed you SO much!"</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
+
+<!-- ── 5. Button & Label Copywriting ── -->
+<section id="buttons">
+  <div class="container">
+    <h4>Copywriting Rules</h4>
+    <h2>Buttons & Labels</h2>
+    <p class="section-intro">
+      Every button, label, and confirmation message follows these five rules. No exceptions.
+    </p>
+
+    <div class="rule-list">
+
+      <div class="rule-card">
+        <h3><span class="rule-number">1</span> Verbs the user wants to do, not verbs we want them to do</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> "Review your first contract"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Get started"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Upload contract"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Submit"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "See how it works"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Learn more"</div>
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3><span class="rule-number">2</span> Be specific over generic</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> "Invite teammate"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Share"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Download .docx"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Export"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Delete contract"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Remove"</div>
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3><span class="rule-number">3</span> Confirm actions, don't celebrate them</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> "Saved"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Successfully saved!"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Accepted"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Change accepted successfully!"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Sent"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Your invitation has been sent!"</div>
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3><span class="rule-number">4</span> Error messages offer a next step</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> "Couldn't save. Check your connection and try again."</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Save failed."</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "File too large (max 50MB). Try a smaller file."</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Error: File exceeds size limit."</div>
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3><span class="rule-number">5</span> Loading messages can have personality (sparingly)</h3>
+        <p style="font-size:14px;color:var(--text-secondary);margin:8px 0 12px;">Only for waits longer than 3 seconds. Short waits get no text, just a spinner.</p>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Rotate</span> "Reading the fine print..."</div>
+          <div class="example-good"><span class="example-mark">Rotate</span> "Checking for gotchas..."</div>
+          <div class="example-good"><span class="example-mark">Rotate</span> "Flagging what matters..."</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Our AI is working its magic!"</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ── 6. Heading & Title Copywriting ── -->
+<section id="headings">
+  <div class="container">
+    <h4>Copywriting Rules</h4>
+    <h2>Headings & Titles</h2>
+    <p class="section-intro">
+      Rules for page titles, section headers, and marketing headlines.
+    </p>
+
+    <div class="rule-list">
+
+      <div class="rule-card">
+        <h3>Landing page headlines: Problem-aware, specific, confident</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> "Review any contract in 90 seconds" &mdash; specific, measurable</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Your negotiation memory, built over time" &mdash; unique value</div>
+          <div class="example-bad"><span class="example-mark">No</span> "The future of contract management" &mdash; generic, says nothing</div>
+          <div class="example-bad"><span class="example-mark">No</span> "AI-powered contract intelligence platform" &mdash; jargon soup</div>
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3>Product page titles: Descriptive, not clever</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> "Contracts"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Your Documents"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "AI Review"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Smart Analysis"</div>
+          <div class="example-good"><span class="example-mark">Yes</span> "Team Settings"</div>
+          <div class="example-bad"><span class="example-mark">No</span> "Your Workspace Configuration"</div>
+        </div>
+      </div>
+
+      <div class="rule-card">
+        <h3>Section eyebrows: Category labels, not slogans</h3>
+        <div class="rule-examples">
+          <div class="example-good"><span class="example-mark">Yes</span> <span style="font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;">HOW IT WORKS</span></div>
+          <div class="example-good"><span class="example-mark">Yes</span> <span style="font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;">BUILT FOR LEGAL TEAMS</span></div>
+          <div class="example-bad"><span class="example-mark">No</span> <span style="font-size:11px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;">THE MAGIC HAPPENS HERE</span></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ── 7. Numbers & Data Formatting ── -->
+<section id="numbers">
+  <div class="container">
+    <h4>Formatting Standards</h4>
+    <h2>Numbers & Data</h2>
+    <p class="section-intro">
+      Consistent formatting builds trust. These rules cover every number, date, and measurement in the product.
+    </p>
+
+    <div class="format-grid">
+      <div class="format-item">
+        <span class="format-label">Large numbers</span>
+        <span class="format-value"><span class="mono">2.4s</span> not "2.4 seconds" &mdash; compact in stats</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Counts</span>
+        <span class="format-value">"12 findings" not "12 Findings" &mdash; no random caps</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Percentages</span>
+        <span class="format-value"><span class="mono">73% risk score</span> &mdash; always include the unit</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Dates</span>
+        <span class="format-value">Mar 14, 2026 &mdash; not 2026-03-14 or 03/14/2026</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Relative time</span>
+        <span class="format-value">"2 hours ago" for recent activity</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Absolute time</span>
+        <span class="format-value">Mar 14 at 3:22 PM &mdash; for older items</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">File sizes</span>
+        <span class="format-value"><span class="mono">4.2 MB</span> &mdash; always with a space</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Clause references</span>
+        <span class="format-value mono">&sect; 7.2</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Contract counts</span>
+        <span class="format-value">"3 contracts" not "3 Documents"</span>
+      </div>
+      <div class="format-item">
+        <span class="format-label">Version numbers</span>
+        <span class="format-value mono">v2.4</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── 8. The Mascot's Voice ── -->
+<section id="mascot">
+  <div class="container">
+    <h4>Mascot Guidelines</h4>
+    <h2>The Mascot's Voice</h2>
+    <p class="section-intro">
+      When the mascot appears (empty states, onboarding, loading), the accompanying text follows specific rules: first person plural ("we"), short sentences (max 12 words per line), one idea per line, and always a clear next action.
+    </p>
+
+    <div class="mascot-grid">
+
+      <div class="mascot-card">
+        <div class="mascot-icon">&#x1F937;</div>
+        <div class="mascot-text">
+          <div class="context-label">Empty contracts</div>
+          <div class="main-msg">"No contracts yet. Upload one to get started."</div>
+          <div class="hint-msg">"any .docx works!"</div>
+        </div>
+      </div>
+
+      <div class="mascot-card">
+        <div class="mascot-icon">&#x1F4AD;</div>
+        <div class="mascot-text">
+          <div class="context-label">AI thinking</div>
+          <div class="main-msg">"Reviewing your contract..."</div>
+          <div class="hint-msg">"reading the fine print"</div>
+        </div>
+      </div>
+
+      <div class="mascot-card">
+        <div class="mascot-icon">&#x2728;</div>
+        <div class="mascot-text">
+          <div class="context-label">First time AI</div>
+          <div class="main-msg">"Ready when you are."</div>
+          <div class="hint-msg">"takes about 90 seconds"</div>
+        </div>
+      </div>
+
+      <div class="mascot-card">
+        <div class="mascot-icon">&#x26A0;</div>
+        <div class="mascot-text">
+          <div class="context-label">Error</div>
+          <div class="main-msg">"Something went wrong. Try again?"</div>
+          <div class="hint-msg" style="color:var(--text-tertiary);font-size:13px;font-family:var(--font-sans);">Mascot stays neutral &mdash; we don't guilt-trip with sad faces.</div>
+        </div>
+      </div>
+
+      <div class="mascot-card" style="grid-column: 1 / -1; max-width: 520px;">
+        <div class="mascot-icon">&#x2705;</div>
+        <div class="mascot-text">
+          <div class="context-label">Success</div>
+          <div class="main-msg">"All done. 12 findings to review."</div>
+          <div class="hint-msg">"click any finding to jump to it"</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ── 9. Email & Notification Copy ── -->
+<section id="email">
+  <div class="container">
+    <h4>Communication</h4>
+    <h2>Email & Notification Copy</h2>
+    <p class="section-intro">
+      Subject lines tell users what happened. Email bodies start with the action, not a greeting. One clear CTA. Three sentences max for transactional emails.
+    </p>
+
+    <div class="rule-card" style="margin-bottom:24px;">
+      <h3>Subject line rules</h3>
+      <div class="rule-examples">
+        <div class="example-good"><span class="example-mark">Yes</span> "[Name] shared a contract with you on Pact"</div>
+        <div class="example-bad"><span class="example-mark">No</span> "You have a new document"</div>
+        <div class="example-good"><span class="example-mark">Yes</span> "3 new comments on Acme MSA"</div>
+        <div class="example-bad"><span class="example-mark">No</span> "Notification: Comments received"</div>
+      </div>
+    </div>
+
+    <div class="rule-card" style="margin-bottom:40px;">
+      <h3>Email body rules</h3>
+      <ul style="list-style:none;font-size:14px;color:var(--text-secondary);margin-top:8px;">
+        <li style="padding:6px 0;border-bottom:1px solid var(--border-light);">Start with what happened, not a greeting</li>
+        <li style="padding:6px 0;border-bottom:1px solid var(--border-light);">One clear CTA button</li>
+        <li style="padding:6px 0;border-bottom:1px solid var(--border-light);">Short &mdash; 3 sentences max for transactional emails</li>
+        <li style="padding:6px 0;">Sign off: "&mdash; The Pact team" (not "Best regards, The Pact Team")</li>
+      </ul>
+    </div>
+
+    <div class="email-grid">
+
+      <!-- Sample Email 1: Share invite -->
+      <div class="email-sample">
+        <div class="email-header">
+          <span class="logo-text">Pact</span>
+        </div>
+        <div class="email-body">
+          <p><strong>Sarah Chen</strong> shared a contract with you.</p>
+          <p style="color:var(--text-secondary);font-size:14px;">Acme Corp &mdash; Master Services Agreement</p>
+          <a class="email-cta" href="#">Open contract</a>
+          <p style="font-size:13px;color:var(--text-tertiary);">You can review, comment, and suggest changes directly in Pact.</p>
+        </div>
+        <div class="email-footer">
+          &mdash; The Pact team
+        </div>
+      </div>
+
+      <!-- Sample Email 2: Comment notification -->
+      <div class="email-sample">
+        <div class="email-header">
+          <span class="logo-text">Pact</span>
+        </div>
+        <div class="email-body">
+          <p><strong>3 new comments</strong> on Acme MSA</p>
+          <p style="color:var(--text-secondary);font-size:14px;">
+            James left a comment on &sect; 7.2 (Limitation of Liability):<br>
+            <span style="font-style:italic;">"Can we cap this at 2x fees instead?"</span>
+          </p>
+          <a class="email-cta" href="#">View comments</a>
+        </div>
+        <div class="email-footer">
+          &mdash; The Pact team
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ── 10. Terminology ── -->
+<section id="dictionary">
+  <div class="container">
+    <h4>Language Standards</h4>
+    <h2>The Pact Dictionary</h2>
+    <p class="section-intro">
+      What we call things and what we don't call things. Consistency here builds product identity.
+    </p>
+
+    <table class="dict-table">
+      <thead>
+        <tr>
+          <th>We say</th>
+          <th>We don't say</th>
+          <th>Why</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Contract</td>
+          <td>Document, File</td>
+          <td>We're specific about what we do</td>
+        </tr>
+        <tr>
+          <td>Review</td>
+          <td>Analyze, Process</td>
+          <td>Human word, not machine word</td>
+        </tr>
+        <tr>
+          <td>Finding</td>
+          <td>Issue, Alert, Warning</td>
+          <td>Neutral &mdash; not all findings are problems</td>
+        </tr>
+        <tr>
+          <td>Risk score</td>
+          <td>Risk level, Threat score</td>
+          <td>Score implies measurement, not judgment</td>
+        </tr>
+        <tr>
+          <td>Redline</td>
+          <td>Tracked change, Edit</td>
+          <td>Industry term our users know</td>
+        </tr>
+        <tr>
+          <td>Accept / Reject</td>
+          <td>Approve / Deny</td>
+          <td>Action words, not judgment words</td>
+        </tr>
+        <tr>
+          <td>Comment</td>
+          <td>Annotation, Note</td>
+          <td>Simplest word</td>
+        </tr>
+        <tr>
+          <td>Party</td>
+          <td>Side, Counterpart</td>
+          <td>Legal term</td>
+        </tr>
+        <tr>
+          <td>Clause</td>
+          <td>Section, Paragraph</td>
+          <td>Legal term</td>
+        </tr>
+        <tr>
+          <td>Upload</td>
+          <td>Import, Ingest</td>
+          <td>Human word</td>
+        </tr>
+        <tr>
+          <td>Teammate</td>
+          <td>User, Member</td>
+          <td>Human word</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ── 11. Content Accessibility ── -->
+<section id="accessibility">
+  <div class="container">
+    <h4>Inclusive Writing</h4>
+    <h2>Content Accessibility</h2>
+    <p class="section-intro">
+      Every word should be usable by everyone. These rules ensure our copy is readable, accessible, and inclusive.
+    </p>
+
+    <ul class="access-list">
+      <li>Maximum reading level: <strong>Grade 8</strong> (Flesch-Kincaid) for UI copy</li>
+      <li>All caps <strong>ONLY</strong> for eyebrow labels (11px), never for body text</li>
+      <li>Never use "please" in error messages &mdash; it sounds like begging</li>
+      <li>Never use "sorry" unless it's genuinely our fault</li>
+      <li>Avoid "just" &mdash; it minimizes ("just click here" becomes "click here")</li>
+      <li>Avoid gendered language</li>
+      <li>Screen reader text: all icons need <span style="font-family:var(--font-mono);font-size:13px;">aria-labels</span></li>
+      <li>Color is never the <strong>only</strong> indicator &mdash; always pair with text or icon</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ── 12. Quick Reference Card ── -->
+<section id="quickref" style="border-bottom:none;padding-bottom:120px;">
+  <div class="container">
+    <h4>At a Glance</h4>
+    <h2>Quick Reference Card</h2>
+    <p class="section-intro">
+      Pin this to your wall, bookmark this section, print it out. This is the summary.
+    </p>
+
+    <div class="quick-ref">
+      <h3>Pact Voice & Tone &mdash; Summary</h3>
+
+      <div class="qr-grid">
+        <div class="qr-section">
+          <h4>Voice (constant)</h4>
+          <ul>
+            <li><strong>Confident</strong>, not arrogant</li>
+            <li><strong>Warm</strong>, not cutesy</li>
+            <li><strong>Clear</strong>, not dumbed-down</li>
+            <li><strong>Helpful</strong>, not pushy</li>
+          </ul>
+        </div>
+        <div class="qr-section">
+          <h4>Tone (shifts by context)</h4>
+          <ul>
+            <li><strong>Celebration</strong> &mdash; warm, satisfied, brief</li>
+            <li><strong>Guidance</strong> &mdash; patient, encouraging, playful</li>
+            <li><strong>Neutral</strong> &mdash; crisp, efficient, no personality</li>
+            <li><strong>Caution</strong> &mdash; direct, clear, empathetic</li>
+            <li><strong>Error</strong> &mdash; honest, helpful, take responsibility</li>
+            <li><strong>Empty</strong> &mdash; inviting, motivating, mascot appears</li>
+          </ul>
+        </div>
+        <div class="qr-section">
+          <h4>5 Copywriting Rules</h4>
+          <ul>
+            <li>Use verbs the user wants to do</li>
+            <li>Be specific over generic</li>
+            <li>Confirm actions, don't celebrate them</li>
+            <li>Error messages offer a next step</li>
+            <li>Loading personality only for waits > 3s</li>
+          </ul>
+        </div>
+        <div class="qr-section">
+          <h4>Key Terms</h4>
+          <ul>
+            <li>Contract, not document</li>
+            <li>Finding, not issue or alert</li>
+            <li>Redline, not tracked change</li>
+            <li>Upload, not import</li>
+            <li>Teammate, not user</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="qr-test">
+        <p>"Would a real person say this to a colleague?"</p>
+        <p style="font-family:var(--font-sans);font-size:14px;font-style:normal;color:var(--text-secondary);margin-top:8px;">If yes, ship it. If no, rewrite it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Ink drop click effect -->
+<script>
+document.addEventListener('click', function(e) {
+  var drop = document.createElement('div');
+  drop.className = 'ink-drop';
+  drop.style.left = e.clientX + 'px';
+  drop.style.top = e.clientY + 'px';
+  document.body.appendChild(drop);
+  setTimeout(function() { drop.remove(); }, 350);
+});
+</script>
+
+</body>
+</html>

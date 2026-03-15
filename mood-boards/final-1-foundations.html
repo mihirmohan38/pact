@@ -1,0 +1,1464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pact Design System v2 — Part 1: Foundations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+/* ══════════════════════════════════════════════
+   Pact Design System v2 — Part 1: Foundations
+   Friendly & Dependable
+   ══════════════════════════════════════════════ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  /* Foundation */
+  --bg-paper:            #F4F0EB;
+  --bg-surface:          #FDFBF7;
+  --bg-white:            #FFFFFF;
+
+  /* Brand */
+  --color-primary:       #1B4332;
+  --color-primary-hover: #15372a;
+  --color-primary-light: #A3B18A;
+  --color-primary-lightest: #DAE4D0;
+
+  /* Personality */
+  --color-coral:         #E8725C;
+  --color-coral-light:   #FDE8E4;
+  --color-gold:          #B8860B;
+  --color-gold-light:    #FDF6E3;
+  --color-lavender:      #9B97D4;
+  --color-lavender-light:#EEEDF7;
+
+  /* Text */
+  --text-primary:        #1C1917;
+  --text-secondary:      #78716C;
+  --text-tertiary:       #A8A29E;
+  --text-quaternary:     #D6D3D1;
+
+  /* Borders */
+  --border-default:      #E7E5E4;
+  --border-subtle:       #F4F4F5;
+
+  /* Shadows */
+  --shadow-sm:  0 1px 3px rgba(120,100,80,0.08);
+  --shadow-md:  0 4px 12px rgba(120,100,80,0.10);
+  --shadow-lg:  0 8px 30px rgba(120,100,80,0.12);
+  --shadow-xl:  0 16px 50px rgba(120,100,80,0.14);
+
+  /* Fonts */
+  --font-serif: 'Lora', Georgia, serif;
+  --font-sans:  'Inter', -apple-system, sans-serif;
+  --font-mono:  'JetBrains Mono', 'Fira Code', monospace;
+  --font-hand:  'Caveat', cursive;
+
+  /* Radii */
+  --radius-sm:  6px;
+  --radius-md:  10px;
+  --radius-lg:  14px;
+  --radius-xl:  20px;
+
+  /* Motion */
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-paper);
+  color: var(--text-primary);
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  position: relative;
+}
+
+/* Paper grain overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.08;
+  filter: url(#paperGrain);
+  background: transparent;
+  width: 100%;
+  height: 100%;
+}
+
+/* Ink drop on click */
+.ink-drop {
+  position: fixed;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(27, 67, 50, 0.15) 0%, rgba(27, 67, 50, 0.05) 60%, transparent 100%);
+  pointer-events: none;
+  z-index: 9998;
+  transform: translate(-50%, -50%) scale(0);
+  animation: inkDrop 300ms var(--ease-smooth) forwards;
+}
+@keyframes inkDrop {
+  0%   { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+}
+
+/* ── Sticky Nav ── */
+.sticky-nav {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  background: rgba(244, 240, 235, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-default);
+  padding: 0 24px;
+}
+.sticky-nav-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  gap: 32px;
+}
+.sticky-nav-logo {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 18px;
+  color: var(--color-primary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sticky-nav-links {
+  display: flex;
+  gap: 8px;
+  list-style: none;
+}
+.sticky-nav-links a {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  transition: color 150ms, background 150ms;
+}
+.sticky-nav-links a:hover {
+  color: var(--color-primary);
+  background: rgba(27, 67, 50, 0.06);
+}
+.sticky-nav-part {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+/* ── Section Containers ── */
+.section {
+  padding: 96px 24px;
+}
+.section--paper   { background: var(--bg-paper); }
+.section--white   { background: var(--bg-white); }
+.section--surface { background: var(--bg-surface); }
+.section--primary {
+  background: var(--color-primary);
+  color: #FFFFFF;
+}
+.section-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* ── Section Headers ── */
+.section-eyebrow {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-primary);
+  margin-bottom: 16px;
+}
+.section--primary .section-eyebrow { color: var(--color-primary-light); }
+
+.section-title {
+  font-family: var(--font-serif);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+.section--primary .section-title { color: #FFFFFF; }
+
+.section-subtitle {
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  max-width: 640px;
+}
+.section--primary .section-subtitle { color: rgba(255,255,255,0.7); }
+
+.section-header {
+  margin-bottom: 64px;
+}
+
+/* ── Generic Helpers ── */
+.mt-24 { margin-top: 24px; }
+.mt-40 { margin-top: 40px; }
+.mt-48 { margin-top: 48px; }
+.mt-64 { margin-top: 64px; }
+.mb-8  { margin-bottom: 8px; }
+.mb-16 { margin-bottom: 16px; }
+.mb-24 { margin-bottom: 24px; }
+.mb-32 { margin-bottom: 32px; }
+.mb-48 { margin-bottom: 48px; }
+
+/* ══════════════════════════
+   SECTION 1: Overview / Hero
+   ══════════════════════════ */
+.hero {
+  padding: 120px 24px 96px;
+  text-align: center;
+}
+.hero-inner {
+  max-width: 800px;
+  margin: 0 auto;
+}
+.hero-title {
+  font-family: var(--font-serif);
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+.hero-subtitle {
+  font-size: 20px;
+  color: var(--text-secondary);
+  margin-bottom: 64px;
+  font-style: italic;
+  font-family: var(--font-serif);
+}
+.principles-list {
+  list-style: none;
+  max-width: 560px;
+  margin: 0 auto;
+  text-align: left;
+}
+.principles-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+.principles-list li:last-child { border-bottom: none; }
+.principle-num {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-primary);
+  background: var(--color-primary-lightest);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* ══════════════════════════
+   SECTION 2: Color System
+   ══════════════════════════ */
+
+/* Color Group */
+.color-group {
+  margin-bottom: 48px;
+}
+.color-group-title {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  margin-bottom: 24px;
+  color: var(--text-primary);
+}
+
+/* Color Swatch Row */
+.swatch-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.swatch-card {
+  background: var(--bg-white);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: box-shadow 200ms;
+}
+.swatch-card:hover {
+  box-shadow: var(--shadow-md);
+}
+.swatch-block {
+  height: 80px;
+  width: 100%;
+}
+.swatch-info {
+  padding: 12px 16px;
+}
+.swatch-name {
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.swatch-hex {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 2px;
+}
+.swatch-var {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-bottom: 6px;
+}
+.swatch-usage {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* Text Hierarchy */
+.text-tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.text-tier {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 24px;
+  align-items: baseline;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.text-tier:last-child { border-bottom: none; }
+.text-tier-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.text-tier-label .tier-hex {
+  display: block;
+  margin-top: 4px;
+}
+
+/* Shadow Demos */
+.shadow-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+}
+.shadow-card {
+  background: var(--bg-white);
+  border-radius: var(--radius-md);
+  padding: 32px 24px;
+  text-align: center;
+}
+.shadow-card-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-bottom: 8px;
+}
+.shadow-card-value {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-quaternary);
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+/* DO / DON'T Cards */
+.do-dont-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.do-dont-card {
+  border-radius: var(--radius-md);
+  padding: 20px 24px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.do-dont-card--do {
+  background: rgba(163, 177, 138, 0.12);
+  border: 1px solid rgba(163, 177, 138, 0.3);
+}
+.do-dont-card--dont {
+  background: rgba(232, 114, 92, 0.06);
+  border: 1px solid rgba(232, 114, 92, 0.2);
+}
+.do-dont-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.do-dont-card--do .do-dont-badge {
+  background: var(--color-primary-light);
+  color: #1B4332;
+}
+.do-dont-card--dont .do-dont-badge {
+  background: var(--color-coral);
+  color: #FFFFFF;
+}
+.do-dont-text {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+/* ══════════════════════════
+   SECTION 3: Typography
+   ══════════════════════════ */
+.type-specimen {
+  margin-bottom: 40px;
+  padding-bottom: 40px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.type-specimen:last-child { border-bottom: none; }
+.type-specimen-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.type-specimen-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  background: rgba(120, 100, 80, 0.06);
+  padding: 4px 10px;
+  border-radius: 4px;
+}
+.type-specimen-tag--name {
+  font-weight: 600;
+  color: var(--color-primary);
+  background: var(--color-primary-lightest);
+}
+
+/* Caveat rule box */
+.caveat-rule-box {
+  background: var(--color-gold-light);
+  border: 1px solid rgba(184, 134, 11, 0.25);
+  border-radius: var(--radius-md);
+  padding: 24px 32px;
+  margin-top: 48px;
+}
+.caveat-rule-box-title {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-gold);
+  margin-bottom: 8px;
+}
+.caveat-rule-box p {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-primary);
+}
+
+/* Type Pairing Demo */
+.type-pairing {
+  background: var(--bg-white);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: 48px;
+  margin-top: 48px;
+  box-shadow: var(--shadow-sm);
+}
+.type-pairing-label {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-primary);
+  margin-bottom: 24px;
+}
+
+/* ══════════════════════════
+   SECTION 4: Spacing
+   ══════════════════════════ */
+.spacing-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-end;
+}
+.spacing-token {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.spacing-block {
+  background: var(--color-primary);
+  border-radius: 3px;
+  opacity: 0.7;
+}
+.spacing-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.spacing-use {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  text-align: center;
+  max-width: 80px;
+  line-height: 1.3;
+}
+
+/* Component Anatomy */
+.anatomy-card {
+  background: var(--bg-white);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  max-width: 480px;
+  position: relative;
+}
+.anatomy-inner {
+  padding: 24px;
+}
+.anatomy-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.anatomy-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-lightest);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.anatomy-icon svg {
+  width: 20px;
+  height: 20px;
+  color: var(--color-primary);
+}
+.anatomy-title {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.anatomy-meta {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-bottom: 24px;
+  padding-left: 56px;
+}
+.anatomy-body {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+/* Anatomy callout lines */
+.anatomy-wrapper {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  gap: 48px;
+  align-items: start;
+}
+.anatomy-callouts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+}
+.anatomy-callout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.anatomy-callout-line {
+  width: 40px;
+  height: 1px;
+  background: var(--color-coral);
+}
+.anatomy-callout-label {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.anatomy-callout-px {
+  font-weight: 600;
+  color: var(--color-coral);
+}
+
+/* Section spacing rules */
+.spacing-rules {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 12px 24px;
+  align-items: center;
+}
+.spacing-rule-value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-align: right;
+}
+.spacing-rule-bar {
+  height: 8px;
+  background: var(--color-primary);
+  border-radius: 4px;
+  opacity: 0.15;
+  position: relative;
+}
+.spacing-rule-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  grid-column: 1 / -1;
+  padding-left: 104px;
+  margin-top: -8px;
+  margin-bottom: 4px;
+}
+
+/* ══════════════════════════
+   SECTION 5: Grid & Layout
+   ══════════════════════════ */
+.layout-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 48px;
+}
+.layout-strip {
+  height: 56px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+.layout-strip--paper   { background: var(--bg-paper); color: var(--text-secondary); border: 1px dashed var(--border-default); }
+.layout-strip--white   { background: var(--bg-white); color: var(--text-secondary); border: 1px dashed var(--border-default); }
+.layout-strip--primary { background: var(--color-primary); color: #FFFFFF; }
+
+/* Two-col layout demo */
+.layout-two-col {
+  display: grid;
+  grid-template-columns: 45fr 55fr;
+  gap: 80px;
+  align-items: center;
+  padding: 48px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-lg);
+}
+.layout-two-col-text {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.layout-two-col-visual {
+  background: var(--bg-surface);
+  border: 2px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+.layout-spec-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-coral);
+  background: var(--color-coral-light);
+  padding: 4px 10px;
+  border-radius: 4px;
+  margin-top: 8px;
+}
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+  .hero-title { font-size: 32px; }
+  .section-title { font-size: 28px; }
+  .swatch-row { grid-template-columns: repeat(2, 1fr); }
+  .shadow-row { grid-template-columns: repeat(2, 1fr); }
+  .do-dont-grid { grid-template-columns: 1fr; }
+  .text-tier { grid-template-columns: 1fr; }
+  .anatomy-wrapper { grid-template-columns: 1fr; }
+  .layout-two-col { grid-template-columns: 1fr; gap: 32px; }
+  .spacing-tokens { gap: 16px; }
+  .type-pairing { padding: 24px; }
+}
+</style>
+</head>
+<body>
+
+<!-- SVG filter for paper grain -->
+<svg style="position:absolute;width:0;height:0;">
+  <filter id="paperGrain">
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="4" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+</svg>
+
+<!-- ═══════════════ STICKY NAV ═══════════════ -->
+<nav class="sticky-nav">
+  <div class="sticky-nav-inner">
+    <a href="#top" class="sticky-nav-logo">Pact DS</a>
+    <ul class="sticky-nav-links">
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#colors">Colors</a></li>
+      <li><a href="#typography">Typography</a></li>
+      <li><a href="#spacing">Spacing</a></li>
+      <li><a href="#layout">Layout</a></li>
+    </ul>
+    <span class="sticky-nav-part">Part 1 of 4 — Foundations</span>
+  </div>
+</nav>
+
+<!-- ═══════════════ SECTION 1: OVERVIEW ═══════════════ -->
+<section id="overview" class="hero section--paper">
+  <div class="hero-inner">
+    <p class="section-eyebrow" style="text-align:center;">Design System v2</p>
+    <h1 class="hero-title">Pact Design System v2 — Part 1: Foundations</h1>
+    <p class="hero-subtitle">Friendly &amp; Dependable — personality you can trust.</p>
+
+    <ol class="principles-list">
+      <li>
+        <span class="principle-num">1</span>
+        Dependability through craft, not austerity
+      </li>
+      <li>
+        <span class="principle-num">2</span>
+        Personality in details, not structure
+      </li>
+      <li>
+        <span class="principle-num">3</span>
+        Static = professional, motion = soul
+      </li>
+      <li>
+        <span class="principle-num">4</span>
+        Warm materials (paper, ink, natural tones)
+      </li>
+      <li>
+        <span class="principle-num">5</span>
+        The mascot is a subtle guide, not a coworker
+      </li>
+    </ol>
+  </div>
+</section>
+
+
+<!-- ═══════════════ SECTION 2: COLORS ═══════════════ -->
+<section id="colors" class="section section--white">
+  <div class="section-inner">
+    <div class="section-header">
+      <p class="section-eyebrow">Color System</p>
+      <h2 class="section-title">Every color earns its place</h2>
+      <p class="section-subtitle">A warm, natural palette grounded in forest green. Each color has a specific role — no decorative extras.</p>
+    </div>
+
+    <!-- Foundation Colors -->
+    <div class="color-group">
+      <h3 class="color-group-title">Foundation</h3>
+      <div class="swatch-row">
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#F4F0EB;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Paper</div>
+            <div class="swatch-hex">#F4F0EB</div>
+            <div class="swatch-var">--bg-paper</div>
+            <div class="swatch-usage">Global background. The warm canvas everything sits on.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#FDFBF7;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Surface</div>
+            <div class="swatch-hex">#FDFBF7</div>
+            <div class="swatch-var">--bg-surface</div>
+            <div class="swatch-usage">Cards, elevated surfaces, modals.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#FFFFFF; border-bottom: 1px solid #E7E5E4;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">White</div>
+            <div class="swatch-hex">#FFFFFF</div>
+            <div class="swatch-var">--bg-white</div>
+            <div class="swatch-usage">Alternating sections, contrast panels.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Brand Colors -->
+    <div class="color-group">
+      <h3 class="color-group-title">Brand</h3>
+      <div class="swatch-row">
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#1B4332;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Primary (Forest Green)</div>
+            <div class="swatch-hex">#1B4332</div>
+            <div class="swatch-var">--color-primary</div>
+            <div class="swatch-usage">Trust anchor. CTAs, logo, key UI chrome.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#15372a;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Primary Hover</div>
+            <div class="swatch-hex">#15372a</div>
+            <div class="swatch-var">--color-primary-hover</div>
+            <div class="swatch-usage">Hover/pressed state for primary elements.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#A3B18A;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Sage</div>
+            <div class="swatch-hex">#A3B18A</div>
+            <div class="swatch-var">--color-primary-light</div>
+            <div class="swatch-usage">Success states, gentle highlights, progress.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#DAE4D0;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Sage Lightest</div>
+            <div class="swatch-hex">#DAE4D0</div>
+            <div class="swatch-var">--color-primary-lightest</div>
+            <div class="swatch-usage">Subtle sage backgrounds, badges, tags.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Personality Colors -->
+    <div class="color-group">
+      <h3 class="color-group-title">Personality</h3>
+      <div class="swatch-row">
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#E8725C;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Coral</div>
+            <div class="swatch-hex">#E8725C</div>
+            <div class="swatch-var">--color-coral</div>
+            <div class="swatch-usage">Attention, risk, personality. Risk badges, danger buttons, highlights.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#FDE8E4;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Coral Light</div>
+            <div class="swatch-hex">#FDE8E4</div>
+            <div class="swatch-var">--color-coral-light</div>
+            <div class="swatch-usage">Coral tint backgrounds, error states.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#B8860B;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Gold</div>
+            <div class="swatch-hex">#B8860B</div>
+            <div class="swatch-var">--color-gold</div>
+            <div class="swatch-usage">Premium, achievements, warnings. Gold badges, warning states.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#FDF6E3;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Gold Light</div>
+            <div class="swatch-hex">#FDF6E3</div>
+            <div class="swatch-var">--color-gold-light</div>
+            <div class="swatch-usage">Gold tint backgrounds, warning banners.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#9B97D4;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Lavender</div>
+            <div class="swatch-hex">#9B97D4</div>
+            <div class="swatch-var">--color-lavender</div>
+            <div class="swatch-usage">AI-related elements ONLY. AI badges, AI highlights.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#EEEDF7;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Lavender Light</div>
+            <div class="swatch-hex">#EEEDF7</div>
+            <div class="swatch-var">--color-lavender-light</div>
+            <div class="swatch-usage">Lavender tint backgrounds, AI panels.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Text Hierarchy -->
+    <div class="color-group">
+      <h3 class="color-group-title">Text Hierarchy</h3>
+      <p style="font-size:14px; color:var(--text-secondary); margin-bottom:32px;">Four tiers of text color create clear visual hierarchy without relying on size alone.</p>
+      <div class="text-tier-list">
+        <div class="text-tier">
+          <div class="text-tier-label">
+            Primary
+            <span class="tier-hex">#1C1917</span>
+          </div>
+          <div>
+            <p style="color:#1C1917; font-size:16px; line-height:1.7;">This Master Services Agreement ("Agreement") is entered into as of the Effective Date by and between the parties identified herein.</p>
+          </div>
+        </div>
+        <div class="text-tier">
+          <div class="text-tier-label">
+            Secondary
+            <span class="tier-hex">#78716C</span>
+          </div>
+          <div>
+            <p style="color:#78716C; font-size:16px; line-height:1.7;">The Supplier shall provide professional services as described in each Statement of Work executed under this Agreement.</p>
+          </div>
+        </div>
+        <div class="text-tier">
+          <div class="text-tier-label">
+            Tertiary
+            <span class="tier-hex">#A8A29E</span>
+          </div>
+          <div>
+            <p style="color:#A8A29E; font-size:14px; line-height:1.6;">Last reviewed by Sarah Chen on March 14, 2026 at 2:47 PM</p>
+          </div>
+        </div>
+        <div class="text-tier">
+          <div class="text-tier-label">
+            Quaternary
+            <span class="tier-hex">#D6D3D1</span>
+          </div>
+          <div>
+            <p style="color:#D6D3D1; font-size:13px; line-height:1.5;">doc-7f3a2b &middot; v2.4 &middot; internal-draft &middot; org_5x8k</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Borders & Shadows -->
+    <div class="color-group">
+      <h3 class="color-group-title">Borders &amp; Shadows</h3>
+      <div class="swatch-row mb-32">
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#E7E5E4;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Default Border</div>
+            <div class="swatch-hex">#E7E5E4</div>
+            <div class="swatch-var">--border-default</div>
+            <div class="swatch-usage">Card edges, dividers, input borders.</div>
+          </div>
+        </div>
+        <div class="swatch-card">
+          <div class="swatch-block" style="background:#F4F4F5;"></div>
+          <div class="swatch-info">
+            <div class="swatch-name">Subtle Border</div>
+            <div class="swatch-hex">#F4F4F5</div>
+            <div class="swatch-var">--border-subtle</div>
+            <div class="swatch-usage">Light separators, nested dividers.</div>
+          </div>
+        </div>
+      </div>
+
+      <h4 style="font-family:var(--font-serif); font-size:18px; font-weight:600; margin-bottom:24px;">Shadow Levels</h4>
+      <div class="shadow-row">
+        <div class="shadow-card" style="box-shadow: 0 1px 3px rgba(120,100,80,0.08);">
+          <div class="shadow-card-label">sm</div>
+          <div class="shadow-card-value">0 1px 3px<br>rgba(120,100,80,0.08)</div>
+        </div>
+        <div class="shadow-card" style="box-shadow: 0 4px 12px rgba(120,100,80,0.10);">
+          <div class="shadow-card-label">md</div>
+          <div class="shadow-card-value">0 4px 12px<br>rgba(120,100,80,0.10)</div>
+        </div>
+        <div class="shadow-card" style="box-shadow: 0 8px 30px rgba(120,100,80,0.12);">
+          <div class="shadow-card-label">lg</div>
+          <div class="shadow-card-value">0 8px 30px<br>rgba(120,100,80,0.12)</div>
+        </div>
+        <div class="shadow-card" style="box-shadow: 0 16px 50px rgba(120,100,80,0.14);">
+          <div class="shadow-card-label">xl</div>
+          <div class="shadow-card-value">0 16px 50px<br>rgba(120,100,80,0.14)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DO / DON'T -->
+    <div class="color-group">
+      <h3 class="color-group-title">Usage Rules</h3>
+      <div class="do-dont-grid">
+        <div class="do-dont-card do-dont-card--do">
+          <span class="do-dont-badge">Do</span>
+          <span class="do-dont-text">Coral for risk badges, danger buttons, attention highlights</span>
+        </div>
+        <div class="do-dont-card do-dont-card--dont">
+          <span class="do-dont-badge">Don't</span>
+          <span class="do-dont-text">Coral as a section background or large surface color</span>
+        </div>
+        <div class="do-dont-card do-dont-card--do">
+          <span class="do-dont-badge">Do</span>
+          <span class="do-dont-text">Lavender for AI badge, AI review highlights, AI panel chrome</span>
+        </div>
+        <div class="do-dont-card do-dont-card--dont">
+          <span class="do-dont-badge">Don't</span>
+          <span class="do-dont-text">Lavender for non-AI elements (buttons, links, decorative use)</span>
+        </div>
+        <div class="do-dont-card do-dont-card--do">
+          <span class="do-dont-badge">Do</span>
+          <span class="do-dont-text">Warm shadows with amber-tinted rgba (120, 100, 80)</span>
+        </div>
+        <div class="do-dont-card do-dont-card--dont">
+          <span class="do-dont-badge">Don't</span>
+          <span class="do-dont-text">Gray shadows using rgba(0, 0, 0) — feels cold and clinical</span>
+        </div>
+        <div class="do-dont-card do-dont-card--do">
+          <span class="do-dont-badge">Do</span>
+          <span class="do-dont-text">Sage (#A3B18A) for success states, confirmations, progress</span>
+        </div>
+        <div class="do-dont-card do-dont-card--dont">
+          <span class="do-dont-badge">Don't</span>
+          <span class="do-dont-text">Bright green (#00ff00) for success — it clashes with our palette</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+
+<!-- ═══════════════ SECTION 3: TYPOGRAPHY ═══════════════ -->
+<section id="typography" class="section section--paper">
+  <div class="section-inner">
+    <div class="section-header">
+      <p class="section-eyebrow">Typography</p>
+      <h2 class="section-title">Type that reads like it was set by hand</h2>
+      <p class="section-subtitle">Lora for authority, Inter for clarity, JetBrains Mono for precision, Caveat for warmth. Each font has a job.</p>
+    </div>
+
+    <!-- Display -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Display</span>
+        <span class="type-specimen-tag">Lora</span>
+        <span class="type-specimen-tag">72px</span>
+        <span class="type-specimen-tag">600</span>
+        <span class="type-specimen-tag">line-height: 1.05</span>
+        <span class="type-specimen-tag">tracking: -0.03em</span>
+      </div>
+      <p style="font-family:'Lora',Georgia,serif; font-size:72px; font-weight:600; line-height:1.05; letter-spacing:-0.03em; color:var(--text-primary);">Review any contract in 90 seconds</p>
+    </div>
+
+    <!-- H1 -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">H1</span>
+        <span class="type-specimen-tag">Lora</span>
+        <span class="type-specimen-tag">48px</span>
+        <span class="type-specimen-tag">600</span>
+        <span class="type-specimen-tag">line-height: 1.1</span>
+        <span class="type-specimen-tag">tracking: -0.02em</span>
+      </div>
+      <p style="font-family:'Lora',Georgia,serif; font-size:48px; font-weight:600; line-height:1.1; letter-spacing:-0.02em; color:var(--text-primary);">Your negotiation memory</p>
+    </div>
+
+    <!-- H2 -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">H2</span>
+        <span class="type-specimen-tag">Lora</span>
+        <span class="type-specimen-tag">36px</span>
+        <span class="type-specimen-tag">600</span>
+        <span class="type-specimen-tag">line-height: 1.15</span>
+        <span class="type-specimen-tag">tracking: -0.015em</span>
+      </div>
+      <p style="font-family:'Lora',Georgia,serif; font-size:36px; font-weight:600; line-height:1.15; letter-spacing:-0.015em; color:var(--text-primary);">How it works</p>
+    </div>
+
+    <!-- H3 -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">H3</span>
+        <span class="type-specimen-tag">Lora</span>
+        <span class="type-specimen-tag">28px</span>
+        <span class="type-specimen-tag">600</span>
+        <span class="type-specimen-tag">line-height: 1.2</span>
+        <span class="type-specimen-tag">tracking: -0.01em</span>
+      </div>
+      <p style="font-family:'Lora',Georgia,serif; font-size:28px; font-weight:600; line-height:1.2; letter-spacing:-0.01em; color:var(--text-primary);">AI-Powered Contract Review</p>
+    </div>
+
+    <!-- H4 -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">H4</span>
+        <span class="type-specimen-tag">Lora</span>
+        <span class="type-specimen-tag">22px</span>
+        <span class="type-specimen-tag">600</span>
+        <span class="type-specimen-tag">line-height: 1.25</span>
+        <span class="type-specimen-tag">tracking: -0.005em</span>
+      </div>
+      <p style="font-family:'Lora',Georgia,serif; font-size:22px; font-weight:600; line-height:1.25; letter-spacing:-0.005em; color:var(--text-primary);">Risk Assessment</p>
+    </div>
+
+    <!-- Body -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Body</span>
+        <span class="type-specimen-tag">Inter</span>
+        <span class="type-specimen-tag">16px</span>
+        <span class="type-specimen-tag">400</span>
+        <span class="type-specimen-tag">line-height: 1.7</span>
+        <span class="type-specimen-tag">tracking: default</span>
+      </div>
+      <p style="font-family:'Inter',-apple-system,sans-serif; font-size:16px; font-weight:400; line-height:1.7; color:var(--text-primary); max-width:640px;">Pact reads every clause against institutional benchmarks your team has negotiated before. When a vendor sends a contract with a 36-month auto-renewal and uncapped liability, Pact flags it instantly &mdash; not because a rule told it to, but because your team rejected those exact terms in three previous deals.</p>
+    </div>
+
+    <!-- Body-sm -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Body-sm</span>
+        <span class="type-specimen-tag">Inter</span>
+        <span class="type-specimen-tag">14px</span>
+        <span class="type-specimen-tag">400</span>
+        <span class="type-specimen-tag">line-height: 1.6</span>
+        <span class="type-specimen-tag">tracking: default</span>
+      </div>
+      <p style="font-family:'Inter',-apple-system,sans-serif; font-size:14px; font-weight:400; line-height:1.6; color:var(--text-secondary);">Last reviewed 2 hours ago</p>
+    </div>
+
+    <!-- Caption -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Caption</span>
+        <span class="type-specimen-tag">Inter</span>
+        <span class="type-specimen-tag">12px</span>
+        <span class="type-specimen-tag">400</span>
+        <span class="type-specimen-tag">line-height: 1.5</span>
+        <span class="type-specimen-tag">tracking: default</span>
+      </div>
+      <p style="font-family:'Inter',-apple-system,sans-serif; font-size:12px; font-weight:400; line-height:1.5; color:var(--text-tertiary);">Updated Mar 14, 2026</p>
+    </div>
+
+    <!-- Eyebrow -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Eyebrow</span>
+        <span class="type-specimen-tag">Inter</span>
+        <span class="type-specimen-tag">11px</span>
+        <span class="type-specimen-tag">500</span>
+        <span class="type-specimen-tag">line-height: 1</span>
+        <span class="type-specimen-tag">tracking: 0.1em</span>
+      </div>
+      <p style="font-family:'Inter',-apple-system,sans-serif; font-size:11px; font-weight:500; line-height:1; letter-spacing:0.1em; text-transform:uppercase; color:var(--color-primary);">CONTRACT INTELLIGENCE</p>
+    </div>
+
+    <!-- Mono -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Mono</span>
+        <span class="type-specimen-tag">JetBrains Mono</span>
+        <span class="type-specimen-tag">13px</span>
+        <span class="type-specimen-tag">400</span>
+        <span class="type-specimen-tag">line-height: 1.5</span>
+        <span class="type-specimen-tag">tracking: default</span>
+      </div>
+      <p style="font-family:'JetBrains Mono','Fira Code',monospace; font-size:13px; font-weight:400; line-height:1.5; color:var(--text-secondary); background:rgba(120,100,80,0.06); display:inline-block; padding:6px 14px; border-radius:6px;">&sect; 7.2 &middot; v2.4 &middot; doc-7f3a2b</p>
+    </div>
+
+    <!-- Handwritten -->
+    <div class="type-specimen">
+      <div class="type-specimen-meta">
+        <span class="type-specimen-tag type-specimen-tag--name">Handwritten</span>
+        <span class="type-specimen-tag">Caveat</span>
+        <span class="type-specimen-tag">18px</span>
+        <span class="type-specimen-tag">400</span>
+        <span class="type-specimen-tag">line-height: 1.4</span>
+        <span class="type-specimen-tag">tracking: default</span>
+      </div>
+      <p style="font-family:'Caveat',cursive; font-size:18px; font-weight:400; line-height:1.4; color:var(--text-secondary);">any .docx works!</p>
+    </div>
+
+    <!-- Caveat Rule Box -->
+    <div class="caveat-rule-box">
+      <div class="caveat-rule-box-title">Caveat Usage Rule</div>
+      <p>Caveat appears in <strong>exactly 3 places</strong>: handwritten annotations, onboarding hints, and empty state helper text. <em>Nowhere else.</em> It provides warmth and personality at moments of delight or guidance &mdash; using it in structural UI would undermine that effect.</p>
+    </div>
+
+    <!-- Type Pairing Demo -->
+    <div class="type-pairing">
+      <div class="type-pairing-label">Type Pairing Example</div>
+      <p style="font-family:'Inter',-apple-system,sans-serif; font-size:11px; font-weight:500; letter-spacing:0.1em; text-transform:uppercase; color:var(--color-primary); margin-bottom:12px;">AI CONTRACT REVIEW</p>
+      <h3 style="font-family:'Lora',Georgia,serif; font-size:28px; font-weight:600; line-height:1.2; letter-spacing:-0.01em; color:var(--text-primary); margin-bottom:16px;">Unlimited Liability Exposure</h3>
+      <p style="font-family:'Inter',-apple-system,sans-serif; font-size:16px; font-weight:400; line-height:1.7; color:var(--text-secondary); margin-bottom:16px; max-width:600px;">Section 8.1 contains no aggregate liability cap. Based on your team's negotiation history, you've successfully limited liability to 2x annual contract value in 4 of your last 5 SaaS vendor agreements.</p>
+      <p style="font-family:'JetBrains Mono','Fira Code',monospace; font-size:13px; color:var(--text-tertiary); background:rgba(120,100,80,0.06); display:inline-block; padding:6px 14px; border-radius:6px; margin-bottom:12px;">&sect; 8.1 &middot; Limitation of Liability &middot; HIGH RISK</p>
+      <p style="font-family:'Caveat',cursive; font-size:18px; color:var(--color-coral); margin-top:4px;">this one needs attention before you sign!</p>
+    </div>
+
+  </div>
+</section>
+
+
+<!-- ═══════════════ SECTION 4: SPACING ═══════════════ -->
+<section id="spacing" class="section section--white">
+  <div class="section-inner">
+    <div class="section-header">
+      <p class="section-eyebrow">Spacing System</p>
+      <h2 class="section-title">Everything on an 8px grid</h2>
+      <p class="section-subtitle">Consistent spacing creates rhythm. Every measurement is a multiple of 8 (with a 4px half-step for tight spots).</p>
+    </div>
+
+    <!-- Spacing Tokens -->
+    <div class="spacing-tokens mb-48">
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:4px; height:4px;"></div>
+        <span class="spacing-label">4</span>
+        <span class="spacing-use">Tight gaps, icon nudges</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:8px; height:8px;"></div>
+        <span class="spacing-label">8</span>
+        <span class="spacing-use">Inline spacing, small gaps</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:12px; height:12px;"></div>
+        <span class="spacing-label">12</span>
+        <span class="spacing-use">Compact padding, tag gaps</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:16px; height:16px;"></div>
+        <span class="spacing-label">16</span>
+        <span class="spacing-use">Icon-to-text gap, list item padding</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:24px; height:24px;"></div>
+        <span class="spacing-label">24</span>
+        <span class="spacing-use">Card padding, section sub-gaps</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:32px; height:32px;"></div>
+        <span class="spacing-label">32</span>
+        <span class="spacing-use">Group spacing, form gaps</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:40px; height:40px;"></div>
+        <span class="spacing-label">40</span>
+        <span class="spacing-use">Body-to-CTA gap</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:48px; height:48px;"></div>
+        <span class="spacing-label">48</span>
+        <span class="spacing-use">Card section padding</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:64px; height:64px;"></div>
+        <span class="spacing-label">64</span>
+        <span class="spacing-use">Section header to content</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:96px; height:96px;"></div>
+        <span class="spacing-label">96</span>
+        <span class="spacing-use">Min section padding</span>
+      </div>
+      <div class="spacing-token">
+        <div class="spacing-block" style="width:120px; height:120px;"></div>
+        <span class="spacing-label">120</span>
+        <span class="spacing-use">Between page sections</span>
+      </div>
+    </div>
+
+    <!-- Component Anatomy -->
+    <h3 class="color-group-title mb-32">Component Anatomy</h3>
+    <div class="anatomy-wrapper">
+      <div class="anatomy-card">
+        <div class="anatomy-inner">
+          <div class="anatomy-header">
+            <div class="anatomy-icon">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>
+            </div>
+            <div>
+              <div class="anatomy-title">SaaS Vendor Agreement</div>
+            </div>
+          </div>
+          <div class="anatomy-meta">Updated Mar 14, 2026 &middot; v2.4</div>
+          <div class="anatomy-body">Master services agreement with Acme Corp covering cloud infrastructure services, data processing, and 24/7 support SLA.</div>
+        </div>
+      </div>
+      <div class="anatomy-callouts">
+        <div class="anatomy-callout">
+          <div class="anatomy-callout-line"></div>
+          <div class="anatomy-callout-label"><span class="anatomy-callout-px">24px</span> internal padding</div>
+        </div>
+        <div class="anatomy-callout">
+          <div class="anatomy-callout-line"></div>
+          <div class="anatomy-callout-label"><span class="anatomy-callout-px">16px</span> icon-to-text gap</div>
+        </div>
+        <div class="anatomy-callout">
+          <div class="anatomy-callout-line"></div>
+          <div class="anatomy-callout-label"><span class="anatomy-callout-px">8px</span> title-to-metadata</div>
+        </div>
+        <div class="anatomy-callout">
+          <div class="anatomy-callout-line"></div>
+          <div class="anatomy-callout-label"><span class="anatomy-callout-px">24px</span> meta-to-body gap</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section Spacing Rules -->
+    <h3 class="color-group-title mt-64 mb-32">Section Spacing Rules</h3>
+    <div class="spacing-rules">
+      <div class="spacing-rule-value">120px</div>
+      <div class="spacing-rule-bar" style="width:100%;"></div>
+      <div class="spacing-rule-desc">Between page sections (vertical rhythm anchor)</div>
+
+      <div class="spacing-rule-value">96px</div>
+      <div class="spacing-rule-bar" style="width:80%;"></div>
+      <div class="spacing-rule-desc">Minimum section padding (top/bottom)</div>
+
+      <div class="spacing-rule-value">64px</div>
+      <div class="spacing-rule-bar" style="width:53%;"></div>
+      <div class="spacing-rule-desc">Section header to section content</div>
+
+      <div class="spacing-rule-value">24px</div>
+      <div class="spacing-rule-bar" style="width:20%;"></div>
+      <div class="spacing-rule-desc">Headline to body text</div>
+
+      <div class="spacing-rule-value">40px</div>
+      <div class="spacing-rule-bar" style="width:33%;"></div>
+      <div class="spacing-rule-desc">Body text to CTA / action</div>
+
+      <div class="spacing-rule-value">1200px</div>
+      <div class="spacing-rule-bar" style="width:100%; opacity:0.08;"></div>
+      <div class="spacing-rule-desc">Maximum content width, centered with px-6 (24px) side padding</div>
+    </div>
+
+  </div>
+</section>
+
+
+<!-- ═══════════════ SECTION 5: GRID & LAYOUT ═══════════════ -->
+<section id="layout" class="section section--paper">
+  <div class="section-inner">
+    <div class="section-header">
+      <p class="section-eyebrow">Grid &amp; Layout</p>
+      <h2 class="section-title">Alternating rhythm, centered content</h2>
+      <p class="section-subtitle">Sections alternate between paper and white backgrounds to create natural visual breaks. One section per page may use the primary green for a bold CTA moment.</p>
+    </div>
+
+    <!-- Alternating Section Pattern -->
+    <h3 class="color-group-title mb-24">Alternating Background Pattern</h3>
+    <div class="layout-demo">
+      <div class="layout-strip layout-strip--paper">Section 1 &mdash; bg-paper (#F4F0EB)</div>
+      <div class="layout-strip layout-strip--white">Section 2 &mdash; bg-white (#FFFFFF)</div>
+      <div class="layout-strip layout-strip--paper">Section 3 &mdash; bg-paper (#F4F0EB)</div>
+      <div class="layout-strip layout-strip--white">Section 4 &mdash; bg-white (#FFFFFF)</div>
+      <div class="layout-strip layout-strip--primary">Exception &mdash; bg-primary (#1B4332) for bold CTA</div>
+      <div class="layout-strip layout-strip--paper">Section 6 &mdash; bg-paper (#F4F0EB)</div>
+    </div>
+    <p style="font-size:13px; color:var(--text-tertiary); margin-bottom:64px;">One green section per page maximum. Use it for the primary conversion moment.</p>
+
+    <!-- Two-Column Layout -->
+    <h3 class="color-group-title mb-24">Hero Layout: 45% Text / 55% Visual</h3>
+    <div class="layout-two-col">
+      <div class="layout-two-col-text">
+        <p style="font-family:var(--font-sans); font-size:11px; font-weight:500; letter-spacing:0.1em; text-transform:uppercase; color:var(--color-primary);">CONTRACT INTELLIGENCE</p>
+        <h3 style="font-family:var(--font-serif); font-size:28px; font-weight:600; line-height:1.2; letter-spacing:-0.01em;">Your contracts, with institutional memory</h3>
+        <p style="font-size:16px; line-height:1.7; color:var(--text-secondary);">Every clause checked against your team's negotiation history. Not just templates &mdash; outcomes.</p>
+        <div>
+          <span class="layout-spec-badge">45% width &middot; text side</span>
+        </div>
+      </div>
+      <div class="layout-two-col-visual">
+        55% width &middot; visual / product shot
+        <br><span class="layout-spec-badge" style="margin-top:8px;">gap: 80px (gap-20)</span>
+      </div>
+    </div>
+
+    <div style="margin-top:32px;">
+      <h4 style="font-family:var(--font-serif); font-size:18px; font-weight:600; margin-bottom:16px;">Layout Specs</h4>
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:16px;">
+        <div style="background:var(--bg-white); border:1px solid var(--border-default); border-radius:var(--radius-md); padding:20px;">
+          <div style="font-family:var(--font-mono); font-size:12px; color:var(--text-tertiary); margin-bottom:8px;">Hero</div>
+          <div style="font-size:14px; font-weight:500;">45% / 55% split</div>
+          <div style="font-size:12px; color:var(--text-tertiary); margin-top:4px;">gap-20 (80px)</div>
+        </div>
+        <div style="background:var(--bg-white); border:1px solid var(--border-default); border-radius:var(--radius-md); padding:20px;">
+          <div style="font-family:var(--font-mono); font-size:12px; color:var(--text-tertiary); margin-bottom:8px;">Features</div>
+          <div style="font-size:14px; font-weight:500;">Alternating sides</div>
+          <div style="font-size:12px; color:var(--text-tertiary); margin-top:4px;">Text left, then right</div>
+        </div>
+        <div style="background:var(--bg-white); border:1px solid var(--border-default); border-radius:var(--radius-md); padding:20px;">
+          <div style="font-family:var(--font-mono); font-size:12px; color:var(--text-tertiary); margin-bottom:8px;">Content</div>
+          <div style="font-size:14px; font-weight:500;">max-width: 1200px</div>
+          <div style="font-size:12px; color:var(--text-tertiary); margin-top:4px;">centered, px-6 (24px)</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- Ink drop script -->
+<script>
+document.addEventListener('click', function(e) {
+  var drop = document.createElement('div');
+  drop.className = 'ink-drop';
+  drop.style.left = e.clientX + 'px';
+  drop.style.top = e.clientY + 'px';
+  document.body.appendChild(drop);
+  setTimeout(function() { drop.remove(); }, 300);
+});
+</script>
+
+</body>
+</html>

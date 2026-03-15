@@ -1,0 +1,1807 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pact Design System v2 — Part 2: Components</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+/* ══════════════════════════════════════════════
+   Pact Design System v2 — Part 2: Components
+   Direction: Friendly & Dependable
+   ══════════════════════════════════════════════ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-paper:          #F4F0EB;
+  --bg-surface:        #FDFBF7;
+  --color-primary:     #1B4332;
+  --color-primary-hover: #15372a;
+  --color-primary-light: #A3B18A;
+  --color-coral:       #E8725C;
+  --color-coral-light: #FDE8E4;
+  --color-gold:        #B8860B;
+  --color-gold-light:  #FDF6E3;
+  --color-lavender:    #9B97D4;
+  --color-lavender-light: #EEEDF7;
+  --text-primary:      #1C1917;
+  --text-secondary:    #78716C;
+  --text-tertiary:     #A8A29E;
+  --text-quaternary:   #D6D3D1;
+  --border-default:    #E7E5E4;
+  --border-subtle:     #F4F4F5;
+
+  --font-serif:  'Lora', Georgia, serif;
+  --font-sans:   'Inter', -apple-system, sans-serif;
+  --font-mono:   'JetBrains Mono', 'Fira Code', monospace;
+  --font-hand:   'Caveat', cursive;
+
+  --shadow-warm-sm: 0 1px 3px rgba(120,100,80,0.08);
+  --shadow-warm-md: 0 4px 12px rgba(120,100,80,0.12);
+  --shadow-warm-lg: 0 8px 24px rgba(120,100,80,0.16);
+  --shadow-warm-xl: 0 16px 40px rgba(120,100,80,0.20);
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-paper);
+  color: var(--text-primary);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  position: relative;
+}
+
+/* Paper grain overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.08;
+  filter: url(#paperGrain);
+  background: transparent;
+  width: 100%;
+  height: 100%;
+}
+
+/* Ink drop on click */
+.ink-drop {
+  position: fixed;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(27,67,50,0.15) 0%, rgba(27,67,50,0.05) 60%, transparent 100%);
+  pointer-events: none;
+  z-index: 9998;
+  transform: translate(-50%, -50%) scale(0);
+  animation: inkDrop 300ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+@keyframes inkDrop {
+  0%   { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(3); opacity: 0; }
+}
+
+/* ── Sticky Nav ── */
+.sticky-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  background: rgba(244,240,235,0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-default);
+  padding: 0 32px;
+}
+.sticky-nav-inner {
+  max-width: 1100px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  gap: 8px;
+  overflow-x: auto;
+}
+.sticky-nav-inner::-webkit-scrollbar { display: none; }
+.nav-title {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-primary);
+  white-space: nowrap;
+  margin-right: 16px;
+  flex-shrink: 0;
+}
+.nav-link {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 6px 10px;
+  border-radius: 6px;
+  transition: all 150ms ease-out;
+  flex-shrink: 0;
+}
+.nav-link:hover {
+  color: var(--text-primary);
+  background: rgba(27,67,50,0.06);
+}
+
+/* ── Layout ── */
+.page { max-width: 1100px; margin: 0 auto; padding: 80px 32px 120px; }
+
+.section {
+  margin-bottom: 80px;
+}
+.section-header {
+  margin-bottom: 40px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-default);
+}
+.section-number {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 4px;
+}
+.section-title {
+  font-family: var(--font-serif);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.component-group {
+  margin-bottom: 40px;
+}
+.component-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.component-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.key-css {
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  background: rgba(0,0,0,0.03);
+  padding: 8px 12px;
+  border-radius: 6px;
+  line-height: 1.7;
+}
+.state-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  text-align: center;
+  margin-top: 6px;
+  font-weight: 500;
+}
+
+/* ══════════════════════════════════════
+   SECTION 1: Buttons
+   ══════════════════════════════════════ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+  transition: all 150ms ease-out;
+  position: relative;
+  text-decoration: none;
+  line-height: 1;
+}
+
+/* Primary */
+.btn-primary {
+  background: var(--color-primary);
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 20px;
+}
+.btn-primary:hover {
+  background: var(--color-primary-hover);
+  transform: scale(1.01);
+  box-shadow: var(--shadow-warm-sm);
+}
+.btn-primary:active { transform: scale(0.98); }
+.btn-primary:disabled,
+.btn-primary.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+.btn-primary.loading {
+  color: transparent;
+  pointer-events: none;
+}
+.btn-primary.loading::after {
+  content: '';
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 600ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Secondary */
+.btn-secondary {
+  background: transparent;
+  color: var(--color-primary);
+  border: 1.5px solid var(--color-primary);
+  border-radius: 8px;
+  padding: 10px 20px;
+}
+.btn-secondary:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+.btn-secondary:active { transform: scale(0.98); }
+
+/* Ghost */
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+}
+.btn-ghost:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+.btn-ghost:active { color: var(--color-primary); }
+
+/* Danger */
+.btn-danger {
+  background: var(--color-coral);
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 20px;
+}
+.btn-danger:hover { background: #d4614a; }
+.btn-danger:active { transform: scale(0.98); }
+
+/* Icon button */
+.btn-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 16px;
+}
+.btn-icon:hover { background: var(--bg-paper); }
+.btn-icon:active { background: var(--border-default); }
+
+/* Button with icon */
+.btn-with-icon svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+/* Focus ring for all buttons */
+.btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(27,67,50,0.15);
+}
+
+/* ══════════════════════════════════════
+   SECTION 2: Cards
+   ══════════════════════════════════════ */
+
+.card-default {
+  background: #fff;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: var(--shadow-warm-sm);
+  transition: box-shadow 200ms ease-out;
+}
+.card-default:hover { box-shadow: var(--shadow-warm-md); }
+
+.card-feature {
+  background: var(--bg-surface);
+  border: none;
+  border-left: 3px solid var(--color-primary);
+  border-radius: 0 12px 12px 0;
+  padding: 24px;
+}
+.card-feature.coral { border-left-color: var(--color-coral); }
+
+.card-stat {
+  background: #fff;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  padding: 24px;
+  text-align: center;
+}
+.card-stat-number {
+  font-family: var(--font-mono);
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.card-stat-label {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--text-tertiary);
+  margin-top: 4px;
+}
+
+.card-glass {
+  background: rgba(255,255,255,0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.3);
+  border-radius: 12px;
+  padding: 24px;
+}
+.card-glass-note {
+  font-family: var(--font-hand);
+  font-size: 14px;
+  color: var(--text-tertiary);
+  margin-top: 8px;
+}
+
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+}
+
+/* ══════════════════════════════════════
+   SECTION 3: Badges & Status
+   ══════════════════════════════════════ */
+
+.status-dot-row { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+.status-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-dot.green { background: var(--color-primary-light); }
+.status-dot.gold  { background: var(--color-gold); }
+.status-dot.coral { background: var(--color-coral); }
+.status-dot.gray  { background: var(--text-quaternary); }
+
+.eyebrow-pill {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-primary);
+}
+
+.badge-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--color-lavender-light);
+  color: #7C78B8;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.badge-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.badge-risk.low    { background: #DAE4D0; color: var(--color-primary); }
+.badge-risk.medium { background: var(--color-gold-light); color: #92680B; }
+.badge-risk.high   { background: var(--color-coral-light); color: #C4523C; }
+
+.badge-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  background: var(--color-coral);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 50%;
+  padding: 0 4px;
+}
+
+/* ══════════════════════════════════════
+   SECTION 4: Form Inputs
+   ══════════════════════════════════════ */
+
+.form-group { margin-bottom: 20px; max-width: 360px; }
+.form-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+.form-input {
+  width: 100%;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  color: var(--text-primary);
+  background: #fff;
+  transition: all 150ms ease-out;
+  outline: none;
+}
+.form-input::placeholder { color: var(--text-tertiary); }
+.form-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(27,67,50,0.1);
+}
+.form-input.error {
+  border-color: var(--color-coral);
+  box-shadow: 0 0 0 3px rgba(232,114,92,0.1);
+}
+.form-input:disabled {
+  background: var(--border-subtle);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.form-helper {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-top: 4px;
+}
+.form-error {
+  font-size: 12px;
+  color: var(--color-coral);
+  margin-top: 4px;
+}
+
+textarea.form-input { min-height: 100px; resize: vertical; }
+
+.form-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A8A29E' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  padding-right: 36px;
+}
+
+/* Checkbox */
+.checkbox-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.checkbox-input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-default);
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  position: relative;
+  transition: all 150ms ease-out;
+  flex-shrink: 0;
+}
+.checkbox-input:checked {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.checkbox-input:checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.checkbox-input:focus-visible {
+  box-shadow: 0 0 0 3px rgba(27,67,50,0.15);
+}
+.checkbox-input:hover { border-color: var(--color-primary-light); }
+
+/* Radio */
+.radio-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.radio-input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-default);
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  position: relative;
+  transition: all 150ms ease-out;
+  flex-shrink: 0;
+}
+.radio-input:checked {
+  border-color: var(--color-primary);
+  border-width: 2px;
+}
+.radio-input:checked::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  background: var(--color-primary);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.radio-input:focus-visible {
+  box-shadow: 0 0 0 3px rgba(27,67,50,0.15);
+}
+.radio-input:hover { border-color: var(--color-primary-light); }
+
+/* Toggle */
+.toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+.toggle-track {
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--text-quaternary);
+  position: relative;
+  transition: background 250ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  flex-shrink: 0;
+}
+.toggle-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+  transition: transform 250ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.toggle-wrap.on .toggle-track { background: var(--color-primary-light); }
+.toggle-wrap.on .toggle-knob { transform: translateX(20px); }
+
+/* ══════════════════════════════════════
+   SECTION 5: Data Table
+   ══════════════════════════════════════ */
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+}
+.data-table thead th {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-tertiary);
+  padding: 12px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-default);
+  white-space: nowrap;
+}
+.data-table tbody tr {
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background 100ms ease-out;
+}
+.data-table tbody tr:last-child { border-bottom: none; }
+.data-table tbody tr:hover { background: var(--bg-paper); }
+.data-table tbody td {
+  padding: 14px 16px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.table-contract-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.table-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.table-date {
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+.table-id {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-quaternary);
+}
+
+/* ══════════════════════════════════════
+   SECTION 6: Toast Notifications
+   ══════════════════════════════════════ */
+
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 12px;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: var(--bg-surface);
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow-warm-md);
+  min-width: 320px;
+  max-width: 400px;
+  border-left: 4px solid transparent;
+  animation: toastIn 350ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  position: relative;
+}
+.toast.removing {
+  animation: toastOut 250ms ease-in forwards;
+}
+@keyframes toastIn {
+  0%   { transform: translateY(16px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes toastOut {
+  0%   { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(16px); opacity: 0; }
+}
+
+.toast-success { border-left-color: var(--color-primary-light); }
+.toast-error   { border-left-color: var(--color-coral); }
+.toast-warning { border-left-color: var(--color-gold); }
+.toast-info    { border-left-color: var(--color-primary-light); }
+
+.toast-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 1px;
+}
+.toast-success .toast-icon { color: var(--color-primary-light); }
+.toast-error .toast-icon   { color: var(--color-coral); }
+.toast-warning .toast-icon { color: var(--color-gold); }
+.toast-info .toast-icon    { color: var(--color-primary-light); }
+
+.toast-text {
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.4;
+  flex: 1;
+}
+.toast-dismiss {
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 2px;
+  font-size: 16px;
+  line-height: 1;
+  transition: color 150ms ease-out;
+  flex-shrink: 0;
+}
+.toast-dismiss:hover { color: var(--text-primary); }
+
+/* ══════════════════════════════════════
+   SECTION 7: Navigation
+   ══════════════════════════════════════ */
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.breadcrumb a {
+  color: var(--text-tertiary);
+  text-decoration: none;
+  transition: all 150ms ease-out;
+}
+.breadcrumb a:hover { text-decoration: underline; color: var(--text-secondary); }
+.breadcrumb-sep { color: var(--text-quaternary); }
+.breadcrumb-current { color: var(--text-primary); font-weight: 500; }
+
+.tab-bar {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--border-default);
+}
+.tab-item {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  padding: 12px 20px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 150ms ease-out;
+  background: none;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  font-family: var(--font-sans);
+}
+.tab-item:hover { color: var(--text-secondary); }
+.tab-item.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.sidebar-nav {
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 150ms ease-out;
+  text-decoration: none;
+  border: none;
+  background: none;
+  font-family: var(--font-sans);
+  width: 100%;
+  text-align: left;
+}
+.sidebar-item:hover { background: var(--bg-paper); }
+.sidebar-item.active {
+  background: #DAE4D0;
+  color: var(--color-primary);
+  font-weight: 500;
+}
+.sidebar-icon {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ══════════════════════════════════════
+   SECTION 8: Editor Toolbar
+   ══════════════════════════════════════ */
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  background: #fff;
+  border-bottom: 1px solid var(--border-default);
+  padding: 6px 12px;
+  border-radius: 8px 8px 0 0;
+}
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+}
+.toolbar-group:not(:last-child) {
+  border-right: 1px solid var(--border-default);
+  margin-right: 0;
+}
+.toolbar-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-default);
+}
+.toolbar-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+  transition: all 100ms ease-out;
+  font-family: var(--font-sans);
+  position: relative;
+}
+.toolbar-btn:hover { background: var(--bg-paper); }
+.toolbar-btn.active-tool {
+  background: #DAE4D0;
+  color: var(--color-primary);
+}
+.toolbar-btn.ai-btn:hover {
+  background: var(--color-lavender-light);
+  color: #7C78B8;
+}
+.toolbar-dropdown {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  transition: all 100ms ease-out;
+  white-space: nowrap;
+}
+.toolbar-dropdown:hover { background: var(--bg-paper); }
+.toolbar-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-left: 4px;
+  font-weight: 500;
+}
+
+/* ══════════════════════════════════════
+   SECTION 9: Empty State
+   ══════════════════════════════════════ */
+
+.empty-state {
+  text-align: center;
+  padding: 64px 24px;
+}
+.empty-mascot { margin-bottom: 24px; }
+.empty-title {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+}
+.empty-sub {
+  font-size: 15px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+.empty-hint {
+  font-family: var(--font-hand);
+  font-size: 16px;
+  color: var(--text-tertiary);
+  margin-bottom: 24px;
+}
+
+/* ══════════════════════════════════════
+   SECTION 10: Modal
+   ══════════════════════════════════════ */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.4);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+.modal-backdrop.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.modal-dialog {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: var(--shadow-warm-xl);
+  max-width: 420px;
+  width: 90%;
+  padding: 24px;
+  transform: scale(0.95) translateY(8px);
+  transition: transform 250ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.modal-backdrop.visible .modal-dialog {
+  transform: scale(1) translateY(0);
+}
+.modal-header {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+}
+.modal-body {
+  font-size: 15px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-bottom: 24px;
+}
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* ── Responsive ── */
+@media (max-width: 720px) {
+  .page { padding: 72px 16px 80px; }
+  .section-title { font-size: 22px; }
+  .cards-grid { grid-template-columns: 1fr; }
+  .data-table-wrap { overflow-x: auto; }
+  .toast { min-width: 280px; }
+  .editor-toolbar { overflow-x: auto; }
+}
+</style>
+</head>
+<body>
+
+<!-- SVG grain filter -->
+<svg style="position:absolute;width:0;height:0">
+  <filter id="paperGrain">
+    <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="4" stitchTiles="stitch"/>
+    <feColorMatrix type="saturate" values="0"/>
+  </filter>
+</svg>
+
+<!-- Sticky Nav -->
+<nav class="sticky-nav">
+  <div class="sticky-nav-inner">
+    <span class="nav-title">Pact DS v2</span>
+    <a href="#buttons" class="nav-link">Buttons</a>
+    <a href="#cards" class="nav-link">Cards</a>
+    <a href="#badges" class="nav-link">Badges</a>
+    <a href="#forms" class="nav-link">Forms</a>
+    <a href="#table" class="nav-link">Table</a>
+    <a href="#toasts" class="nav-link">Toasts</a>
+    <a href="#nav" class="nav-link">Navigation</a>
+    <a href="#toolbar" class="nav-link">Toolbar</a>
+    <a href="#empty" class="nav-link">Empty States</a>
+    <a href="#modal" class="nav-link">Modal</a>
+  </div>
+</nav>
+
+<div class="page">
+
+  <!-- Page header -->
+  <div style="margin-bottom: 64px;">
+    <div class="section-number">Part 2 of 2</div>
+    <h1 style="font-family: var(--font-serif); font-size: 36px; font-weight: 600; color: var(--color-primary); margin-bottom: 8px;">
+      Pact Design System v2 — Part 2: Components
+    </h1>
+    <p style="font-size: 16px; color: var(--text-secondary); max-width: 600px; line-height: 1.6;">
+      The complete interactive component library. Every component shows all visual states (default, hover, active, focus, disabled) with working interactions.
+    </p>
+    <p style="font-family: var(--font-hand); font-size: 16px; color: var(--text-tertiary); margin-top: 8px;">
+      Direction: Friendly & Dependable
+    </p>
+  </div>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 1: BUTTONS                          -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="buttons">
+    <div class="section-header">
+      <div class="section-number">Section 01</div>
+      <h2 class="section-title">Buttons</h2>
+    </div>
+
+    <!-- Primary -->
+    <div class="component-group">
+      <div class="component-label">Primary Button</div>
+      <div class="component-row">
+        <div style="text-align:center"><button class="btn btn-primary">Upload contract</button><div class="state-label">Default</div></div>
+        <div style="text-align:center"><button class="btn btn-primary" style="background:var(--color-primary-hover);transform:scale(1.01);box-shadow:var(--shadow-warm-sm)">Upload contract</button><div class="state-label">Hover</div></div>
+        <div style="text-align:center"><button class="btn btn-primary" style="transform:scale(0.98)">Upload contract</button><div class="state-label">Active</div></div>
+        <div style="text-align:center"><button class="btn btn-primary" style="box-shadow:0 0 0 3px rgba(27,67,50,0.15)">Upload contract</button><div class="state-label">Focus</div></div>
+        <div style="text-align:center"><button class="btn btn-primary disabled" disabled>Upload contract</button><div class="state-label">Disabled</div></div>
+        <div style="text-align:center"><button class="btn btn-primary loading">Upload contract</button><div class="state-label">Loading</div></div>
+      </div>
+      <div class="key-css">bg: #1B4332 · text: white · rounded: 8px · px: 20px · py: 10px · Inter 14px/500 · hover: #15372a + scale(1.01) · active: scale(0.98) · transition: 150ms ease-out</div>
+    </div>
+
+    <!-- Secondary -->
+    <div class="component-group">
+      <div class="component-label">Secondary Button</div>
+      <div class="component-row">
+        <div style="text-align:center"><button class="btn btn-secondary">Save draft</button><div class="state-label">Default</div></div>
+        <div style="text-align:center"><button class="btn btn-secondary" style="background:var(--color-primary);color:#fff">Save draft</button><div class="state-label">Hover</div></div>
+        <div style="text-align:center"><button class="btn btn-secondary" style="transform:scale(0.98)">Save draft</button><div class="state-label">Active</div></div>
+      </div>
+      <div class="key-css">border: 1.5px solid #1B4332 · bg: transparent · text: #1B4332 · hover: fill bg + white text · active: scale(0.98)</div>
+    </div>
+
+    <!-- Ghost -->
+    <div class="component-group">
+      <div class="component-label">Ghost Button</div>
+      <div class="component-row">
+        <div style="text-align:center"><button class="btn btn-ghost">Cancel</button><div class="state-label">Default</div></div>
+        <div style="text-align:center"><button class="btn btn-ghost" style="color:var(--text-primary);text-decoration:underline">Cancel</button><div class="state-label">Hover</div></div>
+        <div style="text-align:center"><button class="btn btn-ghost" style="color:var(--color-primary)">Cancel</button><div class="state-label">Active</div></div>
+      </div>
+      <div class="key-css">bg: transparent · border: none · text: #78716C · hover: #1C1917 + underline · active: #1B4332</div>
+    </div>
+
+    <!-- Danger -->
+    <div class="component-group">
+      <div class="component-label">Danger Button</div>
+      <div class="component-row">
+        <div style="text-align:center"><button class="btn btn-danger">Delete contract</button><div class="state-label">Default</div></div>
+        <div style="text-align:center"><button class="btn btn-danger" style="background:#d4614a">Delete contract</button><div class="state-label">Hover</div></div>
+        <div style="text-align:center"><button class="btn btn-danger" style="transform:scale(0.98)">Delete contract</button><div class="state-label">Active</div></div>
+      </div>
+      <div class="key-css">bg: #E8725C · text: white · hover: darken · active: scale(0.98)</div>
+    </div>
+
+    <!-- Icon button -->
+    <div class="component-group">
+      <div class="component-label">Icon Button</div>
+      <div class="component-row">
+        <div style="text-align:center">
+          <button class="btn btn-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+          </button>
+          <div class="state-label">Default</div>
+        </div>
+        <div style="text-align:center">
+          <button class="btn btn-icon" style="background:var(--bg-paper)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+          </button>
+          <div class="state-label">Hover</div>
+        </div>
+        <div style="text-align:center">
+          <button class="btn btn-icon" style="background:var(--border-default)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+          </button>
+          <div class="state-label">Active</div>
+        </div>
+      </div>
+      <div class="key-css">36x36 · rounded-full · bg: transparent · hover: #F4F0EB · active: #E7E5E4</div>
+    </div>
+
+    <!-- Button with icon -->
+    <div class="component-group">
+      <div class="component-label">Button with Icon</div>
+      <div class="component-row">
+        <button class="btn btn-primary btn-with-icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New contract
+        </button>
+        <button class="btn btn-secondary btn-with-icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Add clause
+        </button>
+      </div>
+      <div class="key-css">icon: 14px (left) · gap: 8px · same padding/radius as base variant</div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 2: CARDS                            -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="cards">
+    <div class="section-header">
+      <div class="section-number">Section 02</div>
+      <h2 class="section-title">Cards</h2>
+    </div>
+
+    <div class="cards-grid">
+      <!-- Default card -->
+      <div>
+        <div class="component-label">Default Card</div>
+        <div class="card-default" style="margin-top:12px">
+          <div style="font-weight:500; margin-bottom:8px;">Acme Corp MSA</div>
+          <div style="font-size:14px; color:var(--text-secondary);">Master Services Agreement with standard indemnification and liability terms.</div>
+        </div>
+        <div class="key-css">bg: white · border: 1px #E7E5E4 · rounded: 12px · p: 24px · shadow-sm · hover: shadow-md</div>
+      </div>
+
+      <!-- Feature card -->
+      <div>
+        <div class="component-label">Feature Card (Green)</div>
+        <div class="card-feature" style="margin-top:12px">
+          <div style="font-weight:500; margin-bottom:8px;">AI Contract Review</div>
+          <div style="font-size:14px; color:var(--text-secondary);">Analyze your contract for risks, missing clauses, and negotiation leverage.</div>
+        </div>
+        <div class="key-css">bg: surface · left-border: 3px green · no full border · p: 24px</div>
+      </div>
+
+      <!-- Feature card coral -->
+      <div>
+        <div class="component-label">Feature Card (Coral)</div>
+        <div class="card-feature coral" style="margin-top:12px">
+          <div style="font-weight:500; margin-bottom:8px;">3 High-Risk Findings</div>
+          <div style="font-size:14px; color:var(--text-secondary);">Unlimited liability, no termination for convenience, and missing IP assignment.</div>
+        </div>
+        <div class="key-css">Same as above · left-border-color: coral</div>
+      </div>
+
+      <!-- Stat card -->
+      <div>
+        <div class="component-label">Stat Card</div>
+        <div class="card-stat" style="margin-top:12px">
+          <div class="card-stat-number">2.4s</div>
+          <div class="card-stat-label">avg review time</div>
+        </div>
+        <div class="key-css">number: JetBrains Mono 36px/700 · label: Inter 14px tertiary</div>
+      </div>
+
+      <!-- Glass card -->
+      <div>
+        <div class="component-label">Glassmorphic Card</div>
+        <div style="background: linear-gradient(135deg, #A3B18A33, #9B97D433); padding: 24px; border-radius: 12px; margin-top:12px;">
+          <div class="card-glass">
+            <div style="font-weight:500; margin-bottom:8px;">Landing page highlight</div>
+            <div style="font-size:14px; color:var(--text-secondary);">Used for marketing pages and hero sections only.</div>
+            <div class="card-glass-note">Landing page only — not for product UI</div>
+          </div>
+        </div>
+        <div class="key-css">bg: rgba(255,255,255,0.6) · backdrop-filter: blur(12px) · border: 1px rgba(255,255,255,0.3)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 3: BADGES & STATUS                  -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="badges">
+    <div class="section-header">
+      <div class="section-number">Section 03</div>
+      <h2 class="section-title">Badges & Status Indicators</h2>
+    </div>
+
+    <!-- Status dots -->
+    <div class="component-group">
+      <div class="component-label">Status Dots</div>
+      <div class="status-dot-row">
+        <span class="status-indicator"><span class="status-dot green"></span> Active</span>
+        <span class="status-indicator"><span class="status-dot gold"></span> Pending Review</span>
+        <span class="status-indicator"><span class="status-dot coral"></span> Needs Review</span>
+        <span class="status-indicator"><span class="status-dot gray"></span> Draft</span>
+      </div>
+      <div class="key-css">dot: 8px circle · text: Inter 13px · gap: 6px</div>
+    </div>
+
+    <!-- Eyebrow pill -->
+    <div class="component-group">
+      <div class="component-label">Eyebrow Pill</div>
+      <div class="component-row">
+        <span class="eyebrow-pill">Contract Review</span>
+        <span class="eyebrow-pill">AI Powered</span>
+        <span class="eyebrow-pill">New Feature</span>
+      </div>
+      <div class="key-css">Inter 11px · uppercase · tracking: 0.1em · text: #1B4332 · no bg · no border</div>
+    </div>
+
+    <!-- AI badge -->
+    <div class="component-group">
+      <div class="component-label">AI Badge</div>
+      <div class="component-row">
+        <span class="badge-ai">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/></svg>
+          AI Review
+        </span>
+      </div>
+      <div class="key-css">bg: #EEEDF7 · text: #7C78B8 · Inter 12px/500 · rounded: 6px · px: 8px · py: 2px</div>
+    </div>
+
+    <!-- Risk badges -->
+    <div class="component-group">
+      <div class="component-label">Risk Badges</div>
+      <div class="component-row">
+        <span class="badge-risk low"><span class="status-dot green"></span> Low Risk</span>
+        <span class="badge-risk medium"><span class="status-dot gold"></span> Medium Risk</span>
+        <span class="badge-risk high"><span class="status-dot coral"></span> High Risk</span>
+      </div>
+      <div class="key-css">Low: bg #DAE4D0 · Medium: bg #FDF6E3 · High: bg #FDE8E4 · each with colored dot + text</div>
+    </div>
+
+    <!-- Count badge -->
+    <div class="component-group">
+      <div class="component-label">Count Badge</div>
+      <div class="component-row" style="gap:24px">
+        <span class="badge-count">3</span>
+        <span class="badge-count">12</span>
+        <span style="position:relative; display:inline-block;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="badge-count" style="position:absolute; top:-6px; right:-8px;">3</span>
+        </span>
+      </div>
+      <div class="key-css">bg: #E8725C · text: white · min-w: 18px · h: 18px · rounded-full · Inter 11px/700</div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 4: FORM INPUTS                      -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="forms">
+    <div class="section-header">
+      <div class="section-number">Section 04</div>
+      <h2 class="section-title">Form Inputs</h2>
+    </div>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px;">
+
+      <!-- Text input states -->
+      <div>
+        <div class="component-label">Text Input</div>
+        <div class="form-group">
+          <label class="form-label">Contract name</label>
+          <input class="form-input" type="text" placeholder="e.g. Acme Corp MSA">
+          <div class="form-helper">Enter a descriptive name for this contract</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email (focused)</label>
+          <input class="form-input" type="email" value="sarah@acmecorp.com" style="border-color:var(--color-primary); box-shadow: 0 0 0 3px rgba(27,67,50,0.1);">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Company name (error)</label>
+          <input class="form-input error" type="text" value="">
+          <div class="form-error">Company name is required</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Organization (disabled)</label>
+          <input class="form-input" type="text" value="Pact Legal Inc." disabled>
+        </div>
+        <div class="key-css">border: 1px #E7E5E4 · rounded: 8px · px: 12px · py: 10px · Inter 15px<br>focus: border #1B4332 + ring 3px rgba(27,67,50,0.1)<br>error: border #E8725C + ring coral tint · disabled: bg #F4F4F5, opacity 0.6</div>
+      </div>
+
+      <!-- Textarea + Select -->
+      <div>
+        <div class="component-label">Textarea</div>
+        <div class="form-group">
+          <label class="form-label">Notes</label>
+          <textarea class="form-input" placeholder="Add any notes about this contract..."></textarea>
+        </div>
+
+        <div class="component-label" style="margin-top:24px">Select / Dropdown</div>
+        <div class="form-group">
+          <label class="form-label">Contract type</label>
+          <select class="form-input form-select">
+            <option>Master Services Agreement</option>
+            <option>Non-Disclosure Agreement</option>
+            <option>SaaS License</option>
+            <option>Employment Agreement</option>
+          </select>
+        </div>
+        <div class="key-css">textarea: same styling, min-h: 100px, resize: vertical<br>select: same border treatment + chevron icon right</div>
+      </div>
+
+      <!-- Checkboxes, Radios, Toggle -->
+      <div>
+        <div class="component-label">Checkbox</div>
+        <div style="display:flex; flex-direction:column; gap:10px; margin-bottom: 24px;">
+          <label class="checkbox-wrap">
+            <input type="checkbox" class="checkbox-input" checked> Indemnification clause
+          </label>
+          <label class="checkbox-wrap">
+            <input type="checkbox" class="checkbox-input"> Limitation of liability
+          </label>
+          <label class="checkbox-wrap">
+            <input type="checkbox" class="checkbox-input"> Termination for convenience
+          </label>
+        </div>
+
+        <div class="component-label">Radio</div>
+        <div style="display:flex; flex-direction:column; gap:10px; margin-bottom: 24px;">
+          <label class="radio-wrap">
+            <input type="radio" name="party" class="radio-input" checked> Our company
+          </label>
+          <label class="radio-wrap">
+            <input type="radio" name="party" class="radio-input"> Counterparty
+          </label>
+        </div>
+
+        <div class="component-label">Toggle Switch</div>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <div class="toggle-wrap on" onclick="this.classList.toggle('on')">
+            <div class="toggle-track"><div class="toggle-knob"></div></div>
+            <span>Suggesting mode</span>
+          </div>
+          <div class="toggle-wrap" onclick="this.classList.toggle('on')">
+            <div class="toggle-track"><div class="toggle-knob"></div></div>
+            <span>Show comments</span>
+          </div>
+        </div>
+        <div class="key-css" style="margin-top:12px">checkbox: 18x18 rounded-md · checked: bg #1B4332 + white checkmark<br>radio: 18x18 rounded-full · selected: green ring + green dot<br>toggle: 44x24 · off: bg #D6D3D1 · on: bg #A3B18A · spring easing 250ms</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 5: DATA TABLE                       -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="table">
+    <div class="section-header">
+      <div class="section-number">Section 05</div>
+      <h2 class="section-title">Data Table</h2>
+    </div>
+
+    <div class="data-table-wrap" style="overflow-x:auto; border-radius:12px;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Contract</th>
+            <th>Status</th>
+            <th>Risk</th>
+            <th>Last Updated</th>
+            <th>ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="table-contract-name">Acme Corp MSA</span></td>
+            <td><span class="table-status"><span class="status-dot green"></span> Active</span></td>
+            <td><span class="badge-risk medium"><span class="status-dot gold"></span> Medium Risk</span></td>
+            <td><span class="table-date">2 hours ago</span></td>
+            <td><span class="table-id">doc-7f3a2b</span></td>
+          </tr>
+          <tr>
+            <td><span class="table-contract-name">TechStart NDA</span></td>
+            <td><span class="table-status"><span class="status-dot gold"></span> Pending Review</span></td>
+            <td><span class="badge-risk low"><span class="status-dot green"></span> Low Risk</span></td>
+            <td><span class="table-date">Yesterday</span></td>
+            <td><span class="table-id">doc-4e1c8d</span></td>
+          </tr>
+          <tr>
+            <td><span class="table-contract-name">GlobalBank License</span></td>
+            <td><span class="table-status"><span class="status-dot coral"></span> Needs Review</span></td>
+            <td><span class="badge-risk high"><span class="status-dot coral"></span> High Risk</span></td>
+            <td><span class="table-date">3 days ago</span></td>
+            <td><span class="table-id">doc-9a2f1e</span></td>
+          </tr>
+          <tr>
+            <td><span class="table-contract-name">Startup Inc SaaS</span></td>
+            <td><span class="table-status"><span class="status-dot gray"></span> Draft</span></td>
+            <td><span style="font-size:13px;color:var(--text-quaternary);">—</span></td>
+            <td><span class="table-date">Just now</span></td>
+            <td><span class="table-id">doc-2b7d4c</span></td>
+          </tr>
+          <tr>
+            <td><span class="table-contract-name">MegaCorp Services</span></td>
+            <td><span class="table-status"><span class="status-dot green"></span> Active</span></td>
+            <td><span class="badge-risk low"><span class="status-dot green"></span> Low Risk</span></td>
+            <td><span class="table-date">1 week ago</span></td>
+            <td><span class="table-id">doc-5f8e3a</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="key-css">header: Inter 11px uppercase, tracking 0.08em, #A8A29E · row hover: bg #F4F0EB · border-bottom: 1px #F4F4F5<br>contract: 14px/500 primary · status: 13px + dot · risk: badge component · date: 13px tertiary · id: JetBrains Mono 12px quaternary</div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 6: TOAST NOTIFICATIONS              -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="toasts">
+    <div class="section-header">
+      <div class="section-number">Section 06</div>
+      <h2 class="section-title">Toast Notifications</h2>
+    </div>
+
+    <!-- Static examples -->
+    <div class="component-group">
+      <div class="component-label">All Variants</div>
+      <div style="display:flex; flex-direction:column; gap:12px; max-width: 420px;">
+        <div class="toast toast-success" style="animation:none; position:static;">
+          <span class="toast-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>
+          </span>
+          <span class="toast-text">Contract reviewed — 8 findings</span>
+          <button class="toast-dismiss">&times;</button>
+        </div>
+        <div class="toast toast-error" style="animation:none; position:static;">
+          <span class="toast-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          </span>
+          <span class="toast-text">Something went wrong. Try again?</span>
+          <button class="toast-dismiss">&times;</button>
+        </div>
+        <div class="toast toast-warning" style="animation:none; position:static;">
+          <span class="toast-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </span>
+          <span class="toast-text">This contract is over 150k characters</span>
+          <button class="toast-dismiss">&times;</button>
+        </div>
+        <div class="toast toast-info" style="animation:none; position:static;">
+          <span class="toast-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          </span>
+          <span class="toast-text">Sarah added a comment on &sect; 4.1</span>
+          <button class="toast-dismiss">&times;</button>
+        </div>
+      </div>
+      <div class="key-css">left accent: 4px bar · rounded: 12px · shadow-md · bg: surface · enter: slide up + fade in, 350ms spring<br>success: green bar · error: coral bar · warning: gold bar · info: sage bar</div>
+    </div>
+
+    <!-- Interactive trigger -->
+    <div class="component-group">
+      <div class="component-label">Interactive Demo</div>
+      <div class="component-row">
+        <button class="btn btn-primary" onclick="showToast('success')">Show Success</button>
+        <button class="btn btn-danger" onclick="showToast('error')">Show Error</button>
+        <button class="btn btn-secondary" onclick="showToast('warning')">Show Warning</button>
+        <button class="btn btn-ghost" onclick="showToast('info')">Show Info</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 7: NAVIGATION                       -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="nav">
+    <div class="section-header">
+      <div class="section-number">Section 07</div>
+      <h2 class="section-title">Navigation Components</h2>
+    </div>
+
+    <!-- Breadcrumb -->
+    <div class="component-group">
+      <div class="component-label">Breadcrumb</div>
+      <nav class="breadcrumb">
+        <a href="#">Home</a>
+        <span class="breadcrumb-sep">/</span>
+        <a href="#">Contracts</a>
+        <span class="breadcrumb-sep">/</span>
+        <span class="breadcrumb-current">Acme Corp MSA</span>
+      </nav>
+      <div class="key-css">Inter 14px · items: tertiary · current: primary/500 · separators: quaternary · hover: underline</div>
+    </div>
+
+    <!-- Tab bar -->
+    <div class="component-group">
+      <div class="component-label">Tab Bar</div>
+      <div class="tab-bar" id="demo-tabs">
+        <button class="tab-item active" onclick="switchTab(this)">Annotations</button>
+        <button class="tab-item" onclick="switchTab(this)">AI Review</button>
+      </div>
+      <div class="key-css">Inter 14px/500 · active: primary text + 2px green bottom border · inactive: tertiary · hover: secondary</div>
+    </div>
+
+    <!-- Sidebar nav -->
+    <div class="component-group">
+      <div class="component-label">Sidebar Nav</div>
+      <div class="sidebar-nav" id="demo-sidebar">
+        <button class="sidebar-item" onclick="switchSidebar(this)">
+          <span class="sidebar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+          </span>
+          Dashboard
+        </button>
+        <button class="sidebar-item active" onclick="switchSidebar(this)">
+          <span class="sidebar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </span>
+          Contracts
+        </button>
+        <button class="sidebar-item" onclick="switchSidebar(this)">
+          <span class="sidebar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </span>
+          Team
+        </button>
+        <button class="sidebar-item" onclick="switchSidebar(this)">
+          <span class="sidebar-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </span>
+          Settings
+        </button>
+      </div>
+      <div class="key-css">active: bg #DAE4D0, text #1B4332, font-medium · inactive: text #78716C · hover: bg #F4F0EB · icons: 16px</div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 8: EDITOR TOOLBAR                   -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="toolbar">
+    <div class="section-header">
+      <div class="section-number">Section 08</div>
+      <h2 class="section-title">The Editor Toolbar</h2>
+    </div>
+
+    <div class="component-group">
+      <div class="component-label">Full Toolbar</div>
+      <div style="border: 1px solid var(--border-default); border-radius: 8px; overflow: hidden; background: #fff;">
+        <div class="editor-toolbar">
+          <!-- Group 1: Formatting -->
+          <div class="toolbar-group">
+            <button class="toolbar-btn active-tool" title="Bold" onclick="this.classList.toggle('active-tool')"><strong>B</strong></button>
+            <button class="toolbar-btn" title="Italic" onclick="this.classList.toggle('active-tool')"><em>I</em></button>
+            <button class="toolbar-btn" title="Underline" onclick="this.classList.toggle('active-tool')"><span style="text-decoration:underline">U</span></button>
+          </div>
+          <!-- Group 2: Heading -->
+          <div class="toolbar-group">
+            <button class="toolbar-dropdown" title="Text style">
+              Normal
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <!-- Group 3: Lists -->
+          <div class="toolbar-group">
+            <button class="toolbar-btn" title="Bullet list" onclick="this.classList.toggle('active-tool')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
+            </button>
+            <button class="toolbar-btn" title="Numbered list" onclick="this.classList.toggle('active-tool')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><text x="2" y="8" font-size="8" fill="currentColor" stroke="none" font-family="Inter">1</text><text x="2" y="14" font-size="8" fill="currentColor" stroke="none" font-family="Inter">2</text><text x="2" y="20" font-size="8" fill="currentColor" stroke="none" font-family="Inter">3</text></svg>
+            </button>
+          </div>
+          <!-- Group 4: Collaboration -->
+          <div class="toolbar-group">
+            <button class="toolbar-btn" title="Comment" onclick="this.classList.toggle('active-tool')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </button>
+            <button class="toolbar-btn active-tool" title="Suggesting mode" onclick="this.classList.toggle('active-tool')" style="display:flex;gap:4px;width:auto;padding:0 8px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <span class="toolbar-label">Suggesting</span>
+            </button>
+          </div>
+          <!-- Group 5: AI -->
+          <div class="toolbar-group" style="border-right:none">
+            <button class="toolbar-btn ai-btn" title="AI Review">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/></svg>
+            </button>
+          </div>
+        </div>
+        <!-- Simulated document area -->
+        <div style="padding: 32px 48px; min-height: 120px; color:var(--text-tertiary); font-family: var(--font-serif); font-size: 15px; line-height: 1.8;">
+          <span style="color:var(--text-primary);font-weight:500;">1. Services.</span> Provider shall perform the Services described in Exhibit A in accordance with the terms and conditions of this Agreement...
+        </div>
+      </div>
+      <div class="key-css">bg: white · border-bottom: 1px #E7E5E4 · px: 12px · py: 6px<br>buttons: 32x32 · rounded: 6px · hover: bg #F4F0EB · active: bg #DAE4D0 + text #1B4332<br>groups separated by 1px vertical lines (16px tall, #E7E5E4) · AI btn: lavender tint on hover</div>
+    </div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 9: EMPTY STATES                     -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="empty">
+    <div class="section-header">
+      <div class="section-number">Section 09</div>
+      <h2 class="section-title">Empty States</h2>
+    </div>
+
+    <div class="card-default" style="box-shadow:none;">
+      <div class="empty-state">
+        <div class="empty-mascot">
+          <!-- Contract character with shrug arms -->
+          <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <!-- Body (document) -->
+            <rect x="30" y="20" width="40" height="52" rx="4" fill="#FDFBF7" stroke="#E7E5E4" stroke-width="2"/>
+            <!-- Page fold -->
+            <path d="M58 20 L70 32 L58 32 Z" fill="#F4F0EB" stroke="#E7E5E4" stroke-width="1.5" stroke-linejoin="round"/>
+            <!-- Text lines on document -->
+            <rect x="37" y="36" width="20" height="2" rx="1" fill="#E7E5E4"/>
+            <rect x="37" y="42" width="26" height="2" rx="1" fill="#E7E5E4"/>
+            <rect x="37" y="48" width="16" height="2" rx="1" fill="#E7E5E4"/>
+            <rect x="37" y="54" width="22" height="2" rx="1" fill="#E7E5E4"/>
+            <!-- Face -->
+            <circle cx="44" cy="28" r="1.5" fill="#A8A29E"/>
+            <circle cx="52" cy="28" r="1.5" fill="#A8A29E"/>
+            <path d="M44 31 Q48 33 52 31" stroke="#A8A29E" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+            <!-- Left arm (shrug) -->
+            <path d="M30 44 Q18 36 14 28" stroke="#E7E5E4" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <path d="M12 26 L14 28 L16 24" stroke="#A8A29E" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+            <!-- Right arm (shrug) -->
+            <path d="M70 44 Q82 36 86 28" stroke="#E7E5E4" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <path d="M84 24 L86 28 L88 26" stroke="#A8A29E" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+            <!-- Little legs -->
+            <line x1="42" y1="72" x2="42" y2="82" stroke="#E7E5E4" stroke-width="2" stroke-linecap="round"/>
+            <line x1="58" y1="72" x2="58" y2="82" stroke="#E7E5E4" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="empty-title">No contracts yet</div>
+        <div class="empty-sub">Upload your first contract and we'll get to work.</div>
+        <div class="empty-hint">any .docx works!</div>
+        <button class="btn btn-primary btn-with-icon">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Upload contract
+        </button>
+      </div>
+    </div>
+    <div class="key-css">mascot: clean SVG, max 100px · title: Inter 18px/500 primary · subtext: Inter 15px secondary<br>hint: Caveat 16px tertiary · CTA: primary button · padding: 64px top/bottom</div>
+  </section>
+
+  <!-- ════════════════════════════════════════════ -->
+  <!-- SECTION 10: MODAL                           -->
+  <!-- ════════════════════════════════════════════ -->
+  <section class="section" id="modal">
+    <div class="section-header">
+      <div class="section-number">Section 10</div>
+      <h2 class="section-title">Modal / Dialog</h2>
+    </div>
+
+    <div class="component-group">
+      <div class="component-label">Confirmation Dialog</div>
+      <button class="btn btn-danger" onclick="openModal()">Open delete dialog</button>
+      <div class="key-css" style="margin-top:12px">backdrop: rgba(0,0,0,0.4) + blur(2px) · dialog: bg white, rounded: 16px, shadow-xl, max-w: 420px, p: 24px<br>header: Lora 22px · body: Inter 15px secondary · footer: right-aligned Ghost + Danger buttons</div>
+    </div>
+
+    <!-- Static preview -->
+    <div class="component-group">
+      <div class="component-label">Static Preview</div>
+      <div style="background: rgba(0,0,0,0.08); border-radius: 16px; padding: 40px; display: flex; justify-content: center;">
+        <div class="modal-dialog" style="transform: none;">
+          <div class="modal-header">Delete contract?</div>
+          <div class="modal-body">This will permanently delete <strong>Acme Corp MSA</strong> and all its history. This can't be undone.</div>
+          <div class="modal-footer">
+            <button class="btn btn-ghost">Cancel</button>
+            <button class="btn btn-danger">Delete contract</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div><!-- .page -->
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- Modal -->
+<div class="modal-backdrop" id="modal-backdrop" onclick="closeModal(event)">
+  <div class="modal-dialog" onclick="event.stopPropagation()">
+    <div class="modal-header">Delete contract?</div>
+    <div class="modal-body">This will permanently delete <strong>Acme Corp MSA</strong> and all its history. This can't be undone.</div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-danger" onclick="closeModal()">Delete contract</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Ink drop on click ──
+document.addEventListener('click', function(e) {
+  const drop = document.createElement('div');
+  drop.className = 'ink-drop';
+  drop.style.left = e.clientX + 'px';
+  drop.style.top = e.clientY + 'px';
+  document.body.appendChild(drop);
+  setTimeout(function() { drop.remove(); }, 350);
+});
+
+// ── Toast system ──
+const toastMessages = {
+  success: { icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>', text: 'Contract reviewed — 8 findings' },
+  error:   { icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>', text: 'Something went wrong. Try again?' },
+  warning: { icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>', text: 'This contract is over 150k characters' },
+  info:    { icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>', text: 'Sarah added a comment on \u00A7 4.1' }
+};
+
+function showToast(type) {
+  var container = document.getElementById('toast-container');
+  var data = toastMessages[type];
+  var toast = document.createElement('div');
+  toast.className = 'toast toast-' + type;
+  toast.innerHTML = '<span class="toast-icon">' + data.icon + '</span><span class="toast-text">' + data.text + '</span><button class="toast-dismiss" onclick="dismissToast(this)">&times;</button>';
+  container.appendChild(toast);
+  setTimeout(function() { dismissToast(toast.querySelector('.toast-dismiss')); }, 5000);
+}
+
+function dismissToast(btn) {
+  var toast = btn.closest ? btn.closest('.toast') : btn.parentNode;
+  if (!toast || toast.classList.contains('removing')) return;
+  toast.classList.add('removing');
+  setTimeout(function() { toast.remove(); }, 250);
+}
+
+// ── Tab switching ──
+function switchTab(el) {
+  var tabs = el.parentNode.querySelectorAll('.tab-item');
+  tabs.forEach(function(t) { t.classList.remove('active'); });
+  el.classList.add('active');
+}
+
+// ── Sidebar switching ──
+function switchSidebar(el) {
+  var items = el.parentNode.querySelectorAll('.sidebar-item');
+  items.forEach(function(i) { i.classList.remove('active'); });
+  el.classList.add('active');
+}
+
+// ── Modal ──
+function openModal() {
+  document.getElementById('modal-backdrop').classList.add('visible');
+  document.body.style.overflow = 'hidden';
+}
+function closeModal(e) {
+  if (e && e.target && e.target !== document.getElementById('modal-backdrop')) return;
+  document.getElementById('modal-backdrop').classList.remove('visible');
+  document.body.style.overflow = '';
+}
+// Also close if called without event (from buttons)
+document.querySelectorAll('.modal-footer .btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    document.getElementById('modal-backdrop').classList.remove('visible');
+    document.body.style.overflow = '';
+  });
+});
+// Escape key
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    document.getElementById('modal-backdrop').classList.remove('visible');
+    document.body.style.overflow = '';
+  }
+});
+</script>
+
+</body>
+</html>

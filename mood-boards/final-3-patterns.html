@@ -1,0 +1,1844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pact Design System v2 — Part 3: Patterns & Rules</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg-paper: #F4F0EB;
+  --bg-surface: #FDFBF7;
+  --color-primary: #1B4332;
+  --color-primary-hover: #15372a;
+  --color-primary-light: #A3B18A;
+  --color-primary-lightest: #DAE4D0;
+  --color-coral: #E8725C;
+  --color-coral-light: #FDE8E4;
+  --color-gold: #B8860B;
+  --color-gold-light: #FDF6E3;
+  --color-lavender: #9B97D4;
+  --color-lavender-light: #EEEDF7;
+  --text-primary: #1C1917;
+  --text-secondary: #78716C;
+  --text-tertiary: #A8A29E;
+  --text-quaternary: #D6D3D1;
+  --border-default: #E7E5E4;
+  --border-subtle: #F4F4F5;
+
+  --font-serif: 'Lora', Georgia, serif;
+  --font-sans: 'Inter', -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font-hand: 'Caveat', cursive;
+
+  --shadow-warm-sm: 0 1px 3px rgba(120,100,80,0.08);
+  --shadow-warm-md: 0 4px 12px rgba(120,100,80,0.10);
+  --shadow-warm-lg: 0 8px 24px rgba(120,100,80,0.14);
+  --shadow-warm-xl: 0 16px 48px rgba(120,100,80,0.18);
+
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-decel: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-paper);
+  color: var(--text-primary);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  position: relative;
+}
+
+/* Paper grain via SVG filter */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.08;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Ink drop container */
+.ink-drop {
+  position: fixed;
+  border-radius: 50%;
+  background: rgba(27, 67, 50, 0.15);
+  transform: scale(0);
+  pointer-events: none;
+  z-index: 9998;
+}
+.ink-drop.animate {
+  animation: inkExpand 300ms ease-out forwards;
+}
+@keyframes inkExpand {
+  0% { transform: scale(0); opacity: 1; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+/* ── Sticky Nav ── */
+.sticky-nav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(244, 240, 235, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-default);
+  padding: 0 40px;
+}
+.sticky-nav-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  overflow-x: auto;
+}
+.sticky-nav a {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+  transition: all 150ms ease-out;
+}
+.sticky-nav a:hover {
+  color: var(--color-primary);
+  background: var(--color-primary-lightest);
+}
+.nav-brand {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 15px !important;
+  color: var(--color-primary) !important;
+  margin-right: 16px;
+  letter-spacing: -0.01em;
+}
+
+/* ── Layout ── */
+.page-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+.hero {
+  padding: 80px 0 60px;
+  text-align: center;
+}
+.hero h1 {
+  font-family: var(--font-serif);
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}
+.hero p {
+  font-size: 18px;
+  color: var(--text-secondary);
+  max-width: 560px;
+  margin: 0 auto;
+  line-height: 1.7;
+}
+.hero .part-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+  background: var(--color-primary-lightest);
+  padding: 4px 12px;
+  border-radius: 99px;
+  margin-bottom: 20px;
+}
+
+section {
+  padding: 80px 0;
+  border-top: 1px solid var(--border-default);
+}
+section:first-of-type { border-top: none; }
+
+.section-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+  margin-bottom: 12px;
+}
+.section-title {
+  font-family: var(--font-serif);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  margin-bottom: 8px;
+}
+.section-desc {
+  font-size: 15px;
+  color: var(--text-secondary);
+  margin-bottom: 48px;
+  max-width: 640px;
+  line-height: 1.7;
+}
+
+/* ── Cards ── */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: var(--shadow-warm-sm);
+}
+
+/* ── Mascot Section ── */
+.mascot-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 24px;
+  margin-bottom: 64px;
+}
+.mascot-card {
+  text-align: center;
+  padding: 32px 16px 24px;
+}
+.mascot-card svg {
+  margin-bottom: 16px;
+}
+.mascot-label {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.mascot-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.rules-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+}
+.rules-col h4 {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rules-col ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rules-col li {
+  font-size: 14px;
+  color: var(--text-secondary);
+  padding-left: 20px;
+  position: relative;
+  line-height: 1.5;
+}
+.rules-col li::before {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  font-size: 13px;
+}
+.rules-yes li::before { content: '\2713'; color: var(--color-primary); }
+.rules-no li::before { content: '\2717'; color: var(--color-coral); }
+
+/* ── Animation Table ── */
+.anim-table-wrap {
+  overflow-x: auto;
+  margin-bottom: 64px;
+}
+.anim-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.anim-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  padding: 12px 16px;
+  border-bottom: 2px solid var(--border-default);
+}
+.anim-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+.anim-table tr:last-child td { border-bottom: none; }
+.anim-table td:first-child { font-weight: 500; color: var(--text-primary); }
+.anim-table td:nth-child(2) { color: var(--color-primary); font-weight: 500; }
+.anim-table code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: rgba(27,67,50,0.06);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+/* ── Speed Tier Demos ── */
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+}
+.tier-card {
+  padding: 28px;
+  position: relative;
+  overflow: hidden;
+}
+.tier-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 99px;
+  margin-bottom: 12px;
+}
+.tier-instant .tier-badge { background: var(--color-primary-lightest); color: var(--color-primary); }
+.tier-swift .tier-badge { background: var(--color-gold-light); color: var(--color-gold); }
+.tier-smooth .tier-badge { background: var(--color-lavender-light); color: var(--color-lavender); }
+.tier-deliberate .tier-badge { background: var(--color-coral-light); color: var(--color-coral); }
+
+.tier-title {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.tier-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 20px;
+  line-height: 1.5;
+}
+.tier-demo-area {
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.replay-btn {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-primary);
+  background: var(--color-primary-lightest);
+  border: none;
+  padding: 5px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 150ms ease-out;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+.replay-btn:hover { background: var(--color-primary-light); color: white; }
+
+/* Instant demo */
+.demo-instant-btn {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 24px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--color-primary);
+  color: white;
+}
+.demo-instant-btn.clicked { background: var(--color-coral); }
+
+/* Swift demo */
+.demo-swift-card {
+  width: 200px;
+  padding: 20px;
+  background: white;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 150ms ease-out, box-shadow 150ms ease-out;
+  cursor: pointer;
+}
+.demo-swift-card:hover {
+  background: var(--color-primary-lightest);
+  box-shadow: var(--shadow-warm-md);
+}
+
+/* Smooth demo */
+.demo-smooth-card {
+  width: 200px;
+  padding: 20px;
+  background: white;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0;
+  transform: translateY(12px);
+  cursor: pointer;
+}
+.demo-smooth-card.visible {
+  opacity: 1;
+  transform: translateY(0);
+  transition: all 300ms var(--ease-spring);
+}
+
+/* Deliberate demo */
+.demo-delib-items {
+  display: flex;
+  gap: 10px;
+}
+.demo-delib-item {
+  width: 50px;
+  height: 50px;
+  border-radius: 8px;
+  opacity: 0;
+  transform: translateY(16px);
+}
+.demo-delib-item:nth-child(1) { background: var(--color-primary-lightest); }
+.demo-delib-item:nth-child(2) { background: var(--color-gold-light); }
+.demo-delib-item:nth-child(3) { background: var(--color-lavender-light); }
+.demo-delib-item:nth-child(4) { background: var(--color-coral-light); }
+.demo-delib-item:nth-child(5) { background: var(--color-primary-lightest); }
+.demo-delib-item.visible {
+  opacity: 1;
+  transform: translateY(0);
+  transition: all 500ms var(--ease-decel);
+}
+
+/* ── Comparison Tables ── */
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-bottom: 48px;
+}
+.comparison-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  padding: 12px 16px;
+  border-bottom: 2px solid var(--border-default);
+}
+.comparison-table th:nth-child(2) { color: var(--color-primary); }
+.comparison-table th:nth-child(3) { color: var(--color-coral); }
+.comparison-table td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+  line-height: 1.5;
+}
+.comparison-table td:first-child { font-weight: 500; }
+.comparison-table tr:last-child td { border-bottom: none; }
+
+/* Mini mockups */
+.mockup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+}
+.mockup-frame {
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  overflow: hidden;
+  box-shadow: var(--shadow-warm-md);
+}
+.mockup-label {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  text-align: center;
+}
+/* Landing mockup */
+.mockup-landing {
+  background: var(--bg-paper);
+  padding: 32px 24px;
+  text-align: center;
+  min-height: 260px;
+  position: relative;
+}
+.mockup-landing::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.06;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+.mockup-landing .mock-hero-text {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+  position: relative;
+}
+.mockup-landing .mock-subtext {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 20px;
+  position: relative;
+}
+.mockup-landing .mock-glass-card {
+  background: rgba(253,251,247,0.7);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(231,229,228,0.6);
+  border-radius: 10px;
+  padding: 16px;
+  display: inline-block;
+  font-size: 11px;
+  color: var(--text-secondary);
+  position: relative;
+  box-shadow: var(--shadow-warm-sm);
+}
+.mockup-landing .mock-btn {
+  display: inline-block;
+  background: var(--color-primary);
+  color: white;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 6px 16px;
+  border-radius: 6px;
+  margin-top: 12px;
+  position: relative;
+}
+/* Product mockup */
+.mockup-product {
+  background: white;
+  min-height: 260px;
+}
+.mockup-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.mockup-toolbar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+.mockup-table-area {
+  padding: 16px;
+}
+.mockup-table-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+}
+.mockup-table-row:last-child { border-bottom: none; }
+.mockup-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mockup-status-green { background: var(--color-primary); }
+.mockup-status-gold { background: var(--color-gold); }
+.mockup-status-coral { background: var(--color-coral); }
+.mockup-table-name { font-weight: 500; flex: 1; color: var(--text-primary); }
+.mockup-table-meta { color: var(--text-tertiary); font-size: 10px; }
+
+/* ── Personality Grid ── */
+.personality-grid {
+  display: grid;
+  gap: 0;
+}
+.personality-row {
+  display: grid;
+  grid-template-columns: 160px 100px 1fr 1fr;
+  gap: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  align-items: center;
+}
+.personality-row.header {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 2px solid var(--border-default);
+}
+.personality-row > div {
+  padding: 12px 16px;
+}
+.personality-row > div:first-child { font-weight: 500; }
+
+.level-bar {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+.level-block {
+  width: 18px;
+  height: 14px;
+  border-radius: 3px;
+}
+.level-block.filled-high { background: var(--color-primary); }
+.level-block.filled-med { background: var(--color-primary-light); }
+.level-block.filled-low { background: var(--text-quaternary); }
+.level-block.empty { background: var(--border-subtle); }
+.level-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-left: 8px;
+}
+
+/* ── Do's and Don'ts ── */
+.dodont-grid {
+  display: grid;
+  gap: 32px;
+}
+.dodont-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.dodont-item {
+  border-radius: 10px;
+  overflow: hidden;
+}
+.dodont-do { border: 2px solid var(--color-primary); }
+.dodont-dont { border: 2px solid var(--color-coral); }
+.dodont-header {
+  padding: 8px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dodont-do .dodont-header { background: var(--color-primary-lightest); color: var(--color-primary); }
+.dodont-dont .dodont-header { background: var(--color-coral-light); color: var(--color-coral); }
+.dodont-body {
+  padding: 20px;
+  background: var(--bg-surface);
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dodont-title {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 16px;
+  text-align: center;
+  grid-column: 1 / -1;
+}
+
+/* ── Code Block ── */
+.code-block {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.code-header {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.code-header .dot { width: 8px; height: 8px; border-radius: 50%; }
+.code-header .dot-r { background: #E8725C; }
+.code-header .dot-y { background: #B8860B; }
+.code-header .dot-g { background: #1B4332; }
+.code-body {
+  padding: 20px 24px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--text-primary);
+  overflow-x: auto;
+  white-space: pre;
+}
+.code-body .comment { color: var(--text-tertiary); }
+.code-body .keyword { color: var(--color-primary); }
+.code-body .string { color: var(--color-coral); }
+.code-body .number { color: var(--color-gold); }
+.code-body .fn { color: var(--color-lavender); }
+
+/* ── Quick Reference Card ── */
+.quick-ref {
+  background: white;
+  border: 2px solid var(--color-primary);
+  border-radius: 16px;
+  padding: 40px;
+  box-shadow: var(--shadow-warm-lg);
+  position: relative;
+}
+.quick-ref::before {
+  content: 'QUICK REFERENCE';
+  position: absolute;
+  top: -10px;
+  left: 32px;
+  background: var(--color-primary);
+  color: white;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 3px 12px;
+  border-radius: 4px;
+}
+.qr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px 40px;
+}
+.qr-item {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 16px;
+}
+.qr-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-primary);
+  margin-bottom: 6px;
+}
+.qr-value {
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.6;
+}
+.qr-value code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: rgba(27,67,50,0.06);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.qr-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  vertical-align: middle;
+  margin-right: 4px;
+  border: 1px solid rgba(0,0,0,0.08);
+}
+
+/* Easing demo cards */
+.easing-demo-card {
+  width: 120px;
+  height: 60px;
+  background: white;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.easing-spring {
+  transition: transform 300ms var(--ease-spring), box-shadow 300ms var(--ease-spring);
+}
+.easing-spring:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-warm-md);
+}
+.easing-linear {
+  transition: transform 300ms linear, box-shadow 300ms linear;
+}
+.easing-linear:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-warm-md);
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .page-container { padding: 0 20px; }
+  .sticky-nav { padding: 0 20px; }
+  .hero h1 { font-size: 32px; }
+  .mascot-grid { grid-template-columns: repeat(3, 1fr); }
+  .rules-grid, .mockup-grid, .dodont-pair, .tier-grid { grid-template-columns: 1fr; }
+  .qr-grid { grid-template-columns: 1fr; }
+  .personality-row { grid-template-columns: 120px 80px 1fr 1fr; font-size: 11px; }
+}
+</style>
+</head>
+<body>
+
+<!-- Sticky Nav -->
+<nav class="sticky-nav">
+  <div class="sticky-nav-inner">
+    <a href="#" class="nav-brand">Pact DS v2</a>
+    <a href="#mascot">Mascot</a>
+    <a href="#animation">Animation</a>
+    <a href="#landing-vs-product">Landing vs Product</a>
+    <a href="#personality">Personality</a>
+    <a href="#dos-donts">Do's & Don'ts</a>
+    <a href="#ink-drop">Ink Drop</a>
+    <a href="#quick-ref">Quick Ref</a>
+  </div>
+</nav>
+
+<div class="page-container">
+
+  <!-- Hero -->
+  <header class="hero">
+    <div class="part-badge">Part 3 of 3</div>
+    <h1>Patterns & Rules</h1>
+    <p>The mascot system, animation timing, personality boundaries, and the rules that keep Pact's design language coherent as it scales.</p>
+  </header>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 1: MASCOT                          -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="mascot">
+    <div class="section-label">Section 1</div>
+    <h2 class="section-title">The Mascot</h2>
+    <p class="section-desc">A friendly contract character in five states. Clean, geometric, and expressive without being cartoonish. White body with warm border, simple face, precise lines.</p>
+
+    <div class="mascot-grid">
+
+      <!-- Default -->
+      <div class="card mascot-card">
+        <svg width="80" height="100" viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Page body -->
+          <path d="M8 4 H60 L72 16 V92 C72 94.2 70.2 96 68 96 H12 C9.8 96 8 94.2 8 92 V8 C8 5.8 9.8 4 12 4Z" fill="white" stroke="#1C1917" stroke-width="1.5"/>
+          <!-- Folded corner -->
+          <path d="M60 4 V12 C60 14.2 61.8 16 64 16 H72" fill="#F4F0EB" stroke="#1C1917" stroke-width="1.5" stroke-linejoin="round"/>
+          <!-- Eyes -->
+          <circle cx="30" cy="38" r="3" fill="#1C1917"/>
+          <circle cx="50" cy="38" r="3" fill="#1C1917"/>
+          <!-- Smile -->
+          <path d="M33 52 Q40 58 47 52" stroke="#1C1917" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+          <!-- Pen (held at bottom-right) -->
+          <line x1="62" y1="70" x2="74" y2="58" stroke="#1B4332" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="74" cy="58" r="2" fill="#1B4332"/>
+          <!-- Pen tip -->
+          <line x1="62" y1="70" x2="60" y2="74" stroke="#1B4332" stroke-width="1.5" stroke-linecap="round"/>
+          <!-- Small arm holding pen -->
+          <line x1="72" y1="60" x2="66" y2="60" stroke="#1C1917" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <div class="mascot-label">Default</div>
+        <div class="mascot-desc">Standing straight, gentle smile, holding a green pen</div>
+      </div>
+
+      <!-- Searching -->
+      <div class="card mascot-card">
+        <svg width="80" height="100" viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Page body (leaning right) -->
+          <g transform="rotate(4, 40, 50)">
+            <path d="M8 4 H60 L72 16 V92 C72 94.2 70.2 96 68 96 H12 C9.8 96 8 94.2 8 92 V8 C8 5.8 9.8 4 12 4Z" fill="white" stroke="#1C1917" stroke-width="1.5"/>
+            <path d="M60 4 V12 C60 14.2 61.8 16 64 16 H72" fill="#F4F0EB" stroke="#1C1917" stroke-width="1.5" stroke-linejoin="round"/>
+            <!-- Eyes (looking right) -->
+            <circle cx="32" cy="38" r="3" fill="#1C1917"/>
+            <circle cx="52" cy="38" r="3" fill="#1C1917"/>
+            <!-- Neutral curious mouth -->
+            <path d="M34 52 Q40 55 46 52" stroke="#1C1917" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+          </g>
+          <!-- Magnifying glass -->
+          <circle cx="68" cy="30" r="9" stroke="#1B4332" stroke-width="2" fill="none"/>
+          <line x1="63" y1="37" x2="58" y2="44" stroke="#1B4332" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <div class="mascot-label">Searching</div>
+        <div class="mascot-desc">Leaning right, holding a magnifying glass</div>
+      </div>
+
+      <!-- Thinking -->
+      <div class="card mascot-card">
+        <svg width="80" height="100" viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Page body -->
+          <path d="M8 8 H60 L72 20 V92 C72 94.2 70.2 96 68 96 H12 C9.8 96 8 94.2 8 92 V12 C8 9.8 9.8 8 12 8Z" fill="white" stroke="#1C1917" stroke-width="1.5"/>
+          <path d="M60 8 V16 C60 18.2 61.8 20 64 20 H72" fill="#F4F0EB" stroke="#1C1917" stroke-width="1.5" stroke-linejoin="round"/>
+          <!-- Eyes (looking up) -->
+          <circle cx="30" cy="40" r="2.5" fill="#1C1917"/>
+          <circle cx="30" cy="37" r="1" fill="white"/>
+          <circle cx="50" cy="40" r="2.5" fill="#1C1917"/>
+          <circle cx="50" cy="37" r="1" fill="white"/>
+          <!-- Neutral thinking mouth -->
+          <path d="M35 56 Q40 54 45 56" stroke="#1C1917" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+          <!-- Thought bubble (lavender) -->
+          <ellipse cx="66" cy="10" rx="12" ry="8" fill="#EEEDF7" stroke="#9B97D4" stroke-width="1"/>
+          <!-- Sparkles in bubble -->
+          <text x="58" y="13" font-size="8" fill="#9B97D4">&#10024;&#10024;&#10024;</text>
+          <!-- Small connecting circles -->
+          <circle cx="58" cy="22" r="2.5" fill="#EEEDF7" stroke="#9B97D4" stroke-width="0.8"/>
+          <circle cx="54" cy="28" r="1.5" fill="#EEEDF7" stroke="#9B97D4" stroke-width="0.8"/>
+        </svg>
+        <div class="mascot-label">Thinking</div>
+        <div class="mascot-desc">Looking up, lavender thought bubble with sparkles</div>
+      </div>
+
+      <!-- Success -->
+      <div class="card mascot-card">
+        <svg width="80" height="100" viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Page body -->
+          <path d="M8 4 H60 L72 16 V92 C72 94.2 70.2 96 68 96 H12 C9.8 96 8 94.2 8 92 V8 C8 5.8 9.8 4 12 4Z" fill="white" stroke="#1C1917" stroke-width="1.5"/>
+          <path d="M60 4 V12 C60 14.2 61.8 16 64 16 H72" fill="#F4F0EB" stroke="#1C1917" stroke-width="1.5" stroke-linejoin="round"/>
+          <!-- Happy eyes (slight squint) -->
+          <path d="M27 37 Q30 34 33 37" stroke="#1C1917" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <path d="M47 37 Q50 34 53 37" stroke="#1C1917" stroke-width="2" fill="none" stroke-linecap="round"/>
+          <!-- Bigger smile -->
+          <path d="M31 50 Q40 60 49 50" stroke="#1C1917" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+          <!-- Green checkmark badge -->
+          <circle cx="66" cy="10" r="9" fill="#1B4332"/>
+          <path d="M61 10 L64 13 L71 7" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="mascot-label">Success</div>
+        <div class="mascot-desc">Gentle smile, green checkmark badge</div>
+      </div>
+
+      <!-- Empty / Shrug -->
+      <div class="card mascot-card">
+        <svg width="80" height="100" viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Page body -->
+          <path d="M14 4 H54 L66 16 V92 C66 94.2 64.2 96 62 96 H18 C15.8 96 14 94.2 14 92 V8 C14 5.8 15.8 4 18 4Z" fill="white" stroke="#1C1917" stroke-width="1.5"/>
+          <path d="M54 4 V12 C54 14.2 55.8 16 58 16 H66" fill="#F4F0EB" stroke="#1C1917" stroke-width="1.5" stroke-linejoin="round"/>
+          <!-- Eyes (dots) -->
+          <circle cx="32" cy="38" r="3" fill="#1C1917"/>
+          <circle cx="48" cy="38" r="3" fill="#1C1917"/>
+          <!-- Raised eyebrow dots -->
+          <circle cx="32" cy="30" r="1.2" fill="#1C1917"/>
+          <circle cx="48" cy="30" r="1.2" fill="#1C1917"/>
+          <!-- Slight frown -->
+          <path d="M35 54 Q40 50 45 54" stroke="#1C1917" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+          <!-- Arms out (shrug) -->
+          <line x1="14" y1="55" x2="4" y2="48" stroke="#1C1917" stroke-width="1.5" stroke-linecap="round"/>
+          <line x1="4" y1="48" x2="2" y2="44" stroke="#1C1917" stroke-width="1.5" stroke-linecap="round"/>
+          <line x1="66" y1="55" x2="76" y2="48" stroke="#1C1917" stroke-width="1.5" stroke-linecap="round"/>
+          <line x1="76" y1="48" x2="78" y2="44" stroke="#1C1917" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <div class="mascot-label">Empty / Shrug</div>
+        <div class="mascot-desc">Arms out, questioning expression, raised eyebrows</div>
+      </div>
+
+    </div>
+
+    <!-- Mascot Rules -->
+    <div class="rules-grid">
+      <div class="rules-col rules-yes card" style="padding: 28px;">
+        <h4><span style="color: var(--color-primary);">&#9679;</span> Where the mascot appears</h4>
+        <ul>
+          <li>Empty states (no contracts, no results)</li>
+          <li>Loading screens (AI processing)</li>
+          <li>Onboarding steps</li>
+          <li>Error pages (404, 500)</li>
+          <li>Landing page illustrations</li>
+          <li>Max size: 100-120px in product, up to 200px on landing page</li>
+        </ul>
+      </div>
+      <div class="rules-col rules-no card" style="padding: 28px;">
+        <h4><span style="color: var(--color-coral);">&#9679;</span> Where the mascot never appears</h4>
+        <ul>
+          <li>Inside the contract editor</li>
+          <li>In data tables or lists</li>
+          <li>In settings / admin pages</li>
+          <li>In toasts or notifications</li>
+          <li>In the toolbar or navigation</li>
+          <li>Anywhere during active document work</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 2: ANIMATION SYSTEM                -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="animation">
+    <div class="section-label">Section 2</div>
+    <h2 class="section-title">Animation System</h2>
+    <p class="section-desc">Every motion in Pact maps to one of four speed tiers. Warm, organic spring curves by default. Linear easing is never used.</p>
+
+    <!-- Timing Reference Table -->
+    <div class="card anim-table-wrap">
+      <table class="anim-table">
+        <thead>
+          <tr>
+            <th>Context</th>
+            <th>Duration</th>
+            <th>Easing</th>
+            <th>CSS Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Button hover</td><td>150ms</td><td>ease-out</td><td><code>transition: all 150ms ease-out</code></td></tr>
+          <tr><td>Button press</td><td>100ms</td><td>ease-in</td><td><code>transform: scale(0.98)</code></td></tr>
+          <tr><td>Card hover lift</td><td>200ms</td><td>spring</td><td><code>cubic-bezier(0.34, 1.56, 0.64, 1)</code></td></tr>
+          <tr><td>Toast enter</td><td>350ms</td><td>spring</td><td><code>cubic-bezier(0.34, 1.56, 0.64, 1)</code></td></tr>
+          <tr><td>AI findings reveal</td><td>300ms + 120ms stagger</td><td>spring</td><td><code>translateY(12px) + opacity</code></td></tr>
+          <tr><td>Redline accept/reject</td><td>300ms</td><td>ease-in-out</td><td><code>scaleX + opacity</code></td></tr>
+          <tr><td>Save indicator</td><td>200ms</td><td>ease</td><td><code>stroke-dasharray</code></td></tr>
+          <tr><td>Risk gauge fill</td><td>800ms</td><td>spring</td><td><code>width + color</code></td></tr>
+          <tr><td>Scroll reveal</td><td>500ms + 80ms stagger</td><td>decelerate</td><td><code>cubic-bezier(0.16, 1, 0.3, 1)</code></td></tr>
+          <tr><td>Toggle switch</td><td>250ms</td><td>spring</td><td><code>translateX + background</code></td></tr>
+          <tr><td>Ink drop</td><td>300ms</td><td>ease-out</td><td><code>scale + opacity</code></td></tr>
+          <tr><td>Modal enter</td><td>200ms</td><td>ease-out</td><td><code>scale(0.95 &rarr; 1) + opacity</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Speed Tier Demos -->
+    <h3 style="font-family: var(--font-serif); font-size: 20px; font-weight: 600; margin-bottom: 24px;">Interactive Speed Tiers</h3>
+
+    <div class="tier-grid">
+
+      <!-- Instant -->
+      <div class="card tier-card tier-instant">
+        <button class="replay-btn" onclick="replayInstant()">Replay</button>
+        <div class="tier-badge">Instant &mdash; 0ms</div>
+        <div class="tier-title">Immediate Response</div>
+        <div class="tier-desc">High-frequency actions: clicks, toggles, dropdown opens</div>
+        <div class="tier-demo-area">
+          <button class="demo-instant-btn" id="instantBtn" onclick="this.classList.toggle('clicked')">Click me</button>
+        </div>
+      </div>
+
+      <!-- Swift -->
+      <div class="card tier-card tier-swift">
+        <button class="replay-btn" style="pointer-events:none; opacity:0.4;">Hover card</button>
+        <div class="tier-badge">Swift &mdash; 150ms</div>
+        <div class="tier-title">Hover & Focus</div>
+        <div class="tier-desc">Hover states, focus rings, tooltip appears</div>
+        <div class="tier-demo-area">
+          <div class="demo-swift-card">Hover me</div>
+        </div>
+      </div>
+
+      <!-- Smooth -->
+      <div class="card tier-card tier-smooth">
+        <button class="replay-btn" onclick="replaySmooth()">Replay</button>
+        <div class="tier-badge">Smooth &mdash; 300ms</div>
+        <div class="tier-title">Reveals & Transitions</div>
+        <div class="tier-desc">Reveals, toast enters, mode transitions</div>
+        <div class="tier-demo-area">
+          <div class="demo-smooth-card" id="smoothCard">Card revealed</div>
+        </div>
+      </div>
+
+      <!-- Deliberate -->
+      <div class="card tier-card tier-deliberate">
+        <button class="replay-btn" onclick="replayDeliberate()">Replay</button>
+        <div class="tier-badge">Deliberate &mdash; 500ms+</div>
+        <div class="tier-title">Orchestrated Sequences</div>
+        <div class="tier-desc">Page transitions, AI results, onboarding steps</div>
+        <div class="tier-demo-area">
+          <div class="demo-delib-items" id="delibItems">
+            <div class="demo-delib-item"></div>
+            <div class="demo-delib-item"></div>
+            <div class="demo-delib-item"></div>
+            <div class="demo-delib-item"></div>
+            <div class="demo-delib-item"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 3: LANDING PAGE VS PRODUCT APP     -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="landing-vs-product">
+    <div class="section-label">Section 3</div>
+    <h2 class="section-title">Landing Page vs Product App</h2>
+    <p class="section-desc">The same design system, two different expression levels. The landing page is personality-forward. The product app is function-forward.</p>
+
+    <div class="card" style="padding: 0; overflow: hidden; margin-bottom: 48px;">
+      <table class="comparison-table">
+        <thead>
+          <tr>
+            <th>Aspect</th>
+            <th>Landing Page</th>
+            <th>Product App</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Paper grain</td><td>Visible (8% opacity)</td><td>Subtle or none in editor</td></tr>
+          <tr><td>Cards</td><td>Glassmorphic allowed</td><td>Standard cards only</td></tr>
+          <tr><td>Mascot</td><td>Appears freely</td><td>Empty states & loading only</td></tr>
+          <tr><td>Caveat font</td><td>Hints & callouts</td><td>Never in core UI</td></tr>
+          <tr><td>Coral / Gold</td><td>Personality accents</td><td>Data meaning only (risk, status)</td></tr>
+          <tr><td>Animations</td><td>Scroll reveals throughout</td><td>Only on state changes</td></tr>
+          <tr><td>Spacing</td><td>Generous (120px sections)</td><td>Efficient (tighter)</td></tr>
+          <tr><td>Max heading</td><td>Display 72px</td><td>H3 28px max</td></tr>
+          <tr><td>Green usage</td><td>Full-bleed section allowed</td><td>Buttons & indicators only</td></tr>
+          <tr><td>Illustrations</td><td>Hero visuals, mascot</td><td>Functional only</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Mini Mockups -->
+    <div class="mockup-grid">
+      <div>
+        <div class="mockup-label">Landing Page</div>
+        <div class="mockup-frame">
+          <div class="mockup-landing">
+            <!-- Mini mascot -->
+            <svg width="40" height="50" viewBox="0 0 80 100" fill="none" xmlns="http://www.w3.org/2000/svg" style="margin-bottom: 12px; position: relative;">
+              <path d="M8 4 H60 L72 16 V92 C72 94.2 70.2 96 68 96 H12 C9.8 96 8 94.2 8 92 V8 C8 5.8 9.8 4 12 4Z" fill="white" stroke="#1C1917" stroke-width="2"/>
+              <circle cx="30" cy="38" r="3.5" fill="#1C1917"/>
+              <circle cx="50" cy="38" r="3.5" fill="#1C1917"/>
+              <path d="M33 52 Q40 58 47 52" stroke="#1C1917" stroke-width="2" fill="none" stroke-linecap="round"/>
+            </svg>
+            <div class="mock-hero-text">Contracts that<br>remember everything</div>
+            <div class="mock-subtext">The CLM with institutional AI memory</div>
+            <div class="mock-glass-card">
+              <span style="font-family: var(--font-hand); font-size: 14px; color: var(--color-primary);">Built for legal teams &darr;</span>
+            </div>
+            <div><span class="mock-btn">Get Started</span></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="mockup-label">Product App</div>
+        <div class="mockup-frame">
+          <div class="mockup-product">
+            <div class="mockup-toolbar">
+              <div class="mockup-toolbar-dot"></div>
+              <span style="font-weight: 500; color: var(--text-primary);">Contracts</span>
+              <span style="margin-left: auto; font-size: 10px;">3 active</span>
+            </div>
+            <div class="mockup-table-area">
+              <div class="mockup-table-row" style="font-size:10px; color: var(--text-tertiary); border-bottom: 1px solid var(--border-default);">
+                <span style="width: 7px;"></span>
+                <span style="flex: 1; font-weight: 500;">NAME</span>
+                <span>STATUS</span>
+              </div>
+              <div class="mockup-table-row">
+                <div class="mockup-status-dot mockup-status-green"></div>
+                <span class="mockup-table-name">MSA - Acme Corp</span>
+                <span class="mockup-table-meta">Active</span>
+              </div>
+              <div class="mockup-table-row">
+                <div class="mockup-status-dot mockup-status-gold"></div>
+                <span class="mockup-table-name">NDA - Beta Inc</span>
+                <span class="mockup-table-meta">In Review</span>
+              </div>
+              <div class="mockup-table-row">
+                <div class="mockup-status-dot mockup-status-coral"></div>
+                <span class="mockup-table-name">SaaS Agreement</span>
+                <span class="mockup-table-meta">Needs Action</span>
+              </div>
+              <div class="mockup-table-row">
+                <div class="mockup-status-dot mockup-status-green"></div>
+                <span class="mockup-table-name">SOW Q2 - Delta</span>
+                <span class="mockup-table-meta">Active</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 4: PERSONALITY ON/OFF              -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="personality">
+    <div class="section-label">Section 4</div>
+    <h2 class="section-title">Personality ON/OFF Reference</h2>
+    <p class="section-desc">Not every surface should feel the same. This grid maps personality intensity across ten key contexts so the team never has to guess.</p>
+
+    <div class="card" style="padding: 0; overflow: hidden;">
+      <div class="personality-grid">
+        <!-- Header -->
+        <div class="personality-row header">
+          <div>Context</div>
+          <div>Level</div>
+          <div>What's Allowed</div>
+          <div>What's Not</div>
+        </div>
+        <!-- Rows -->
+        <div class="personality-row">
+          <div>Landing page hero</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <span class="level-label" style="color: var(--color-primary);">HIGH</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Mascot, bold animations, conversational copy, gradients</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">&mdash;</div>
+        </div>
+        <div class="personality-row">
+          <div>Empty states</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <span class="level-label" style="color: var(--color-primary);">HIGH</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Mascot, Caveat hints, friendly copy, illustration</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Complex animations</div>
+        </div>
+        <div class="personality-row">
+          <div>Onboarding</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <div class="level-block filled-high"></div>
+              <span class="level-label" style="color: var(--color-primary);">HIGH</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Step illustrations, warm copy, Caveat hints</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Excessive animation</div>
+        </div>
+        <div class="personality-row">
+          <div>AI loading</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-med"></div>
+              <div class="level-block filled-med"></div>
+              <div class="level-block filled-med"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--color-primary-light);">MEDIUM</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Rotating messages, sparkle animation, progress</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Jokes, mascot</div>
+        </div>
+        <div class="personality-row">
+          <div>Toasts</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-med"></div>
+              <div class="level-block filled-med"></div>
+              <div class="level-block filled-med"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--color-primary-light);">MEDIUM</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Friendly copy, warm colors, spring animation</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Emoji, exclamation marks</div>
+        </div>
+        <div class="personality-row">
+          <div>Dashboard</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-low"></div>
+              <div class="level-block filled-low"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--text-tertiary);">LOW</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Status dots, clean layout, warm shadows</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Mascot, illustrations, Caveat</div>
+        </div>
+        <div class="personality-row">
+          <div>Contract editor</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-low"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--text-tertiary);">MINIMAL</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Spring easing on state transitions only</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Mascot, decorations, personality copy</div>
+        </div>
+        <div class="personality-row">
+          <div>AI findings</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-low"></div>
+              <div class="level-block filled-low"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--text-tertiary);">LOW</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Staggered reveal, risk colors</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Jokes, casual language</div>
+        </div>
+        <div class="personality-row">
+          <div>Settings</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-low"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--text-tertiary);">MINIMAL</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Clean forms, standard buttons</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Any personality elements</div>
+        </div>
+        <div class="personality-row" style="border-bottom: none;">
+          <div>Data loss errors</div>
+          <div>
+            <div class="level-bar">
+              <div class="level-block filled-low"></div>
+              <div class="level-block filled-low"></div>
+              <div class="level-block empty"></div>
+              <div class="level-block empty"></div>
+              <span class="level-label" style="color: var(--color-coral);">CAREFUL</span>
+            </div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-secondary);">Empathetic tone, clear language</div>
+          <div style="font-size: 12px; color: var(--text-tertiary);">Humor, mascot, casual tone</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 5: DO'S AND DON'TS                 -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="dos-donts">
+    <div class="section-label">Section 5</div>
+    <h2 class="section-title">Do's and Don'ts</h2>
+    <p class="section-desc">Ten visual pairs showing the right way and the wrong way. Small specimens, big clarity.</p>
+
+    <div class="dodont-grid">
+
+      <!-- 1. Shadows -->
+      <div>
+        <div class="dodont-title">1. Shadows</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Warm shadow</div>
+            <div class="dodont-body">
+              <div style="width: 120px; height: 60px; background: white; border-radius: 8px; box-shadow: 0 4px 12px rgba(120,100,80,0.12);"></div>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Gray shadow</div>
+            <div class="dodont-body">
+              <div style="width: 120px; height: 60px; background: white; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.12);"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Status -->
+      <div>
+        <div class="dodont-title">2. Status Indicators</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Dot + text</div>
+            <div class="dodont-body">
+              <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500;">
+                <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--color-primary);"></span>
+                Active
+              </span>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Full background pill</div>
+            <div class="dodont-body">
+              <span style="background: var(--color-primary); color: white; font-size: 12px; font-weight: 500; padding: 4px 14px; border-radius: 99px;">Active</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Texture -->
+      <div>
+        <div class="dodont-title">3. Paper Grain Texture</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; 8% opacity</div>
+            <div class="dodont-body" style="position:relative;">
+              <div style="width: 140px; height: 60px; background: var(--bg-paper); border-radius: 6px; position: relative; overflow: hidden;">
+                <div style="position:absolute;inset:0;opacity:0.08;background:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27200%27 height=%27200%27%3E%3Cfilter id=%27g%27%3E%3CfeTurbulence type=%27fractalNoise%27 baseFrequency=%270.75%27 numOctaves=%274%27 stitchTiles=%27stitch%27/%3E%3C/filter%3E%3Crect width=%27100%25%27 height=%27100%25%27 filter=%27url(%23g)%27/%3E%3C/svg%3E');"></div>
+              </div>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Heavy grain</div>
+            <div class="dodont-body" style="position:relative;">
+              <div style="width: 140px; height: 60px; background: var(--bg-paper); border-radius: 6px; position: relative; overflow: hidden;">
+                <div style="position:absolute;inset:0;opacity:0.35;background:url('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27200%27 height=%27200%27%3E%3Cfilter id=%27g%27%3E%3CfeTurbulence type=%27fractalNoise%27 baseFrequency=%270.75%27 numOctaves=%274%27 stitchTiles=%27stitch%27/%3E%3C/filter%3E%3Crect width=%27100%25%27 height=%27100%25%27 filter=%27url(%23g)%27/%3E%3C/svg%3E');"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Coral usage -->
+      <div>
+        <div class="dodont-title">4. Coral Usage</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Coral for risk badge</div>
+            <div class="dodont-body">
+              <span style="font-size: 11px; font-weight: 500; background: var(--color-coral-light); color: var(--color-coral); padding: 3px 10px; border-radius: 99px;">High Risk</span>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Coral as section bg</div>
+            <div class="dodont-body">
+              <div style="width: 140px; height: 50px; background: var(--color-coral); border-radius: 6px; display: flex; align-items: center; justify-content: center; color: white; font-size: 11px; font-weight: 500;">Section content</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Mascot placement -->
+      <div>
+        <div class="dodont-title">5. Mascot Placement</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Empty state</div>
+            <div class="dodont-body" style="flex-direction: column; gap: 6px;">
+              <svg width="32" height="40" viewBox="0 0 80 100" fill="none"><path d="M14 4 H54 L66 16 V92 C66 94.2 64.2 96 62 96 H18 C15.8 96 14 94.2 14 92 V8 C14 5.8 15.8 4 18 4Z" fill="white" stroke="#1C1917" stroke-width="2"/><circle cx="32" cy="38" r="3.5" fill="#1C1917"/><circle cx="48" cy="38" r="3.5" fill="#1C1917"/><circle cx="32" cy="30" r="1.2" fill="#1C1917"/><circle cx="48" cy="30" r="1.2" fill="#1C1917"/><path d="M35 54 Q40 50 45 54" stroke="#1C1917" stroke-width="2" fill="none" stroke-linecap="round"/><line x1="14" y1="55" x2="4" y2="48" stroke="#1C1917" stroke-width="2" stroke-linecap="round"/><line x1="66" y1="55" x2="76" y2="48" stroke="#1C1917" stroke-width="2" stroke-linecap="round"/></svg>
+              <span style="font-size: 11px; color: var(--text-secondary);">No contracts yet</span>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Inside editor</div>
+            <div class="dodont-body" style="flex-direction: column; gap: 4px;">
+              <div style="width: 140px; background: white; border: 1px solid var(--border-default); border-radius: 4px; padding: 6px 8px; font-size: 10px; color: var(--text-primary); display: flex; align-items: center; gap: 6px;">
+                <svg width="14" height="18" viewBox="0 0 80 100" fill="none"><path d="M8 4 H60 L72 16 V92 C72 94.2 70.2 96 68 96 H12 C9.8 96 8 94.2 8 92 V8 C8 5.8 9.8 4 12 4Z" fill="white" stroke="#1C1917" stroke-width="3"/><circle cx="30" cy="38" r="4" fill="#1C1917"/><circle cx="50" cy="38" r="4" fill="#1C1917"/></svg>
+                Whereas the parties...
+              </div>
+              <span style="font-size: 9px; color: var(--color-coral);">Mascot should never be here</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. Caveat font -->
+      <div>
+        <div class="dodont-title">6. Caveat Font</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Onboarding hint</div>
+            <div class="dodont-body">
+              <span style="font-family: var(--font-hand); font-size: 18px; color: var(--color-primary);">Start by uploading a contract &darr;</span>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Button label</div>
+            <div class="dodont-body">
+              <button style="font-family: var(--font-hand); font-size: 16px; background: var(--color-primary); color: white; border: none; padding: 8px 20px; border-radius: 8px; cursor: default;">Save Contract</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. Easing -->
+      <div>
+        <div class="dodont-title">7. Easing Curves</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Spring easing</div>
+            <div class="dodont-body">
+              <div class="easing-demo-card easing-spring">Hover me</div>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Linear easing</div>
+            <div class="dodont-body">
+              <div class="easing-demo-card easing-linear">Hover me</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 8. Text hierarchy -->
+      <div>
+        <div class="dodont-title">8. Text Hierarchy</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Max 2 text colors</div>
+            <div class="dodont-body" style="flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px 20px;">
+              <span style="font-size: 14px; font-weight: 600; color: var(--text-primary);">Contract Title</span>
+              <span style="font-size: 12px; color: var(--text-secondary);">Last modified 2 hours ago</span>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; 4+ opacity levels</div>
+            <div class="dodont-body" style="flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px 20px;">
+              <span style="font-size: 14px; font-weight: 600; color: var(--text-primary);">Contract Title</span>
+              <span style="font-size: 12px; color: var(--text-secondary);">Last modified</span>
+              <span style="font-size: 11px; color: var(--text-tertiary);">2 hours ago</span>
+              <span style="font-size: 10px; color: var(--text-quaternary);">by John</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 9. Hero alignment -->
+      <div>
+        <div class="dodont-title">9. Hero Alignment</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Left-aligned</div>
+            <div class="dodont-body" style="flex-direction: column; align-items: flex-start; gap: 6px; padding: 20px;">
+              <span style="font-family: var(--font-serif); font-size: 18px; font-weight: 600; line-height: 1.1;">Contracts that<br>remember</span>
+              <span style="font-size: 10px; color: var(--text-secondary);">Subtitle text here</span>
+              <span style="font-size: 10px; font-weight: 500; background: var(--color-primary); color: white; padding: 4px 12px; border-radius: 4px;">CTA</span>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Centered</div>
+            <div class="dodont-body" style="flex-direction: column; align-items: center; gap: 6px; padding: 20px; text-align: center;">
+              <span style="font-family: var(--font-serif); font-size: 18px; font-weight: 600; line-height: 1.1;">Contracts that<br>remember</span>
+              <span style="font-size: 10px; color: var(--text-secondary);">Subtitle text here</span>
+              <span style="font-size: 10px; font-weight: 500; background: var(--color-primary); color: white; padding: 4px 12px; border-radius: 4px;">CTA</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 10. Cards/whitespace -->
+      <div>
+        <div class="dodont-title">10. Whitespace vs Over-boxing</div>
+        <div class="dodont-pair">
+          <div class="dodont-item dodont-do">
+            <div class="dodont-header">&#10003; Do &mdash; Breathing room</div>
+            <div class="dodont-body" style="flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px;">
+              <div><span style="font-size: 13px; font-weight: 600;">MSA - Acme</span><br><span style="font-size: 11px; color: var(--text-secondary);">Active</span></div>
+              <div style="border-top: 1px solid var(--border-subtle); width: 100%;"></div>
+              <div><span style="font-size: 13px; font-weight: 600;">NDA - Beta</span><br><span style="font-size: 11px; color: var(--text-secondary);">In Review</span></div>
+            </div>
+          </div>
+          <div class="dodont-item dodont-dont">
+            <div class="dodont-header">&#10007; Don't &mdash; Card around everything</div>
+            <div class="dodont-body" style="flex-direction: column; gap: 6px; padding: 12px;">
+              <div style="border: 1px solid var(--border-default); border-radius: 6px; padding: 8px; font-size: 12px;"><span style="font-weight: 600;">MSA - Acme</span><br><span style="font-size: 10px; color: var(--text-secondary);">Active</span></div>
+              <div style="border: 1px solid var(--border-default); border-radius: 6px; padding: 8px; font-size: 12px;"><span style="font-weight: 600;">NDA - Beta</span><br><span style="font-size: 10px; color: var(--text-secondary);">In Review</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 6: INK DROP EFFECT                 -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="ink-drop">
+    <div class="section-label">Section 6</div>
+    <h2 class="section-title">Ink Drop Effect &mdash; Code Reference</h2>
+    <p class="section-desc">A subtle ink splash on click. Forest green at 15% opacity, 40px max radius, 300ms ease-out. Applied to landing page backgrounds only &mdash; never on interactive elements or the product app.</p>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 32px;">
+      <div class="card" style="padding: 28px;">
+        <h4 style="font-family: var(--font-serif); font-size: 15px; font-weight: 600; margin-bottom: 12px; color: var(--color-primary);">Applied to</h4>
+        <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px;">
+          <li style="font-size: 13px; color: var(--text-secondary); padding-left: 18px; position: relative;"><span style="position: absolute; left: 0; color: var(--color-primary);">&#10003;</span> Landing page backgrounds</li>
+          <li style="font-size: 13px; color: var(--text-secondary); padding-left: 18px; position: relative;"><span style="position: absolute; left: 0; color: var(--color-primary);">&#10003;</span> Marketing page sections</li>
+        </ul>
+      </div>
+      <div class="card" style="padding: 28px;">
+        <h4 style="font-family: var(--font-serif); font-size: 15px; font-weight: 600; margin-bottom: 12px; color: var(--color-coral);">Not applied to</h4>
+        <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px;">
+          <li style="font-size: 13px; color: var(--text-secondary); padding-left: 18px; position: relative;"><span style="position: absolute; left: 0; color: var(--color-coral);">&#10007;</span> Interactive elements (buttons, links, inputs)</li>
+          <li style="font-size: 13px; color: var(--text-secondary); padding-left: 18px; position: relative;"><span style="position: absolute; left: 0; color: var(--color-coral);">&#10007;</span> Product app (any page)</li>
+          <li style="font-size: 13px; color: var(--text-secondary); padding-left: 18px; position: relative;"><span style="position: absolute; left: 0; color: var(--color-coral);">&#10007;</span> The contract editor</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="code-block">
+      <div class="code-header">
+        <span class="dot dot-r"></span>
+        <span class="dot dot-y"></span>
+        <span class="dot dot-g"></span>
+        ink-drop.css + ink-drop.js
+      </div>
+      <div class="code-body"><span class="comment">/* ── CSS ── */</span>
+
+<span class="keyword">.ink-drop</span> {
+  <span class="keyword">position</span>: <span class="string">fixed</span>;
+  <span class="keyword">border-radius</span>: <span class="number">50%</span>;
+  <span class="keyword">background</span>: <span class="fn">rgba</span>(<span class="number">27</span>, <span class="number">67</span>, <span class="number">50</span>, <span class="number">0.15</span>);
+  <span class="keyword">transform</span>: <span class="fn">scale</span>(<span class="number">0</span>);
+  <span class="keyword">pointer-events</span>: <span class="string">none</span>;
+  <span class="keyword">z-index</span>: <span class="number">9998</span>;
+}
+
+<span class="keyword">@keyframes</span> <span class="fn">inkExpand</span> {
+  <span class="number">0%</span>   { <span class="keyword">transform</span>: <span class="fn">scale</span>(<span class="number">0</span>); <span class="keyword">opacity</span>: <span class="number">1</span>; }
+  <span class="number">100%</span> { <span class="keyword">transform</span>: <span class="fn">scale</span>(<span class="number">1</span>); <span class="keyword">opacity</span>: <span class="number">0</span>; }
+}
+
+<span class="keyword">.ink-drop.animate</span> {
+  <span class="keyword">animation</span>: <span class="fn">inkExpand</span> <span class="number">300ms</span> <span class="string">ease-out</span> <span class="string">forwards</span>;
+}
+
+<span class="comment">/* ── JavaScript ── */</span>
+
+<span class="keyword">const</span> MAX_RADIUS = <span class="number">40</span>;
+
+<span class="keyword">document</span>.<span class="fn">addEventListener</span>(<span class="string">'click'</span>, (e) => {
+  <span class="comment">// Skip interactive elements</span>
+  <span class="keyword">const</span> tag = e.target.<span class="fn">closest</span>(
+    <span class="string">'button, a, input, select, textarea, [role="button"]'</span>
+  );
+  <span class="keyword">if</span> (tag) <span class="keyword">return</span>;
+
+  <span class="keyword">const</span> drop = <span class="keyword">document</span>.<span class="fn">createElement</span>(<span class="string">'div'</span>);
+  drop.className = <span class="string">'ink-drop'</span>;
+  drop.style.width  = drop.style.height = MAX_RADIUS * <span class="number">2</span> + <span class="string">'px'</span>;
+  drop.style.left   = e.clientX - MAX_RADIUS + <span class="string">'px'</span>;
+  drop.style.top    = e.clientY - MAX_RADIUS + <span class="string">'px'</span>;
+
+  <span class="keyword">document</span>.body.<span class="fn">appendChild</span>(drop);
+
+  <span class="comment">// Trigger animation on next frame</span>
+  <span class="fn">requestAnimationFrame</span>(() => {
+    drop.classList.<span class="fn">add</span>(<span class="string">'animate'</span>);
+  });
+
+  <span class="comment">// Clean up after animation</span>
+  drop.<span class="fn">addEventListener</span>(<span class="string">'animationend'</span>, () => {
+    drop.<span class="fn">remove</span>();
+  });
+});</div>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- SECTION 7: QUICK REFERENCE CARD            -->
+  <!-- ═══════════════════════════════════════════ -->
+  <section id="quick-ref">
+    <div class="section-label">Section 7</div>
+    <h2 class="section-title">Quick Reference Card</h2>
+    <p class="section-desc">Everything a developer needs at a glance. Print it, pin it, reference it.</p>
+
+    <div class="quick-ref">
+      <div class="qr-grid">
+        <div class="qr-item">
+          <div class="qr-label">Colors</div>
+          <div class="qr-value">
+            <span class="qr-swatch" style="background: #1B4332;"></span><code>#1B4332</code> Primary
+            &nbsp;&middot;&nbsp;
+            <span class="qr-swatch" style="background: #E8725C;"></span><code>#E8725C</code> Coral
+            &nbsp;&middot;&nbsp;
+            <span class="qr-swatch" style="background: #B8860B;"></span><code>#B8860B</code> Gold
+            &nbsp;&middot;&nbsp;
+            <span class="qr-swatch" style="background: #9B97D4;"></span><code>#9B97D4</code> Lavender
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Typography</div>
+          <div class="qr-value">
+            <span style="font-family: var(--font-serif); font-weight: 600;">Lora</span> (headlines)
+            &nbsp;&middot;&nbsp;
+            <span style="font-weight: 500;">Inter</span> (body)
+            &nbsp;&middot;&nbsp;
+            <span style="font-family: var(--font-mono);">JetBrains Mono</span> (data)
+            &nbsp;&middot;&nbsp;
+            <span style="font-family: var(--font-hand);">Caveat</span> (hints only)
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Spacing</div>
+          <div class="qr-value">
+            <code>8px</code> grid
+            &nbsp;&middot;&nbsp;
+            <code>120px</code> between sections
+            &nbsp;&middot;&nbsp;
+            <code>24px</code> card padding
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Border Radius</div>
+          <div class="qr-value">
+            Buttons <code>8px</code>
+            &nbsp;&middot;&nbsp;
+            Cards <code>12px</code>
+            &nbsp;&middot;&nbsp;
+            Modals <code>16px</code>
+            &nbsp;&middot;&nbsp;
+            Icon buttons <code>full</code>
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Shadows</div>
+          <div class="qr-value">
+            Always warm <code>rgba(120,100,80)</code> &nbsp;&middot;&nbsp; 4 levels: sm / md / lg / xl
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Animation</div>
+          <div class="qr-value">
+            Hover <code>150ms</code>
+            &nbsp;&middot;&nbsp;
+            Press <code>100ms</code>
+            &nbsp;&middot;&nbsp;
+            Reveal <code>300ms</code>
+            &nbsp;&middot;&nbsp;
+            Entrance <code>350ms</code> spring
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Personality</div>
+          <div class="qr-value">
+            Landing = <strong style="color: var(--color-primary);">HIGH</strong>
+            &nbsp;&middot;&nbsp;
+            Empty states = <strong style="color: var(--color-primary);">HIGH</strong>
+            &nbsp;&middot;&nbsp;
+            Dashboard = <strong style="color: var(--text-tertiary);">LOW</strong>
+            &nbsp;&middot;&nbsp;
+            Editor = <strong style="color: var(--text-tertiary);">MINIMAL</strong>
+          </div>
+        </div>
+        <div class="qr-item">
+          <div class="qr-label">Mascot</div>
+          <div class="qr-value">
+            5 states (default, searching, thinking, success, empty)
+            &nbsp;&middot;&nbsp;
+            Max <code>120px</code> in-app
+            &nbsp;&middot;&nbsp;
+            Empty states & loading only
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer style="padding: 60px 0 40px; text-align: center; border-top: 1px solid var(--border-default);">
+    <p style="font-family: var(--font-serif); font-size: 17px; font-weight: 600; color: var(--color-primary); margin-bottom: 8px;">Pact Design System v2</p>
+    <p style="font-size: 13px; color: var(--text-secondary);">Part 3 of 3 &mdash; Patterns & Rules</p>
+    <p style="font-size: 12px; color: var(--text-tertiary); margin-top: 4px;">Friendly & Dependable direction &middot; March 2026</p>
+  </footer>
+
+</div>
+
+<script>
+// ── Ink Drop on Click ──
+const MAX_RADIUS = 40;
+document.addEventListener('click', (e) => {
+  const interactive = e.target.closest('button, a, input, select, textarea, [role="button"]');
+  if (interactive) return;
+
+  const drop = document.createElement('div');
+  drop.className = 'ink-drop';
+  drop.style.width = drop.style.height = MAX_RADIUS * 2 + 'px';
+  drop.style.left = e.clientX - MAX_RADIUS + 'px';
+  drop.style.top = e.clientY - MAX_RADIUS + 'px';
+  document.body.appendChild(drop);
+
+  requestAnimationFrame(() => {
+    drop.classList.add('animate');
+  });
+
+  drop.addEventListener('animationend', () => {
+    drop.remove();
+  });
+});
+
+// ── Animation Demos ──
+
+// Instant
+function replayInstant() {
+  const btn = document.getElementById('instantBtn');
+  btn.classList.remove('clicked');
+}
+
+// Smooth
+function replaySmooth() {
+  const card = document.getElementById('smoothCard');
+  card.classList.remove('visible');
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      card.classList.add('visible');
+    });
+  });
+}
+
+// Deliberate
+function replayDeliberate() {
+  const items = document.querySelectorAll('#delibItems .demo-delib-item');
+  items.forEach(item => item.classList.remove('visible'));
+  items.forEach((item, i) => {
+    setTimeout(() => {
+      item.classList.add('visible');
+    }, i * 80);
+  });
+}
+
+// Auto-play demos on scroll into view
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      const id = entry.target.id;
+      if (id === 'smoothCard') {
+        setTimeout(() => entry.target.classList.add('visible'), 200);
+      }
+      if (id === 'delibItems') {
+        const items = entry.target.querySelectorAll('.demo-delib-item');
+        items.forEach((item, i) => {
+          setTimeout(() => item.classList.add('visible'), 300 + i * 80);
+        });
+      }
+    }
+  });
+}, { threshold: 0.5 });
+
+document.addEventListener('DOMContentLoaded', () => {
+  const smooth = document.getElementById('smoothCard');
+  const delib = document.getElementById('delibItems');
+  if (smooth) observer.observe(smooth);
+  if (delib) observer.observe(delib);
+});
+</script>
+</body>
+</html>
