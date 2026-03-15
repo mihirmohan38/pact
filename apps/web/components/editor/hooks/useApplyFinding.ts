@@ -34,6 +34,7 @@ interface CreateRedlineParams {
   originalText?: string;
   proposedText: string;
   groupId?: string;
+  source?: "manual" | "ai";
 }
 
 interface UseApplyFindingOptions {
@@ -201,6 +202,7 @@ export function useApplyFinding({
           markId,
           changeType: "insert",
           proposedText: finding.suggestedLanguage,
+          source: "ai",
         });
 
         // Track for undo
@@ -316,6 +318,7 @@ export function useApplyFinding({
               originalText: op.text,
               proposedText: op.text,
               ...(groupId ? { groupId } : {}),
+              source: "ai",
             });
             if (!foundFirstChange) {
               firstChangePos = pos;
@@ -339,6 +342,7 @@ export function useApplyFinding({
               changeType: "insert",
               proposedText: op.text,
               ...(groupId ? { groupId } : {}),
+              source: "ai",
             });
             if (!foundFirstChange) {
               firstChangePos = pos;

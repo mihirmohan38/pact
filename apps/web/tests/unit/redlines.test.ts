@@ -84,6 +84,41 @@ describe("CreateRedlineSchema", () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it("defaults source to 'manual' when omitted", () => {
+    const result = CreateRedlineSchema.safeParse({
+      markId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      changeType: "insert",
+      proposedText: "text",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.source).toBe("manual");
+    }
+  });
+
+  it("accepts source 'ai' for AI-suggested redlines", () => {
+    const result = CreateRedlineSchema.safeParse({
+      markId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      changeType: "insert",
+      proposedText: "text",
+      source: "ai",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.source).toBe("ai");
+    }
+  });
+
+  it("rejects invalid source value", () => {
+    const result = CreateRedlineSchema.safeParse({
+      markId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      changeType: "insert",
+      proposedText: "text",
+      source: "import",
+    });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe("ResolveRedlineSchema", () => {
@@ -171,6 +206,7 @@ describe("Annotation converters", () => {
       authorDisplayName: "Bob",
       party: "internal" as const,
       status: "pending" as const,
+      source: "manual" as const,
       originalText: null,
       proposedText: "new indemnity clause",
       resolvedBy: null,
@@ -205,6 +241,7 @@ describe("Annotation converters", () => {
       authorDisplayName: "Charlie",
       party: "counterparty" as const,
       status: "accepted" as const,
+      source: "manual" as const,
       originalText: "old clause",
       proposedText: "old clause",
       resolvedBy: "user-2",

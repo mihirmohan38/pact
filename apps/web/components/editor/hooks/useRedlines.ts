@@ -34,6 +34,7 @@ export interface Redline {
   authorDisplayName: string;
   party: "internal" | "counterparty";
   status: "pending" | "accepted" | "rejected" | "withdrawn";
+  source: "manual" | "ai";
   originalText: string | null;
   proposedText: string;
   resolvedBy: string | null;
@@ -60,6 +61,7 @@ interface UseRedlinesReturn {
     originalText?: string;
     proposedText: string;
     groupId?: string;
+    source?: "manual" | "ai";
   }) => Promise<string | null>;
   /** Update originalText/proposedText for a pending redline (used by deletion run extension). */
   extendDeletion: (dbId: string, originalText: string, proposedText: string) => Promise<void>;
@@ -112,6 +114,7 @@ export function useRedlines(contractId: string, options?: UseRedlinesOptions): U
       originalText?: string;
       proposedText: string;
       groupId?: string;
+      source?: "manual" | "ai";
     }): Promise<string | null> => {
       try {
         const res = await fetch(`/api/contracts/${contractId}/redlines`, {
@@ -125,6 +128,7 @@ export function useRedlines(contractId: string, options?: UseRedlinesOptions): U
               ? { originalText: params.originalText }
               : {}),
             ...(params.groupId ? { groupId: params.groupId } : {}),
+            ...(params.source ? { source: params.source } : {}),
           }),
         });
         if (!res.ok) return null;
@@ -144,6 +148,7 @@ export function useRedlines(contractId: string, options?: UseRedlinesOptions): U
             authorDisplayName: created.authorDisplayName ?? "You",
             party: created.party ?? "internal",
             status: "pending",
+            source: created.source ?? params.source ?? "manual",
             originalText: created.originalText ?? params.originalText ?? null,
             proposedText: created.proposedText ?? params.proposedText,
             resolvedBy: null,

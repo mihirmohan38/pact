@@ -81,6 +81,11 @@ export type RedlineParty = (typeof REDLINE_PARTIES)[number];
 export const REDLINE_STATUSES = ["pending", "accepted", "rejected", "withdrawn"] as const;
 export type RedlineStatus = (typeof REDLINE_STATUSES)[number];
 
+// How the redline was created: 'manual' (user typed/pasted) or 'ai' (applied from AI review).
+// Used for analytics — "what % of accepted redlines originated from AI suggestions?"
+export const REDLINE_SOURCES = ["manual", "ai"] as const;
+export type RedlineSource = (typeof REDLINE_SOURCES)[number];
+
 // ─── Snapshot ─────────────────────────────────────────────────────────────────
 export const SNAPSHOT_TYPES = [
   "manual",           // User-initiated
@@ -157,6 +162,8 @@ export const CreateRedlineSchema = z.object({
   // Optional group ID linking a delete + insert pair into a single "replace".
   // Standalone inserts or deletes omit this field.
   groupId: z.string().uuid().optional(),
+  // How the redline was created. Defaults to 'manual' if omitted.
+  source: z.enum(REDLINE_SOURCES).default("manual"),
 });
 
 export const ResolveRedlineSchema = z.object({

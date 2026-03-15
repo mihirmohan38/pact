@@ -10,6 +10,7 @@ import { contracts } from "./contracts";
 import type {
   RedlineChangeType,
   RedlineParty,
+  RedlineSource,
   RedlineStatus,
   ThreadVisibility,
 } from "@pact/types";
@@ -57,6 +58,8 @@ export const redlines = pgTable(
       .notNull()
       .default("pending")
       .$type<RedlineStatus>(),
+    // How the redline was created: 'manual' (user typed) or 'ai' (applied from AI review).
+    source: text("source").notNull().default("manual").$type<RedlineSource>(),
     originalText: text("original_text"), // null for pure insertions
     proposedText: text("proposed_text").notNull(),
     resolvedBy: text("resolved_by"),
