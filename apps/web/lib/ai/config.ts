@@ -71,12 +71,13 @@ export const DEFAULT_ANALYSIS_FEATURES: AiFeatureType[] = [
 
 // ─── Max Tokens per Feature ─────────────────────────────────────────────────────
 // Controls the max_tokens parameter sent to Claude for each feature.
-// In manual thinking mode, this is ONLY for the visible JSON output — thinking
-// has its own separate budget_tokens pool. So 16k is plenty for ~20 findings.
+// With adaptive thinking, this is a hard ceiling for thinking + response text
+// combined. Claude won't pad to fill the budget — effort controls reasoning
+// depth, max_tokens just ensures there's room.
 //
-// History: Was 128k when using adaptive thinking (shared ceiling for thinking +
-// output). Switched to manual mode to prevent thinking from eating the output
-// budget, which caused either truncation (low max_tokens) or 10-min hangs (high).
+// Review is 32k to accommodate adaptive thinking overhead + 30-40 findings
+// on long contracts (40+ pages). Previous runs showed 10-14k output tokens
+// for findings alone, so 16k was too tight with thinking enabled.
 
 export const AI_MAX_TOKENS: Record<AiFeatureType, number> = {
   triage: 32768,
@@ -86,7 +87,7 @@ export const AI_MAX_TOKENS: Record<AiFeatureType, number> = {
   translation: 1024,
   obligations: 16384,
   contradictions: 8192,
-  review: 16384,
+  review: 32768,
   pre_signing: 4096, // Pattern matching → small output
 };
 
@@ -102,65 +103,41 @@ export const CLAUSE_CHAT_MAX_TOKENS = 2048;
 
 // ─── Thinking Configuration ──────────────────────────────────────────────────
 //
-// Extended thinking research findings (from Anthropic docs, March 2026):
+// Adaptive thinking (March 2026):
+//   Claude decides when and how much to think based on task complexity.
+//   Replaces manual budget_tokens, which is deprecated on Sonnet 4.6.
+//   Effort parameter provides soft guidance on thinking depth.
 //
-// 1. Start at minimum (1,024 tokens) and increase incrementally. There's no
-//    formula for "right" budget — it depends on the task.
-//
-// 2. Quality vs. budget is LOGARITHMIC — doubling tokens doesn't double quality,
-//    but consistently improves it. Diminishing returns above ~32k.
-//
-// 3. Claude tends to fill the budget you give it at lower ranges. If you set
-//    10k, it will use close to 10k even if 3k would suffice.
-//
-// 4. For Sonnet 4.6 non-coding use cases (like contract analysis), Anthropic
-//    recommends: effort="low" + budget_tokens=16384, or effort="medium" for
-//    more depth. We use effort="medium" + budget_tokens=5000.
-//
-// 5. The `effort` parameter controls how aggressively Claude reasons. Combined
-//    with budget_tokens, it provides a quality/latency dial:
-//      - "low":    Skip thinking on simple tasks, fast
-//      - "medium": Think on moderately complex tasks (our default)
-//      - "high":   Think deeply on everything (expensive, slow)
-//
-// 6. budget_tokens must be < max_tokens (unless using interleaved thinking).
-//
-// 7. Changing thinking parameters invalidates prompt cache breakpoints
-//    (but system prompts remain cached).
+//   With adaptive + effort="medium":
+//     - Short/simple contracts: may skip thinking entirely → fast
+//     - Long/complex contracts: thinks deeply → thorough
+//     - No budget-filling behavior (unlike manual budget_tokens at low ranges)
 //
 // History:
-//   v1: adaptive thinking + effort=high → 10-min hangs (shared ceiling)
-//   v2: manual thinking, budget_tokens=10000 → 3-5 min (too much thinking)
-//   v3: manual thinking, budget_tokens=5000 + effort=medium → current
+//   v1: manual thinking, budget_tokens=10000 → 3-5 min (too much thinking)
+//   v2: manual thinking, budget_tokens=5000 + effort=medium → 198s, 11 findings
+//   v3: no thinking + effort=low → 94s, 10-15 findings (fast but shallow)
+//   v4: adaptive thinking + effort=medium → auto-scales (current)
 //
-// TODO: Evaluate whether adaptive thinking (no budget_tokens) with effort="medium"
-//       produces equivalent quality. Would simplify config and let Claude
-//       decide how much to think per contract.
-// A/B test results (8-page MSA, Sonnet 4.6, structured output):
-//
-//   | Config                              | Pipeline | Findings | Quality   |
-//   |-------------------------------------|----------|----------|-----------|
-//   | budget=5000, effort=medium           | 198s     | 11       | good (1 dup) |
-//   | budget=1024, effort=medium           | 245s     | —        | worse     |
-//   | budget=1024, effort=low              | 173s     | 18       | verbose   |
-//   | no thinking, effort=low             | 94s      | 10-15    | best      |
-//
-// Conclusion: Extended thinking hurts more than it helps for contract review.
-// No thinking + effort=low produces equal or better quality at ~2x speed.
-// budget=1024 with thinking is *worse* than no thinking — Claude spends tokens
-// reasoning poorly within a tiny budget, then overproduces.
+// v3 worked well on 8-page MSAs but produced only 15-20 findings on 40-page
+// contracts — effort=low skims rather than deeply analyzing every clause.
+// Adaptive thinking solves this by scaling reasoning to document complexity.
 
 export const AI_THINKING_CONFIG: Partial<Record<AiFeatureType, object>> = {
-  // review: disabled — no thinking produces better quality at 2x speed.
-  // Re-enable if a future model benefits from thinking on legal analysis.
+  review: { type: "adaptive" as const },
 };
 
 // ─── Effort Configuration ───────────────────────────────────────────────────
 // Controls how aggressively Claude reasons. Works alongside thinking config.
-// See thinking config notes above for the research behind these choices.
 //
-// "low" for review: A/B tested — equal quality, 2x faster than "medium".
+// With adaptive thinking, effort is a behavioral signal (not a token budget):
+//   - "low":    Minimizes thinking, skips on simple tasks
+//   - "medium": Balanced — thinks on complex tasks, skips on simple ones
+//   - "high":   Always thinks deeply (default if omitted)
+//
+// Review uses "medium": Anthropic's recommended default for Sonnet 4.6.
+// Short contracts may skip thinking entirely; long ones get deep analysis.
 
 export const AI_EFFORT_CONFIG: Partial<Record<AiFeatureType, string>> = {
-  review: "low",
+  review: "medium",
 };
