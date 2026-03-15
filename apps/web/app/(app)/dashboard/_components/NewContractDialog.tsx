@@ -119,7 +119,7 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
 
   return (
     <>
-      <Button onClick={handleOpen} className="gap-1.5">
+      <Button onClick={handleOpen} className="gap-1.5 shadow-[var(--shadow-warm-sm)] hover:shadow-[var(--shadow-warm-md)] hover:scale-[1.01] active:scale-[0.98]">
         <Plus className="h-4 w-4" />
         New contract
       </Button>
@@ -144,7 +144,7 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
             {/* Loading state */}
             {isImporting && (
               <div className="flex items-center justify-center py-8">
-                <p className="text-sm text-muted-foreground">{label}</p>
+                <p className="text-sm text-[var(--text-secondary)]">{label}</p>
               </div>
             )}
 
@@ -154,15 +154,15 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
                 className={`
                   flex flex-col items-center gap-5 rounded-xl border-2 border-dashed
                   px-6 py-8 transition-colors
-                  ${isDragOver ? "border-foreground/30 bg-muted/50" : "border-border"}
+                  ${isDragOver ? "border-primary/30 bg-[var(--bg-surface)]" : "border-[var(--border-default)]"}
                 `}
               >
                 <div className="flex flex-col items-center gap-1.5 text-center">
                   <FileText
-                    className="h-8 w-8 text-muted-foreground/60"
+                    className="h-8 w-8 text-[var(--text-tertiary)]"
                     strokeWidth={1.5}
                   />
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-sm text-[var(--text-secondary)]">
                     Drop a .docx here, or
                   </p>
                 </div>
@@ -171,19 +171,19 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
                   <Button
                     variant="outline"
                     onClick={handleUploadClick}
-                    className="gap-2 border-border/80 bg-white hover:bg-muted active:scale-[0.98]"
+                    className="gap-2 border-[1.5px] border-primary text-primary hover:bg-primary hover:text-white rounded-lg active:scale-[0.98]"
                   >
                     <Upload className="h-3.5 w-3.5" strokeWidth={2.5} />
                     Upload .docx
                   </Button>
-                  <Button onClick={startBlank}>Start blank</Button>
+                  <Button onClick={startBlank} className="hover:scale-[1.01] active:scale-[0.98]">Start blank</Button>
                 </div>
               </div>
             )}
 
             {/* Error message */}
             {error && (
-              <p className="mt-3 text-sm text-red-600" role="alert">
+              <p className="mt-3 text-sm text-[var(--color-coral)]" role="alert">
                 {error}
               </p>
             )}

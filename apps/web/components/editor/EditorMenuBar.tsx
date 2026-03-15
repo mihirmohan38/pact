@@ -88,8 +88,8 @@ function MenuTrigger({
     <DropdownMenuTrigger asChild>
       <button
         className={[
-          "rounded px-2.5 py-1 font-sans text-[13px] text-foreground/80",
-          "hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors duration-100",
+          "rounded px-2.5 py-1 font-sans text-[13px] text-[var(--text-secondary)]",
+          "hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)] transition-colors duration-100",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         ].join(" ")}
         aria-label={`${label} menu`}
@@ -147,7 +147,7 @@ function FileMenu({
       await navigator.clipboard.writeText(url);
       // Brief visual feedback via window.alert; Phase 2 will use a toast.
       // Note: this is intentionally lightweight — see backlog.
-      alert("Link copied to clipboard!");
+      alert("Link copied");
     } catch {
       // Clipboard API blocked — fall back to prompt.
       window.prompt("Copy this link:", url);
@@ -348,8 +348,8 @@ function TableGridPicker({ editor }: { editor: Editor | null }) {
               type="button"
               className={`h-[18px] w-[18px] rounded-[3px] border transition-colors ${
                 isHighlighted
-                  ? "border-primary/40 bg-primary/15"
-                  : "border-border bg-background"
+                  ? "border-primary/40 bg-[var(--color-sage-light)]"
+                  : "border-[var(--border-default)] bg-white"
               }`}
               onMouseEnter={() => { setHoverRow(row); setHoverCol(col); }}
               onClick={() => handleInsert(row, col)}
@@ -515,7 +515,7 @@ export function EditorMenuBar({
   onExport,
 }: EditorMenuBarProps) {
   return (
-    <div className="flex items-center gap-1 px-4 py-0.5 border-b border-border bg-white">
+    <div className="flex items-center gap-1 px-4 py-0.5 border-b border-[var(--border-default)] bg-white">
       <FileMenu
         contractId={contractId}
         contractTitle={contractTitle}

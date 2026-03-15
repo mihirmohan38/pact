@@ -234,7 +234,7 @@ export function PartyConfirmationDialog({
               </div>
               <button
                 onClick={onConfirm}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-black/[0.04]"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-[var(--border-subtle)]"
                 aria-label="Dismiss"
               >
                 <X size={14} strokeWidth={2} />
@@ -257,7 +257,7 @@ export function PartyConfirmationDialog({
           <button
             onClick={onConfirm}
             disabled={isSubmitting}
-            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-black/[0.04] disabled:opacity-50"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-[var(--border-subtle)] disabled:opacity-50"
             aria-label="Dismiss"
           >
             <X size={14} strokeWidth={2} />
@@ -284,7 +284,7 @@ export function PartyConfirmationDialog({
               className="h-8 text-sm"
             />
             {definedTerms?.user && (
-              <p className="mt-0.5 text-[11px] text-foreground/30">
+              <p className="mt-0.5 text-[11px] text-[var(--text-quaternary)]">
                 &ldquo;{definedTerms.user}&rdquo; in the contract
               </p>
             )}
@@ -322,7 +322,7 @@ export function PartyConfirmationDialog({
               className="h-8 text-sm"
             />
             {definedTerms?.counterparty && (
-              <p className="mt-0.5 text-[11px] text-foreground/30">
+              <p className="mt-0.5 text-[11px] text-[var(--text-quaternary)]">
                 &ldquo;{definedTerms.counterparty}&rdquo; in the contract
               </p>
             )}

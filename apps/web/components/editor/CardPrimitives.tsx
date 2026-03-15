@@ -63,8 +63,8 @@ export function CardShell({
         "group relative px-6 py-5 transition-all duration-200 rounded-lg mx-1",
         onClick && "cursor-pointer",
         isActive
-          ? "bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)]"
-          : "hover:bg-black/[0.025]",
+          ? "bg-white shadow-[0_1px_4px_rgba(120,100,80,0.08)]"
+          : "hover:bg-[var(--background)]",
         isDismissing && "annotation-card-dismiss",
         className,
       )}
@@ -102,7 +102,7 @@ export function ExpandToggle({ expanded, onToggle, className }: ExpandToggleProp
       aria-label={expanded ? "Collapse" : "Expand"}
       className={cn(
         "flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground",
-        "hover:bg-black/[0.04] hover:text-foreground transition-colors duration-150",
+        "hover:bg-[var(--background)] hover:text-foreground transition-colors duration-150",
         className,
       )}
     >
@@ -134,7 +134,7 @@ export function GoToButton({ onClick, className }: GoToButtonProps) {
       }}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium",
-        "text-muted-foreground hover:text-foreground hover:bg-black/[0.04] transition-colors duration-150",
+        "text-muted-foreground hover:text-foreground hover:bg-[var(--background)] transition-colors duration-150",
         className,
       )}
     >
@@ -176,9 +176,9 @@ export function ActionButton({
         variant === "primary" &&
           "bg-primary text-primary-foreground hover:bg-primary/90",
         variant === "ghost" &&
-          "text-muted-foreground hover:text-foreground hover:bg-white/60",
+          "text-muted-foreground hover:text-foreground hover:bg-white",
         variant === "muted" &&
-          "text-foreground/30 cursor-default",
+          "text-[var(--text-quaternary)] cursor-default",
         disabled && "opacity-50 pointer-events-none",
         className,
       )}
@@ -199,18 +199,18 @@ interface SeverityBadgeProps {
 
 const SEVERITY_STYLES: Record<Severity, { bg: string; text: string; label: string }> = {
   critical: {
-    bg: "bg-[oklch(0.95_0.06_25)]",
-    text: "text-[oklch(0.40_0.14_25)]",
+    bg: "bg-[var(--color-coral-light)]",
+    text: "text-[var(--severity-critical)]",
     label: "Critical",
   },
   notable: {
-    bg: "bg-[oklch(0.95_0.06_70)]",
-    text: "text-[oklch(0.45_0.12_70)]",
+    bg: "bg-[var(--color-gold-light)]",
+    text: "text-[var(--severity-notable)]",
     label: "Notable",
   },
   informational: {
     bg: "bg-[oklch(0.96_0.01_0)]",
-    text: "text-foreground/30",
+    text: "text-[var(--text-quaternary)]",
     label: "Info",
   },
 };
@@ -247,7 +247,7 @@ const NEGOTIABILITY_STYLES: Record<NegotiabilityLevel, { text: string; label: st
   high: { text: "text-[oklch(0.45_0.15_145)]", label: "Highly negotiable" },
   medium: { text: "text-[oklch(0.45_0.12_70)]", label: "Negotiable" },
   low: { text: "text-[oklch(0.50_0.18_25)]", label: "Hard to negotiate" },
-  none: { text: "text-foreground/30", label: "Non-negotiable" },
+  none: { text: "text-[var(--text-quaternary)]", label: "Non-negotiable" },
 };
 
 /**
@@ -294,7 +294,7 @@ export function QuotedLanguage({ label, text, variant, className }: QuotedLangua
   const style = QUOTE_STYLES[variant];
   return (
     <div className={cn("mt-2.5", className)}>
-      <p className="text-[11px] font-medium text-foreground/30 mb-1.5">{label}</p>
+      <p className="text-[11px] font-medium text-[var(--text-quaternary)] mb-1.5">{label}</p>
       <div
         className={cn(
           "border-l-2 pl-4 py-2 rounded-r-md text-[13px] text-muted-foreground leading-relaxed",

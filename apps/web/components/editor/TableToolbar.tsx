@@ -70,7 +70,7 @@ function ToolbarButton({
             "flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-100",
             "disabled:pointer-events-none disabled:opacity-30",
             destructive
-              ? "text-muted-foreground hover:bg-red-50 hover:text-red-600"
+              ? "text-muted-foreground hover:bg-[var(--color-coral-light)] hover:text-[var(--color-coral)]"
               : "text-muted-foreground hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
           )}
         >
@@ -186,7 +186,7 @@ export function TableToolbar({ editor }: TableToolbarProps) {
   return (
     <div
       ref={toolbarRef}
-      className="absolute z-20 flex items-center gap-0.5 rounded-lg border border-border bg-white px-1 py-0.5 shadow-sm font-sans"
+      className="absolute z-20 flex items-center gap-0.5 rounded-lg border border-border bg-white px-1 py-0.5 shadow-[0_1px_3px_rgba(120,100,80,0.08)] font-sans"
       style={{
         top: position.top,
         left: position.left,

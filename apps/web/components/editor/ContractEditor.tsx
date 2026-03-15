@@ -2499,7 +2499,7 @@ export function ContractEditor({
          * The Editing mode chip has moved to the toolbar (far right) to match
          * Google Docs' placement. Status is now under the title, not on the right.
          */}
-        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-border bg-white px-3">
+        <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--border-default)] bg-white px-3">
 
           {/* Left: Pact icon + two-line title area */}
           <div className="flex min-w-0 items-center gap-1">
@@ -2507,7 +2507,7 @@ export function ContractEditor({
             <Link
               href="/dashboard"
               aria-label="Go to dashboard"
-              className="flex h-10 shrink-0 items-center justify-center rounded-lg px-1 transition-colors hover:bg-[var(--toolbar-btn-hover)]"
+              className="flex h-10 shrink-0 items-center justify-center rounded-lg px-1 transition-colors hover:bg-[var(--background)]"
             >
               <Image src="/logo-black.png" alt="Pact" width={46} height={18} className="h-[18px] w-auto" priority />
             </Link>
@@ -2522,12 +2522,12 @@ export function ContractEditor({
                 {/* Star/bookmark — static placeholder (Phase 2: persist to DB) */}
                 <button
                   aria-label="Star document"
-                  className="leading-none text-muted-foreground/40 transition-colors hover:text-muted-foreground"
+                  className="leading-none text-[var(--text-quaternary)] transition-colors hover:text-[var(--text-secondary)]"
                 >
                   <Star size={11} />
                 </button>
                 {/* Autosave status line — replaces the old right-side status dot */}
-                <span className="text-[11px] leading-none text-muted-foreground/60">
+                <span className="text-[11px] leading-none text-[var(--text-tertiary)]">
                   {status === "connected" ? "All changes saved" : "Saving…"}
                 </span>
               </div>
@@ -2540,7 +2540,7 @@ export function ContractEditor({
             {/* Bigger (h-10 w-10) for more visual breathing room */}
             <button
               aria-label="Version history"
-              className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/60 transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--background)] hover:text-foreground"
             >
               <Clock size={18} />
             </button>
@@ -2563,7 +2563,7 @@ export function ContractEditor({
                 "flex h-10 w-10 items-center justify-center rounded-full transition-colors",
                 showComments
                   ? "bg-[var(--toolbar-btn-active)] text-primary"
-                  : "text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  : "text-[var(--text-secondary)] hover:bg-[var(--background)] hover:text-foreground",
               )}
             >
               <MessageSquare size={18} />
@@ -2583,7 +2583,7 @@ export function ContractEditor({
                   </div>
                 ))}
                 {collaborators.length > 5 && (
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-muted text-[10px] font-semibold text-muted-foreground">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-[var(--background)] text-[10px] font-semibold text-[var(--text-secondary)]">
                     +{collaborators.length - 5}
                   </div>
                 )}
@@ -2601,20 +2601,19 @@ export function ContractEditor({
             {!isExternal && (
               <button
                 onClick={() => setShareDialogOpen(true)}
-                className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-[var(--toolbar-btn-active)] px-4 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-[var(--toolbar-btn-hover)]"
+                className="ml-3 inline-flex shrink-0 items-center gap-2 rounded-lg bg-primary text-primary-foreground hover:bg-[#15372a] hover:scale-[1.01] px-4 py-1.5 text-sm font-medium transition-all duration-150 active:scale-[0.98] shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
               >
-                <Lock size={13} strokeWidth={2.5} />
                 Share
               </button>
             )}
 
             {/* User avatar dropdown — sign out + email display */}
             <DropdownMenu>
-              <DropdownMenuTrigger className="ml-2 flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full bg-primary text-[11px] font-semibold text-primary-foreground outline-none ring-offset-background transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+              <DropdownMenuTrigger className="ml-2 flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground outline-none ring-offset-background transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 {(userName[0] ?? userEmail[0] ?? "?").toUpperCase()}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
-                <div className="truncate px-2 py-1.5 text-xs text-muted-foreground">
+                <div className="truncate px-2 py-1.5 text-xs text-[var(--text-secondary)]">
                   {userEmail}
                 </div>
                 <DropdownMenuSeparator />

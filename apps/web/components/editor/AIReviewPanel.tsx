@@ -26,7 +26,8 @@
  */
 
 import { useState, useMemo } from "react";
-import { Sparkles, AlertTriangle, ChevronDown, CheckCircle2, FileSearch } from "lucide-react";
+import { Sparkles, AlertTriangle, ChevronDown } from "lucide-react";
+import { Mascot } from "@/components/ui/mascot";
 import { cn } from "@/lib/utils";
 import type { QuickScanResult } from "@/lib/ai/schemas";
 import {
@@ -129,9 +130,7 @@ export function AIReviewPanel({
         {/* Deep analysis CTA */}
         <div className="flex flex-col items-center justify-center gap-5 px-10 py-16 text-center">
           {!quickScan && (
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/60 border border-black/[0.06]">
-              <FileSearch size={24} className="text-muted-foreground" strokeWidth={1.5} />
-            </div>
+            <Mascot state="default" size="sm" />
           )}
           <div>
             <p className="text-sm font-medium text-foreground">
@@ -180,8 +179,8 @@ export function AIReviewPanel({
   if (status === "error") {
     return (
       <div className="flex flex-col items-center justify-center gap-5 px-10 py-20 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[oklch(0.97_0.03_25)] border border-black/[0.06]">
-          <AlertTriangle size={24} className="text-[oklch(0.55_0.18_25)]" strokeWidth={1.5} />
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[oklch(0.97_0.03_25)] border border-[var(--border-subtle)]">
+          <AlertTriangle size={24} className="text-[var(--severity-critical)]" strokeWidth={1.5} />
         </div>
         <div>
           <p className="text-sm font-medium text-foreground">
@@ -243,12 +242,12 @@ export function AIReviewPanel({
       <div>
         {!hasFindings ? (
           <div className="flex flex-col items-center justify-center gap-4 px-10 py-16 text-center">
-            <CheckCircle2 size={28} className="text-[oklch(0.55_0.15_145)]" strokeWidth={1.5} />
+            <Mascot state="success" size="sm" />
             <p className="text-sm font-medium text-foreground">
               No issues found
             </p>
             <p className="text-[13px] text-muted-foreground leading-relaxed max-w-[260px]">
-              All clauses reviewed and found acceptable.
+              All clauses reviewed. No issues found.
             </p>
           </div>
         ) : (
@@ -305,8 +304,8 @@ export function AIReviewPanel({
            Will be re-added in Phase 3 as PreSigningAlertRow in the walkthrough. */}
 
         {/* ── Disclaimer footer ───────────────────────────────────────── */}
-        <div className="px-6 py-5 border-t border-black/[0.06]">
-          <p className="text-[11px] text-foreground/30 leading-relaxed">
+        <div className="px-6 py-5 border-t border-[var(--border-subtle)]">
+          <p className="text-[11px] text-[var(--text-quaternary)] leading-relaxed">
             AI analysis is informational only — not legal advice. Review with qualified counsel.
           </p>
         </div>
@@ -348,7 +347,7 @@ function FindingSeverityGroup({
         onClick={() => setExpanded(!expanded)}
         className="flex w-full items-center justify-between px-6 pt-4 pb-1.5 text-left group/header"
       >
-        <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-foreground/30">
+        <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-quaternary)]">
           {label}
           <span className="ml-1.5 tabular-nums normal-case tracking-normal">
             ({keyedFindings.length})
@@ -358,7 +357,7 @@ function FindingSeverityGroup({
           size={13}
           strokeWidth={2.5}
           className={cn(
-            "text-foreground/30 transition-transform duration-200",
+            "text-[var(--text-quaternary)] transition-transform duration-200",
             expanded && "rotate-180",
           )}
         />

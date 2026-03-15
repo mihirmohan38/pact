@@ -344,7 +344,7 @@ export function ShareDialog({ contractId, open, onOpenChange }: ShareDialogProps
   function commitTeamEmail(email: string) {
     setTeamInput("");
     if (!isValidEmail(email)) {
-      toast.error(`"${email}" is not a valid email address.`);
+      toast.error(`That doesn't look like a valid email. Check "${email}" and try again.`);
       return;
     }
     // Prevent duplicates across both sections.
@@ -366,7 +366,7 @@ export function ShareDialog({ contractId, open, onOpenChange }: ShareDialogProps
   function commitCounterpartyEmail(email: string) {
     setCounterpartyInput("");
     if (!isValidEmail(email)) {
-      toast.error(`"${email}" is not a valid email address.`);
+      toast.error(`That doesn't look like a valid email. Check "${email}" and try again.`);
       return;
     }
     const alreadyStaged =
@@ -432,13 +432,13 @@ export function ShareDialog({ contractId, open, onOpenChange }: ShareDialogProps
       );
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as { error?: string };
-        toast.error(body.error ?? "Failed to revoke access.");
+        toast.error(body.error ?? "Couldn't revoke access. Try again.");
         return;
       }
       await fetchAccesses();
-      toast.success("Access revoked.");
+      toast.success("Access revoked");
     } catch {
-      toast.error("Failed to revoke access. Please try again.");
+      toast.error("Couldn't revoke access. Check your connection and try again.");
     } finally {
       setRevokingId(null);
     }
@@ -494,7 +494,7 @@ export function ShareDialog({ contractId, open, onOpenChange }: ShareDialogProps
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({})) as { error?: string };
-        toast.error(body.error ?? "Failed to send invitations.");
+        toast.error(body.error ?? "Couldn't send invitations. Try again.");
         return;
       }
 
@@ -502,14 +502,14 @@ export function ShareDialog({ contractId, open, onOpenChange }: ShareDialogProps
       const count = allInvitees.length;
       toast.success(
         count === 1
-          ? "Invitation sent."
-          : `${count} invitations sent.`
+          ? "Invite sent"
+          : `${count} invites sent`
       );
 
       // Warn if any emails failed to send — sharer should share the link manually.
       if (body.emailFailures && body.emailFailures.length > 0) {
         toast.warning(
-          `Email delivery failed for: ${body.emailFailures.join(", ")}. Share the link manually using the copy button below.`
+          `Couldn't deliver email to ${body.emailFailures.join(", ")}. Share the link manually using the copy button below.`
         );
       }
 
@@ -522,7 +522,7 @@ export function ShareDialog({ contractId, open, onOpenChange }: ShareDialogProps
 
       onOpenChange(false);
     } catch {
-      toast.error("Failed to send invitations. Please try again.");
+      toast.error("Couldn't send invitations. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
     }

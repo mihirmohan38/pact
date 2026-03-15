@@ -372,7 +372,7 @@ function ThreadReplies({
             <span className="text-[13px] font-semibold text-foreground truncate">
               {reply.authorDisplayName}
             </span>
-            <span className="text-[11px] text-foreground/30 tabular-nums">
+            <span className="text-[11px] text-[var(--text-quaternary)] tabular-nums">
               {formatTimestamp(reply.createdAt)}
             </span>
             <span className="ml-auto shrink-0">
@@ -432,7 +432,7 @@ function ReplyInput({
           onChange={(e) => setValue(e.target.value)}
           placeholder="Write a reply..."
           disabled={submitting}
-          className="h-8 w-full rounded-lg border border-black/[0.08] bg-white/80 px-3 text-xs text-foreground placeholder:text-foreground/30 focus:outline-none focus:ring-1 focus:ring-ring/30 disabled:opacity-50 transition-all"
+          className="h-8 w-full rounded-lg border border-[var(--border-default)] bg-white/80 px-3 text-xs text-foreground placeholder:text-[var(--text-quaternary)] focus:outline-none focus:ring-1 focus:ring-ring/30 disabled:opacity-50 transition-all"
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
         />
@@ -481,7 +481,7 @@ function CommentBubble({
       data-bubble-id={bubbleId}
       className={cn(
         "annotation-bubble absolute z-20 w-[280px] rounded-xl px-4 py-3 cursor-pointer",
-        "backdrop-blur-md border border-black/[0.06]",
+        "backdrop-blur-md border border-[var(--border-subtle)]",
         comment.visibility === "external"
           ? isActive
             ? "bg-[oklch(0.99_0.012_70)] shadow-[0_1px_8px_oklch(0.70_0.06_70_/_0.10)]"
@@ -505,7 +505,7 @@ function CommentBubble({
           <span className="text-[13px] font-semibold text-foreground truncate block">
             {comment.authorDisplayName}
           </span>
-          <span className="text-[11px] text-foreground/30 tabular-nums">
+          <span className="text-[11px] text-[var(--text-quaternary)] tabular-nums">
             {formatTimestamp(comment.createdAt)}
           </span>
         </div>
@@ -639,7 +639,7 @@ function RedlineBubble({
       data-bubble-id={bubbleId}
       className={cn(
         "annotation-bubble absolute z-20 w-[280px] rounded-xl px-4 py-3 cursor-pointer",
-        "backdrop-blur-md border border-black/[0.06]",
+        "backdrop-blur-md border border-[var(--border-subtle)]",
         isActive
           ? "bg-white shadow-[0_1px_8px_oklch(0.50_0_0_/_0.06)]"
           : "bg-[oklch(0.99_0.002_0_/_0.92)]",
@@ -659,7 +659,7 @@ function RedlineBubble({
           <span className="text-[13px] font-semibold text-foreground truncate block">
             {redline.authorDisplayName}
           </span>
-          <span className="text-[11px] text-foreground/30 tabular-nums">
+          <span className="text-[11px] text-[var(--text-quaternary)] tabular-nums">
             {formatTimestamp(redline.createdAt)}
           </span>
         </div>
@@ -812,7 +812,7 @@ function AnnotationBottomSheet({
                 <span className="text-[13px] font-semibold text-foreground">
                   {comment.authorDisplayName}
                 </span>
-                <span className="ml-2 text-[11px] text-foreground/30 tabular-nums">
+                <span className="ml-2 text-[11px] text-[var(--text-quaternary)] tabular-nums">
                   {formatTimestamp(comment.createdAt)}
                 </span>
               </div>
@@ -852,7 +852,7 @@ function AnnotationBottomSheet({
                 <span className="text-[13px] font-semibold text-foreground">
                   {redline.authorDisplayName}
                 </span>
-                <span className="ml-2 text-[11px] text-foreground/30 tabular-nums">
+                <span className="ml-2 text-[11px] text-[var(--text-quaternary)] tabular-nums">
                   {formatTimestamp(redline.createdAt)}
                 </span>
               </div>
@@ -1435,7 +1435,7 @@ export function InlineAnnotationBubbles({
                   width: "100%",
                   transition: "box-shadow 200ms ease-out",
                 },
-                "!w-full ring-1 ring-black/[0.08] shadow-[0_2px_12px_rgba(0,0,0,0.10)]",
+                "!w-full ring-1 ring-[var(--border-default)] shadow-[0_2px_12px_rgba(120,100,80,0.10)]",
               ),
             )}
           </div>
@@ -1465,7 +1465,7 @@ function BubbleTriageBadge({ category }: { category: TriageCategory }) {
       );
     case "cosmetic":
       return (
-        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[10px] font-semibold text-foreground/40">
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-tertiary)]">
           <MinusCircle size={9} strokeWidth={2.5} />
           Cosmetic
         </span>

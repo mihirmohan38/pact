@@ -150,7 +150,7 @@ export function FloatingContextBar({
 
   return (
     <div
-      className="absolute z-40 flex flex-col items-center gap-0.5 rounded-xl border border-border bg-white p-1 shadow-sm"
+      className="absolute z-40 flex flex-col items-center gap-0.5 rounded-xl border border-border bg-white p-1 shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
       style={{
         top: `${position.top}px`,
         left: `${position.left}px`,

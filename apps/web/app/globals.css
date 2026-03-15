@@ -39,10 +39,12 @@
   --comment-group: oklch(55% 0.2 295);          /* violet */
 
   /* ── Redline colours ──────────────────────────────────────────────────── */
-  --redline-insert-bg: oklch(95% 0.04 145 / 0.5); /* subtle hover-only tint */
-  --redline-insert-fg: oklch(38% 0.18 150);
-  --redline-delete-bg: oklch(95% 0.1 25);
-  --redline-delete-fg: oklch(30% 0.15 25);
+  --redline-insert-bg: var(--color-sage-light);       /* sage tint — visible at rest */
+  --redline-insert-bg-hover: oklch(0.85 0.06 145);    /* stronger sage on hover */
+  --redline-insert-fg: oklch(0.32 0.10 145);          /* primary green text */
+  --redline-delete-bg: var(--color-coral-light);       /* warm coral tint */
+  --redline-delete-bg-hover: oklch(0.90 0.06 25);     /* stronger coral on hover */
+  --redline-delete-fg: var(--color-coral);             /* coral text */
 
   /* ── Action pill (e.g. Share button in editor header) ─────────────────── */
   --primary-action: oklch(0.50 0.18 145);        /* medium green — lighter than --primary */
@@ -70,6 +72,41 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+
+  /* ── Design System v2 — Personality tokens ─────────────────────────────── */
+  /* Personality accent colors (use sparingly — see DESIGN.md) */
+  --color-coral: oklch(0.62 0.18 25);          /* #E8725C — risk, danger, personality */
+  --color-coral-light: oklch(0.95 0.03 25);     /* #FDE8E4 — coral tint backgrounds */
+  --color-gold: oklch(0.62 0.14 85);            /* #B8860B — premium, warnings */
+  --color-gold-light: oklch(0.97 0.02 85);      /* #FDF6E3 — gold tint backgrounds */
+  --color-lavender: oklch(0.68 0.10 290);       /* #9B97D4 — AI-related only */
+  --color-lavender-light: oklch(0.95 0.03 290); /* #EEEDF7 — AI tint backgrounds */
+  --color-sage: oklch(0.72 0.06 145);           /* #A3B18A — success, gentle highlights */
+  --color-sage-light: oklch(0.88 0.04 145);     /* #DAE4D0 — sage tint backgrounds */
+
+  /* 4-tier text hierarchy */
+  --text-primary: oklch(0.15 0.01 50);          /* #1C1917 stone-900 */
+  --text-secondary: oklch(0.50 0.01 50);        /* #78716C stone-500 */
+  --text-tertiary: oklch(0.68 0.01 50);         /* #A8A29E stone-400 */
+  --text-quaternary: oklch(0.85 0.01 50);       /* #D6D3D1 stone-300 */
+
+  /* Warm shadows (always amber-tinted, never gray) */
+  --shadow-warm-sm: 0 1px 3px rgba(120, 100, 80, 0.08);
+  --shadow-warm-md: 0 4px 12px rgba(120, 100, 80, 0.10);
+  --shadow-warm-lg: 0 8px 30px rgba(120, 100, 80, 0.12);
+  --shadow-warm-xl: 0 16px 50px rgba(120, 100, 80, 0.14);
+
+  /* Borders */
+  --border-default: oklch(0.91 0.005 50);       /* #E7E5E4 stone-200 */
+  --border-subtle: oklch(0.96 0 0);             /* #F4F4F5 zinc-100 */
+
+  /* Surface */
+  --bg-surface: oklch(0.99 0.002 85);           /* #FDFBF7 — cards, elevated surfaces */
+
+  /* Severity tokens — used by AI finding cards and clause bars */
+  --severity-critical: oklch(0.55 0.18 25);
+  --severity-notable: oklch(0.55 0.12 70);
+  --severity-informational: oklch(0.55 0.05 0);
 }
 
 /* ── Base reset ──────────────────────────────────────────────────────────── */
@@ -117,8 +154,8 @@
   height: 1123px;
   overflow: hidden;
   position: relative;
-  /* GDocs-style page shadow: layered for depth */
-  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 2px 6px 2px rgba(60, 64, 67, 0.15);
+  /* Warm page shadow — DESIGN.md requires warm-tinted rgba(120,100,80,a) */
+  box-shadow: 0 1px 2px rgba(120, 100, 80, 0.12), 0 2px 6px 2px rgba(120, 100, 80, 0.08);
 }
 
 /* ── Page content area ────────────────────────────────────────────────────── */
@@ -208,7 +245,10 @@
 /* ── Clause focus mode ─────────────────────────────────────────────────────
    When a clause indicator is clicked, nodes outside the focused clause are
    dimmed via a ProseMirror decoration. The focused clause stays full opacity,
-   creating a natural spotlight effect. */
+   creating a natural spotlight effect.
+
+   Enhanced diff view: in focus mode, redlines within the focused clause get
+   STRONGER colors so you can instantly scan what changed vs what stayed. */
 .clause-dimmed {
   opacity: 0.15;
   transition: opacity 200ms ease-out;
@@ -216,6 +256,20 @@
 .clause-focused {
   opacity: 1;
   transition: opacity 200ms ease-out;
+}
+
+/* In focus mode, boost redline visibility inside the focused clause */
+.clause-focused .insertion-mark {
+  opacity: 1;
+  background-color: var(--redline-insert-bg-hover);
+  text-decoration: underline;
+  text-decoration-color: var(--redline-insert-fg);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+.clause-focused .deletion-mark {
+  opacity: 1;
+  background: var(--redline-delete-bg-hover);
 }
 
 /* Scrollable container for focused annotation bubbles in focus mode */
@@ -254,31 +308,60 @@
 }
 
 /* ── Redline marks (inline track changes) ─────────────────────────────────── */
+/*
+ * Design system v2 redlines:
+ *   Insertions: sage-light background tint + primary green text. No underline
+ *   at rest — underline appears only on hover. Cleaner on long passages.
+ *
+ *   Deletions: warm coral-light background + coral text + strikethrough.
+ *   Reduced opacity (0.7) to de-emphasize deleted content vs new content.
+ *
+ *   Clutter control: all marks sit at 70% opacity by default. On hover,
+ *   the hovered mark goes to 100% and siblings in the same block fade to 40%.
+ *   This creates a natural spotlight without hiding anything.
+ */
+
 .insertion-mark {
   color: var(--redline-insert-fg);
-  text-decoration: underline;
-  text-decoration-color: var(--redline-insert-fg);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 2px;
+  background-color: var(--redline-insert-bg);
+  border-radius: 2px;
   font-weight: 500;
   cursor: pointer;
-  transition: text-decoration-thickness 0.15s ease, background-color 0.15s ease;
+  opacity: 0.8;
+  transition: opacity 0.15s ease, background-color 0.15s ease, text-decoration-thickness 0.15s ease;
 }
 .insertion-mark:hover {
-  text-decoration-thickness: 2.5px;
-  background-color: var(--redline-insert-bg);
+  opacity: 1;
+  background-color: var(--redline-insert-bg-hover);
+  text-decoration: underline;
+  text-decoration-color: var(--redline-insert-fg);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
 }
 
 .deletion-mark {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--redline-delete-bg);
+  color: var(--redline-delete-fg);
   text-decoration: line-through;
+  text-decoration-color: var(--redline-delete-fg);
   border-radius: 2px;
   cursor: pointer;
-  transition: background 0.15s ease;
+  opacity: 0.7;
+  transition: opacity 0.15s ease, background 0.15s ease;
 }
 .deletion-mark:hover {
-  background: #fecaca;
+  opacity: 1;
+  background: var(--redline-delete-bg-hover);
+}
+
+/* ── Clutter control: fade siblings when one mark is hovered ──────────── */
+/* When any redline mark in an editor page is hovered, all OTHER marks dim.
+   This creates a spotlight effect in dense paragraphs with many changes. */
+.editor-page-content:has(.insertion-mark:hover) .insertion-mark:not(:hover),
+.editor-page-content:has(.insertion-mark:hover) .deletion-mark:not(:hover),
+.editor-page-content:has(.deletion-mark:hover) .insertion-mark:not(:hover),
+.editor-page-content:has(.deletion-mark:hover) .deletion-mark:not(:hover) {
+  opacity: 0.35;
 }
 
 /* ── Collaboration cursors ──────────────────────────────────────────────────── *
@@ -412,6 +495,15 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-primary-action: var(--primary-action);
+  --color-coral: var(--color-coral);
+  --color-coral-light: var(--color-coral-light);
+  --color-gold: var(--color-gold);
+  --color-gold-light: var(--color-gold-light);
+  --color-lavender: var(--color-lavender);
+  --color-lavender-light: var(--color-lavender-light);
+  --color-sage: var(--color-sage);
+  --color-sage-light: var(--color-sage-light);
+  --color-bg-surface: var(--bg-surface);
 }
 
 .dark {
@@ -553,6 +645,167 @@
 
 .animate-pulse-once {
   animation: pulse-once 1.2s ease both;
+}
+
+/* ── Aurora gradient background — hero section ────────────────────────────── */
+@keyframes aurora-drift-1 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33%      { transform: translate(-40px, 30px) scale(1.1); }
+  66%      { transform: translate(20px, -20px) scale(0.95); }
+}
+
+@keyframes aurora-drift-2 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  25%      { transform: translate(50px, 20px) scale(1.15); }
+  50%      { transform: translate(30px, -30px) scale(0.9); }
+  75%      { transform: translate(-20px, 10px) scale(1.05); }
+}
+
+@keyframes aurora-drift-3 {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  40%      { transform: translate(-30px, -40px) scale(1.1); }
+  70%      { transform: translate(40px, 20px) scale(0.95); }
+}
+
+/* ── Varied section entrances ─────────────────────────────────────────────── */
+@keyframes slide-in-from-left-section {
+  from { opacity: 0; transform: translateX(-40px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slide-in-from-right-section {
+  from { opacity: 0; transform: translateX(40px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes scale-fade-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rise-spring {
+  0%   { opacity: 0; transform: translateY(30px) scale(0.97); }
+  60%  { opacity: 1; transform: translateY(-6px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.is-visible .reveal-slide-left {
+  animation: slide-in-from-left-section 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.is-visible .reveal-slide-right {
+  animation: slide-in-from-right-section 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.is-visible .reveal-scale {
+  animation: scale-fade-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.is-visible .reveal-spring {
+  animation: rise-spring 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Keep the default for backward compat */
+.reveal-slide-left,
+.reveal-slide-right,
+.reveal-scale,
+.reveal-spring {
+  opacity: 0;
+}
+
+/* ── Logo marquee ─────────────────────────────────────────────────────────── */
+@keyframes marquee-scroll {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+.animate-marquee-scroll {
+  animation: marquee-scroll 30s linear infinite;
+}
+
+.animate-marquee-scroll:hover {
+  animation-play-state: paused;
+}
+
+/* ── Shimmer sweep — polished light catch ─────────────────────────────────── */
+@keyframes shimmer-sweep {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+
+/* ── Auth page — ghost contract text scroll ───────────────────────────────── */
+@keyframes auth-text-scroll {
+  0%   { transform: translateY(0); }
+  100% { transform: translateY(-50%); }
+}
+
+/* ── Design System v2 — Animation primitives ─────────────────────────────── */
+@keyframes mascot-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+
+@keyframes spring-in {
+  0%   { opacity: 0; transform: translateY(12px) scale(0.98); }
+  60%  { opacity: 1; transform: translateY(-2px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes toast-enter {
+  0%   { opacity: 0; transform: translateY(20px); }
+  70%  { transform: translateY(-4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toast-exit {
+  0%   { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(50px); }
+}
+
+/* ── Toast progress bar ─────────────────────────────────────────────────── */
+/* Thin countdown bar at the bottom of each toast. Shrinks from 100% → 0%
+   over --toast-duration (default 3s). Color inherits from left accent bar
+   via matching accent classes. Pauses on hover (mouse over toast). */
+
+@keyframes toast-progress {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+[data-sonner-toast]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 0 0 12px 12px;
+  background: var(--toast-accent, var(--color-sage));
+  transform-origin: left center;
+  animation: toast-progress var(--toast-duration, 3s) linear forwards;
+}
+
+/* Pause progress bar on hover */
+[data-sonner-toast]:hover::after {
+  animation-play-state: paused;
+}
+
+/* Accent color per toast type — matches the left border colors */
+[data-sonner-toast][data-type="success"]::after { background: var(--color-sage); }
+[data-sonner-toast][data-type="error"]::after   { background: var(--color-coral); }
+[data-sonner-toast][data-type="warning"]::after  { background: var(--color-gold); }
+[data-sonner-toast][data-type="info"]::after     { background: var(--color-sage); }
+
+.animate-spring-in {
+  animation: spring-in 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-toast-enter {
+  animation: toast-enter 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-toast-exit {
+  animation: toast-exit 0.25s ease-in both;
 }
 
 /* ── Scroll-triggered reveal ─────────────────────────────────────────────── */
@@ -827,4 +1080,27 @@
   border: none;
   border-top: 1px solid var(--border);
   margin: 2.5rem 0;
+}
+
+/* ── Landing page personality animations ── */
+
+/* Hero demo — straightens on hover for premium interactive feel */
+.hero-demo-container:hover {
+  transform: perspective(2000px) rotateX(0deg) !important;
+}
+
+/* Primary CTA warm shadow on hover */
+.hero-cta-primary:hover {
+  box-shadow: 0 8px 24px rgba(27, 67, 50, 0.2);
+}
+
+@keyframes cta-attention {
+  0% { box-shadow: 0 0 0 0px rgba(27, 67, 50, 0); }
+  40% { box-shadow: 0 0 0 4px rgba(27, 67, 50, 0.15); }
+  100% { box-shadow: 0 0 0 0px rgba(27, 67, 50, 0); }
+}
+
+@keyframes changelog-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
 }

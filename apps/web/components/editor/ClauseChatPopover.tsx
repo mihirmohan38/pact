@@ -10,7 +10,7 @@
  *   - bg-white card with border-border, shadow-sm, rounded-xl
  *   - Inter (font-sans) for all text
  *   - text-foreground primary, text-muted-foreground secondary
- *   - text-foreground/30 for hints/timestamps only
+ *   - text-[var(--text-quaternary)] for hints/timestamps only
  *   - No green tint backgrounds, no opacity soup
  */
 
@@ -220,7 +220,7 @@ export function ClauseChatPopover({
   return (
     <div
       ref={containerRef}
-      className="fixed z-50 flex w-[380px] flex-col rounded-xl border border-border bg-white shadow-sm"
+      className="fixed z-50 flex w-[380px] flex-col rounded-xl border border-border bg-white shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
       style={{
         top: `${top}px`,
         left: `${left}px`,
@@ -310,7 +310,7 @@ export function ClauseChatPopover({
         {/* Error */}
         {status === "error" && error && (
           <div className="mb-3 flex items-center gap-2">
-            <p className="flex-1 text-sm text-red-600">{error}</p>
+            <p className="flex-1 text-sm text-[var(--color-coral)]">{error}</p>
             <button
               onClick={handleRetry}
               className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-gray-100 hover:text-foreground"
@@ -335,7 +335,7 @@ export function ClauseChatPopover({
             placeholder="What's the catch here?"
             disabled={status === "loading"}
             rows={1}
-            className="flex-1 resize-none rounded-md border border-border bg-white px-3 py-2 text-sm text-foreground placeholder:text-foreground/30 focus:border-primary focus:outline-none disabled:opacity-50"
+            className="flex-1 resize-none rounded-md border border-border bg-white px-3 py-2 text-sm text-foreground placeholder:text-[var(--text-quaternary)] focus:border-primary focus:outline-none disabled:opacity-50"
           />
           <button
             onClick={handleSend}
@@ -346,7 +346,7 @@ export function ClauseChatPopover({
             <Send size={14} />
           </button>
         </div>
-        <p className="mt-2 text-[11px] text-foreground/30">
+        <p className="mt-2 text-[11px] text-[var(--text-quaternary)]">
           AI-generated &middot; not legal advice
         </p>
       </div>

@@ -19,7 +19,8 @@
  */
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Check, X, MessageSquare, Sparkles } from "lucide-react";
+import { Check, X, Sparkles } from "lucide-react";
+import { Mascot } from "@/components/ui/mascot";
 import { cn } from "@/lib/utils";
 import type { QuickScanResult } from "@/lib/ai/schemas";
 import type { Comment } from "./hooks/useComments";
@@ -267,7 +268,7 @@ export function AnnotationsPanel({
   const pendingRedlines = redlines.filter((r) => r.status === "pending").length;
 
   return (
-    <aside className="annotations-panel w-[510px] shrink-0 bg-[oklch(0.98_0.003_85_/_0.92)] backdrop-blur-xl flex flex-col h-full min-h-0 border-l border-black/[0.08]">
+    <aside className="annotations-panel w-[510px] shrink-0 bg-[oklch(0.98_0.003_85_/_0.92)] backdrop-blur-xl flex flex-col h-full min-h-0 border-l border-[var(--border-default)]">
       {/* ── Header with close button ─────────────────────────────────────── */}
       <div className="flex items-center justify-between px-6 pt-5 pb-3">
         <h2 className="text-sm font-semibold text-foreground tracking-tight">
@@ -276,21 +277,21 @@ export function AnnotationsPanel({
         <button
           onClick={onClose}
           aria-label="Close panel"
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-black/[0.04] hover:text-foreground transition-colors duration-150"
+          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:bg-[var(--background)] hover:text-foreground transition-colors duration-150"
         >
           <X size={14} strokeWidth={2.5} />
         </button>
       </div>
 
       {/* ── Top-level tab switcher (Annotations | AI Review) ─────────────── */}
-      <div className="mx-6 mb-4 flex rounded-xl bg-black/[0.04] p-1">
+      <div className="mx-6 mb-4 flex rounded-xl bg-[var(--background)] p-1">
         <button
           onClick={() => setPanelTab("annotations")}
           className={cn(
             "flex-1 rounded-[9px] py-2 text-[13px] font-medium transition-all duration-200",
             panelTab === "annotations"
-              ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)]"
-              : "text-muted-foreground hover:text-foreground",
+              ? "bg-white text-foreground shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
+              : "text-[var(--text-secondary)] hover:text-foreground",
           )}
         >
           Annotations
@@ -300,8 +301,8 @@ export function AnnotationsPanel({
           className={cn(
             "flex-1 rounded-[9px] py-2 text-[13px] font-medium transition-all duration-200 relative",
             panelTab === "ai-review"
-              ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)]"
-              : "text-muted-foreground hover:text-foreground",
+              ? "bg-white text-foreground shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
+              : "text-[var(--text-secondary)] hover:text-foreground",
           )}
         >
           <Sparkles size={12} className="inline-block mr-1.5 -mt-0.5" strokeWidth={2.5} />
@@ -345,7 +346,7 @@ export function AnnotationsPanel({
       {panelTab === "annotations" && (
         <>
           {/* ── Sub-tab switcher (Open | Resolved) ─────────────────────── */}
-          <div className="mx-6 mb-3 flex rounded-xl bg-black/[0.04] p-1">
+          <div className="mx-6 mb-3 flex rounded-xl bg-[var(--background)] p-1">
             {(["open", "resolved"] as const).map((tab) => {
               const count = tab === "open" ? openCount : resolvedCount;
               const isActive = activeSubTab === tab;
@@ -356,15 +357,15 @@ export function AnnotationsPanel({
                   className={cn(
                     "flex-1 rounded-[9px] py-1.5 text-[13px] font-medium transition-all duration-200",
                     isActive
-                      ? "bg-white text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)]"
-                      : "text-muted-foreground hover:text-foreground",
+                      ? "bg-white text-foreground shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
+                      : "text-[var(--text-secondary)] hover:text-foreground",
                   )}
                 >
                   {tab === "open" ? "Open" : "Resolved"}
                   <span
                     className={cn(
                       "ml-1.5 tabular-nums",
-                      isActive ? "text-muted-foreground" : "text-foreground/30",
+                      isActive ? "text-[var(--text-tertiary)]" : "text-[var(--text-quaternary)]",
                     )}
                   >
                     {count}
@@ -375,7 +376,7 @@ export function AnnotationsPanel({
           </div>
 
           {/* ── Filter chips + bulk actions ──────────────────────────────── */}
-          <div className="flex items-center gap-2 border-b border-black/[0.06] px-6 pb-3">
+          <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-6 pb-3">
             {(["all", "comments", "suggestions"] as const).map((f) => (
               <button
                 key={f}
@@ -383,8 +384,8 @@ export function AnnotationsPanel({
                 className={cn(
                   "rounded-lg px-3 py-1.5 text-xs font-medium transition-all duration-150",
                   filter === f
-                    ? "bg-white text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.05)] border border-black/[0.06]"
-                    : "text-muted-foreground hover:text-foreground hover:bg-black/[0.03]",
+                    ? "bg-white text-foreground shadow-[0_1px_2px_rgba(120,100,80,0.06)] border border-[var(--border-subtle)]"
+                    : "text-[var(--text-secondary)] hover:text-foreground hover:bg-[var(--background)]",
                 )}
               >
                 {f === "all" ? "All" : f === "comments" ? "Comments" : "Suggestions"}
@@ -397,7 +398,7 @@ export function AnnotationsPanel({
                 <button
                   onClick={onBulkAccept}
                   aria-label="Accept all suggestions"
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-[oklch(0.93_0.06_145)] hover:text-[oklch(0.35_0.12_145)] transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:bg-[oklch(0.93_0.06_145)] hover:text-[oklch(0.35_0.12_145)] transition-colors duration-150"
                   title="Accept all"
                 >
                   <Check size={13} strokeWidth={2.5} />
@@ -405,7 +406,7 @@ export function AnnotationsPanel({
                 <button
                   onClick={onBulkReject}
                   aria-label="Reject all suggestions"
-                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-[oklch(0.40_0.14_25)] transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:bg-[oklch(0.93_0.06_25)] hover:text-[oklch(0.40_0.14_25)] transition-colors duration-150"
                   title="Reject all"
                 >
                   <X size={13} strokeWidth={2.5} />
@@ -422,21 +423,21 @@ export function AnnotationsPanel({
                 {[1, 2, 3].map((i) => (
                   <div
                     key={i}
-                    className="rounded-xl bg-white/50 border border-black/[0.04] px-5 py-4 animate-pulse"
+                    className="rounded-xl bg-white/50 border border-[var(--border-subtle)] px-5 py-4 animate-pulse"
                     style={{ animationDelay: `${(i - 1) * 120}ms` }}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-8 w-8 rounded-full bg-black/[0.06]" />
+                      <div className="h-8 w-8 rounded-full bg-[var(--border-default)]" />
                       <div className="space-y-2 flex-1">
                         <div className="flex items-center gap-2.5">
-                          <div className="h-3 w-24 rounded-md bg-black/[0.06]" />
-                          <div className="h-2.5 w-12 rounded-md bg-black/[0.04]" />
+                          <div className="h-3 w-24 rounded-md bg-[var(--border-default)]" />
+                          <div className="h-2.5 w-12 rounded-md bg-[var(--border-subtle)]" />
                         </div>
                       </div>
                     </div>
                     <div className="mt-3 space-y-2">
-                      <div className="h-3 w-full rounded-md bg-black/[0.04]" />
-                      <div className="h-3 w-4/5 rounded-md bg-black/[0.03]" />
+                      <div className="h-3 w-full rounded-md bg-[var(--border-subtle)]" />
+                      <div className="h-3 w-4/5 rounded-md bg-[var(--border-subtle)]/60" />
                     </div>
                   </div>
                 ))}
@@ -444,9 +445,7 @@ export function AnnotationsPanel({
             ) : filtered.length === 0 ? (
               /* Empty state */
               <div className="flex flex-col items-center justify-center gap-4 px-10 py-20 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/60 border border-black/[0.06]">
-                  <MessageSquare size={20} className="text-muted-foreground" strokeWidth={1.5} />
-                </div>
+                <Mascot state="empty" size="sm" />
                 <div>
                   <p className="text-sm font-medium text-foreground">
                     {activeSubTab === "open"
@@ -454,7 +453,7 @@ export function AnnotationsPanel({
                       : "No resolved annotations"}
                   </p>
                   {activeSubTab === "open" && (
-                    <p className="mt-2 text-xs text-muted-foreground leading-relaxed max-w-[260px]">
+                    <p className="mt-2 text-xs text-[var(--text-secondary)] leading-relaxed max-w-[260px]">
                       Highlight text and click the comment icon to start a discussion.
                     </p>
                   )}

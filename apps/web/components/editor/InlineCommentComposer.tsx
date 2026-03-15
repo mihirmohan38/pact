@@ -137,7 +137,7 @@ export function InlineCommentComposer({
   return (
     <div
       ref={cardRef}
-      className="absolute z-30 w-[280px] rounded-xl border border-border bg-white p-4 shadow-sm"
+      className="absolute z-30 w-[280px] rounded-xl border border-border bg-white p-4 shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
       style={{
         top: `${position.top}px`,
         left: `${position.left}px`,
@@ -169,7 +169,7 @@ export function InlineCommentComposer({
           }
         }}
         placeholder="Add a comment..."
-        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-foreground/30 focus:outline-none focus:ring-1 focus:ring-ring"
+        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-[var(--text-quaternary)] focus:outline-none focus:ring-1 focus:ring-ring"
       />
 
       {/* Visibility toggle — both parties can post internal or shared comments */}

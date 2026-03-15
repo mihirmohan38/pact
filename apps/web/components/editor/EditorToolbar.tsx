@@ -155,7 +155,7 @@ function ToolbarButton({
             "h-[30px] w-[30px] transition-colors duration-100",
             isActive
               ? "bg-[var(--toolbar-btn-active)] text-primary"
-              : "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+              : "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
             disabled && "opacity-40 pointer-events-none",
           )}
         >
@@ -298,7 +298,7 @@ export function EditorToolbar({
 
   // NOTE: no sticky here — ContractEditor's sticky chrome wrapper handles it
   return (
-    <div className="flex items-center gap-0.5 px-3 py-1 border-b border-[var(--border)] bg-white overflow-x-auto">
+    <div className="flex items-center gap-0.5 px-3 py-1 border-b border-[var(--border-default)] bg-white overflow-x-auto">
       {/* Group 1: History */}
       <ToolbarButton
         label="Undo (⌘Z)"
@@ -326,7 +326,7 @@ export function EditorToolbar({
             className={cn(
               "inline-flex items-center gap-0.5 rounded px-1.5",
               "h-[30px] min-w-[56px] text-[13px] font-normal",
-              "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+              "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
               "transition-colors duration-100",
             )}
           >
@@ -351,7 +351,7 @@ export function EditorToolbar({
                 className={cn(
                   "inline-flex items-center justify-between gap-1 rounded px-2",
                   "h-[30px] min-w-[120px] text-[13px] font-normal",
-                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
                   "transition-colors duration-100",
                 )}
               >
@@ -387,7 +387,7 @@ export function EditorToolbar({
                 className={cn(
                   "inline-flex items-center justify-between gap-1 rounded px-2",
                   "h-[30px] min-w-[100px] max-w-[130px] text-[13px] font-normal truncate",
-                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
                   "transition-colors duration-100",
                 )}
               >
@@ -406,7 +406,7 @@ export function EditorToolbar({
               key={value}
               onClick={() => {
                 onFontFamilyChange(value);
-                toast("Font applied across the document for consistent formatting");
+                toast("Font applied");
               }}
               style={{ fontFamily: value }}
               className={docFont === value ? "bg-accent" : ""}
@@ -430,7 +430,7 @@ export function EditorToolbar({
                 const smaller = FONT_SIZE_PRESETS.slice().reverse().find((s) => s < current) ?? FONT_SIZE_PRESETS[0];
                 editor.chain().focus().setFontSize(`${smaller}pt`).run();
               }}
-              className="inline-flex h-[30px] w-6 items-center justify-center rounded text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors"
+              className="inline-flex h-[30px] w-6 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)] transition-colors"
             >
               <Minus size={12} />
             </button>
@@ -441,7 +441,7 @@ export function EditorToolbar({
           <DropdownMenuTrigger asChild>
             <button
               aria-label="Font size"
-              className="w-8 text-center text-[13px] text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] rounded h-[30px] select-none tabular-nums transition-colors"
+              className="w-8 text-center text-[13px] text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] rounded h-[30px] select-none tabular-nums transition-colors"
             >
               {(editor.getAttributes("textStyle").fontSize as string | undefined)?.replace("pt", "") ?? "12"}
             </button>
@@ -473,7 +473,7 @@ export function EditorToolbar({
                 const larger = FONT_SIZE_PRESETS.find((s) => s > current) ?? FONT_SIZE_PRESETS[FONT_SIZE_PRESETS.length - 1];
                 editor.chain().focus().setFontSize(`${larger}pt`).run();
               }}
-              className="inline-flex h-[30px] w-6 items-center justify-center rounded text-foreground/60 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors"
+              className="inline-flex h-[30px] w-6 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)] transition-colors"
             >
               <Plus size={12} />
             </button>
@@ -526,7 +526,7 @@ export function EditorToolbar({
                 className={cn(
                   "inline-flex items-center justify-center rounded shrink-0",
                   "h-[30px] w-[30px] relative",
-                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
                   "transition-colors duration-100",
                 )}
               >
@@ -575,7 +575,7 @@ export function EditorToolbar({
                 className={cn(
                   "inline-flex items-center justify-center rounded shrink-0",
                   "h-[30px] w-[30px] relative",
-                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
                   "transition-colors duration-100",
                 )}
               >
@@ -672,7 +672,7 @@ export function EditorToolbar({
                 className={cn(
                   "inline-flex items-center justify-center rounded shrink-0",
                   "h-[30px] w-[30px]",
-                  "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
+                  "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
                   "transition-colors duration-100",
                 )}
               >
@@ -791,10 +791,10 @@ export function EditorToolbar({
             className={cn(
               "inline-flex items-center gap-1.5 rounded px-2.5",
               "h-[30px] text-[13px] font-medium",
-              "text-foreground/70 hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground",
-              "transition-colors duration-100 border border-border/60",
-              editorMode === "suggesting" && "text-[#166534] border-[#166534]/30 bg-[#dcfce7]/50",
-              editorMode === "viewing" && "text-muted-foreground",
+              "text-[var(--text-secondary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-[var(--text-primary)]",
+              "transition-colors duration-100 border border-[var(--border-default)]",
+              editorMode === "suggesting" && "text-primary border-primary/30 bg-[var(--color-sage-light)]/50",
+              editorMode === "viewing" && "text-[var(--text-tertiary)]",
             )}
           >
             {editorMode === "editing" && <Pencil size={13} />}
@@ -818,7 +818,7 @@ export function EditorToolbar({
             onClick={() => onModeChange?.("suggesting")}
             className={cn("cursor-pointer", editorMode === "suggesting" && "bg-accent")}
           >
-            <Pencil size={13} className="mr-2 text-[#166534]" />
+            <Pencil size={13} className="mr-2 text-primary" />
             Suggesting
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -918,7 +918,7 @@ function AiReviewButton({
           >
             {/* Pulse ring — only when hint is active */}
             {showHint && (
-              <span className="absolute inset-0 rounded-md ring-2 ring-[oklch(0.55_0.10_280)]/40 animate-pulse pointer-events-none" />
+              <span className="absolute inset-0 rounded-md ring-2 ring-[var(--color-lavender)]/40 animate-pulse pointer-events-none" />
             )}
             {isLoading ? (
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -945,7 +945,7 @@ function AiReviewButton({
 
       {/* First-time hint popover */}
       {showHint && (
-        <div className="absolute top-full right-0 mt-2 z-50 w-[220px] rounded-lg bg-white border border-border shadow-sm p-4 animate-in fade-in slide-in-from-top-1 duration-200">
+        <div className="absolute top-full right-0 mt-2 z-50 w-[220px] rounded-lg bg-white border border-[var(--border-default)] shadow-[0_1px_3px_rgba(120,100,80,0.08)] p-4 animate-in fade-in slide-in-from-top-1 duration-200">
           <p className="text-[13px] text-foreground leading-relaxed">
             Click to analyze this contract for risks, one-sided terms, and missing clauses.
           </p>

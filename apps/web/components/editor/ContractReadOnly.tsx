@@ -39,7 +39,7 @@ export function ContractReadOnly({ contractTitle }: ContractReadOnlyProps) {
       <div
         role="status"
         aria-live="polite"
-        className="sticky top-0 z-10 flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        className="sticky top-0 z-10 flex items-center gap-2 border-b border-amber-200 bg-[var(--color-gold-light)] px-4 py-3 text-sm text-amber-900"
       >
         <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
         <span>Open on a larger screen to view, comment or redline.</span>

@@ -64,7 +64,7 @@ export function TriageSummaryBar({
         <button
           onClick={onDismiss}
           aria-label="Dismiss AI bar"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-foreground/30 transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-quaternary)] transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
         >
           <X size={12} strokeWidth={2.5} />
         </button>
@@ -89,7 +89,7 @@ export function TriageSummaryBar({
     return (
       <div className="flex items-center justify-between border-b border-border bg-white px-4 py-2">
         <div className="flex items-center gap-2">
-          <AlertTriangle size={13} className="text-[oklch(0.55_0.18_25)]" strokeWidth={2.5} />
+          <AlertTriangle size={13} className="text-[var(--severity-critical)]" strokeWidth={2.5} />
           <span className="text-xs text-muted-foreground">
             {errorMessage ?? "Analysis failed"}
           </span>
@@ -104,7 +104,7 @@ export function TriageSummaryBar({
           <button
             onClick={onDismiss}
             aria-label="Dismiss"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-foreground/30 transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-quaternary)] transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
           >
             <X size={12} strokeWidth={2.5} />
           </button>
@@ -174,7 +174,7 @@ export function TriageSummaryBar({
         <button
           onClick={onDismiss}
           aria-label="Dismiss AI bar"
-          className="flex h-6 w-6 items-center justify-center rounded-md text-foreground/30 transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-quaternary)] transition-colors hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground"
         >
           <X size={12} strokeWidth={2.5} />
         </button>

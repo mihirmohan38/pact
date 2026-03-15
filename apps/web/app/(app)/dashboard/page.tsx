@@ -237,15 +237,15 @@ export default async function DashboardPage() {
       <div className="min-h-screen bg-background">
         <AppHeader email={auth.user.email} orgId={activeOrgId} />
 
-        <main className="mx-auto max-w-5xl px-6 py-10">
-          <h1 className="mb-6 text-2xl font-semibold tracking-tight">
+        <main className="mx-auto max-w-6xl px-6 py-12">
+          <h1 className="mb-6 font-serif text-[28px] font-semibold leading-[1.2] tracking-[-0.01em] text-[var(--text-primary)]">
             All contracts
           </h1>
           <ContractList contracts={contractRows} />
 
           {sharedContracts.length > 0 && (
             <>
-              <h2 className="mb-6 mt-10 text-xl font-semibold tracking-tight text-foreground">
+              <h2 className="mb-6 mt-10 font-serif text-[22px] font-semibold leading-[1.25] tracking-[-0.005em] text-[var(--text-primary)]">
                 Shared with you
               </h2>
               <ContractList contracts={sharedContracts} />
@@ -290,38 +290,38 @@ async function GuestDashboard({
   return (
     <div className="min-h-screen bg-background">
       {/* Simple header — no org switcher (guest has no org) */}
-      <header className="border-b border-border bg-white px-6 py-4">
-        <div className="mx-auto flex max-w-5xl items-center justify-between">
+      <header className="border-b border-[var(--border-default)] bg-white px-6 py-4 shadow-[0_1px_3px_rgba(120,100,80,0.08)]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between">
           <span className="font-serif text-lg font-semibold text-primary">Pact</span>
-          <span className="text-sm text-muted-foreground">{email}</span>
+          <span className="text-sm text-[var(--text-secondary)]">{email}</span>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-10">
+      <main className="mx-auto max-w-6xl px-6 py-12">
         {/* "Create your organisation" CTA card.
          *  White card on warm-paper background — appropriate because it's a
          *  distinct call-to-action that needs to stand out from the contract list.
-         *  shadow-sm + rounded-xl per DESIGN.md card rules.
+         *  Warm shadow + rounded-xl per DESIGN.md card rules.
          */}
-        <div className="mb-8 rounded-xl border border-border bg-white p-6 shadow-sm">
-          <h2 className="mb-2 text-base font-semibold text-foreground">
+        <div className="mb-8 rounded-xl border border-[var(--border-default)] bg-white p-6 shadow-[var(--shadow-warm-sm)]">
+          <h2 className="mb-2 font-serif text-[22px] font-semibold leading-[1.25] tracking-[-0.005em] text-[var(--text-primary)]">
             Use Pact for your own contracts
           </h2>
-          <p className="mb-5 text-sm leading-relaxed text-muted-foreground">
+          <p className="mb-5 text-sm leading-relaxed text-[var(--text-secondary)]">
             You&apos;re currently accessing contracts shared with you. Create your
             organisation to manage your own contracts, invite your team, and track
             negotiations.
           </p>
           <Link
             href="/onboarding"
-            className="inline-flex items-center rounded-md bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            className="inline-flex items-center rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-[var(--shadow-warm-sm)] transition-all duration-150 hover:bg-[#15372a] hover:shadow-[var(--shadow-warm-md)] hover:scale-[1.01] active:scale-[0.98]"
           >
             Create organisation
           </Link>
         </div>
 
         {/* Shared contracts list */}
-        <h1 className="mb-6 text-2xl font-semibold tracking-tight text-foreground">
+        <h1 className="mb-6 font-serif text-[28px] font-semibold leading-[1.2] tracking-[-0.01em] text-[var(--text-primary)]">
           Shared with you
         </h1>
         <ContractList contracts={guestContracts} />

@@ -79,7 +79,7 @@ export function AIReviewSummaryBar({
   const riskStyle = quickScan ? RISK_STYLES[quickScan.overallRisk] : null;
 
   return (
-    <div className="border-b border-black/[0.06] px-6 py-4">
+    <div className="border-b border-[var(--border-subtle)] px-6 py-4">
       {/* ── Stale banner ─────────────────────────────────────────────────── */}
       {isStale && (
         <div className="flex items-center gap-2.5 mb-4 rounded-lg bg-[oklch(0.96_0.04_70)] px-4 py-2.5">
@@ -93,7 +93,7 @@ export function AIReviewSummaryBar({
           {onReanalyze && (
             <button
               onClick={onReanalyze}
-              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-primary hover:bg-black/[0.04] transition-colors duration-150"
+              className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-primary hover:bg-[var(--background)] transition-colors duration-150"
             >
               <RefreshCw size={11} strokeWidth={2.5} />
               Re-analyze
@@ -139,7 +139,7 @@ export function AIReviewSummaryBar({
               </span>
             )}
             {counts.critical > 0 && counts.notable > 0 && (
-              <span className="text-foreground/30"> · </span>
+              <span className="text-[var(--text-quaternary)]"> · </span>
             )}
             {counts.notable > 0 && (
               <span className="text-[oklch(0.45_0.12_70)] font-medium">
@@ -147,10 +147,10 @@ export function AIReviewSummaryBar({
               </span>
             )}
             {(counts.critical > 0 || counts.notable > 0) && counts.informational > 0 && (
-              <span className="text-foreground/30"> · </span>
+              <span className="text-[var(--text-quaternary)]"> · </span>
             )}
             {counts.informational > 0 && (
-              <span className="text-foreground/30">
+              <span className="text-[var(--text-quaternary)]">
                 {counts.informational} ok
               </span>
             )}
@@ -160,7 +160,7 @@ export function AIReviewSummaryBar({
         {/* Expand/collapse toggle */}
         <button
           onClick={() => setExpanded(!expanded)}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-black/[0.04] hover:text-foreground transition-colors duration-150 shrink-0 mt-0.5"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--background)] hover:text-foreground transition-colors duration-150 shrink-0 mt-0.5"
           aria-label={expanded ? "Collapse summary" : "Expand summary"}
         >
           {expanded ? (
@@ -180,7 +180,7 @@ export function AIReviewSummaryBar({
       >
         <p className="text-[13px] text-muted-foreground leading-relaxed">
           {counts.total === 0
-            ? "All clauses reviewed — no issues found."
+            ? "All clauses reviewed. No issues found."
             : `${counts.total} finding${counts.total === 1 ? "" : "s"} across the contract.`}
         </p>
       </div>

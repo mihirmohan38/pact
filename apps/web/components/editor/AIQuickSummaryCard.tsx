@@ -19,7 +19,7 @@
  *   - Eyebrow: 11px/500/uppercase/tracking-[0.1em]/text-primary
  *   - Body: text-muted-foreground (single level)
  *   - Max 2 font sizes per component
- *   - shadow-sm only
+ *   - shadow-[0_1px_3px_rgba(120,100,80,0.08)] only
  *   - No card-within-card
  */
 
@@ -113,7 +113,7 @@ export function AIQuickSummaryCard({
   return (
     <div
       ref={cardRef}
-      className="fixed z-50 w-[320px] rounded-xl border border-black/[0.08] bg-[oklch(0.99_0.002_85_/_0.95)] shadow-sm backdrop-blur-xl flex flex-col"
+      className="fixed z-50 w-[320px] rounded-xl border border-[var(--border-default)] bg-[oklch(0.99_0.002_85_/_0.95)] shadow-[0_1px_3px_rgba(120,100,80,0.08)] backdrop-blur-xl flex flex-col"
       style={{
         left: `${pos.x}px`,
         top: `${pos.y}px`,
@@ -148,14 +148,14 @@ export function AIQuickSummaryCard({
 
       {/* ── Loading state (below header, above summary) ──────────────────── */}
       {isLoading && (
-        <div className="shrink-0 border-b border-black/[0.06]">
+        <div className="shrink-0 border-b border-[var(--border-subtle)]">
           <CompactLoadingState />
         </div>
       )}
 
       {/* ── CTA / Error (above summary, not scrollable) ────────────────── */}
       {isError ? (
-        <div className="shrink-0 px-6 pb-4 pt-2 flex flex-col items-center gap-2 text-center border-b border-black/[0.06]">
+        <div className="shrink-0 px-6 pb-4 pt-2 flex flex-col items-center gap-2 text-center border-b border-[var(--border-subtle)]">
           <p className="text-sm font-medium text-foreground">Analysis failed</p>
           <p className="text-[13px] text-muted-foreground leading-relaxed">
             Something went wrong. Please try again.
@@ -168,15 +168,15 @@ export function AIQuickSummaryCard({
           </button>
         </div>
       ) : !isLoading ? (
-        <div className="shrink-0 px-6 pb-4 pt-2 border-b border-black/[0.06]">
+        <div className="shrink-0 px-6 pb-4 pt-2 border-b border-[var(--border-subtle)]">
           <button
             onClick={onAnalyze}
             className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-5 py-2.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             <Sparkles size={14} strokeWidth={2.5} />
-            Run Deep Analysis
+            Run AI Review
           </button>
-          <p className="mt-2 text-center text-[11px] text-foreground/30 leading-relaxed">
+          <p className="mt-2 text-center text-[11px] text-[var(--text-quaternary)] leading-relaxed">
             Goes clause-by-clause and drops suggestions right into your doc. The summary above is just the trailer.
           </p>
         </div>
@@ -215,7 +215,7 @@ export function AIQuickSummaryCard({
           <div className="space-y-1.5">
             {quickScan.topRedFlags.map((flag, i) => (
               <div key={i} className="flex gap-2 text-[13px] text-muted-foreground">
-                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" strokeWidth={2} />
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-[var(--color-gold)]" strokeWidth={2} />
                 <span className="leading-relaxed">{flag}</span>
               </div>
             ))}

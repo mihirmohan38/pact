@@ -109,7 +109,7 @@ export function SimplifyPopover({
   return (
     <div
       ref={containerRef}
-      className="fixed z-50 w-[340px] rounded-xl border border-border bg-white p-4 shadow-sm"
+      className="fixed z-50 w-[340px] rounded-xl border border-border bg-white p-4 shadow-[0_1px_3px_rgba(120,100,80,0.08)]"
       style={{
         top: `${top}px`,
         left: `${left}px`,
@@ -135,7 +135,7 @@ export function SimplifyPopover({
 
       {/* Content */}
       {status === "error" && error ? (
-        <p className="text-sm text-red-600">{error}</p>
+        <p className="text-sm text-[var(--color-coral)]">{error}</p>
       ) : (
         <>
           {/* Loading skeleton — shown when no text has streamed yet */}
@@ -188,7 +188,7 @@ export function SimplifyPopover({
         )}
 
         {/* Attribution */}
-        <span className="text-[11px] text-foreground/30">
+        <span className="text-[11px] text-[var(--text-quaternary)]">
           AI-generated &middot; may not be exact
         </span>
       </div>

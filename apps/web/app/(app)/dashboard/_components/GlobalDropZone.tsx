@@ -126,26 +126,26 @@ export function GlobalDropZone({ orgId, children }: GlobalDropZoneProps) {
           onDragOver={handleOverlayDragOver}
           onDrop={handleOverlayDrop}
         >
-          <div className="flex flex-col items-center gap-4 rounded-xl border-2 border-dashed border-border p-16">
+          <div className="flex flex-col items-center gap-4 rounded-2xl border-2 border-dashed border-[var(--border-default)] p-16">
             {isImporting ? (
-              <p className="text-sm text-muted-foreground">{label}</p>
+              <p className="text-sm text-[var(--text-secondary)]">{label}</p>
             ) : (
               <>
                 <Upload
-                  className="h-10 w-10 text-muted-foreground"
+                  className="h-10 w-10 text-[var(--text-tertiary)]"
                   strokeWidth={1.5}
                 />
-                <p className="text-lg font-medium text-foreground">
+                <p className="text-lg font-medium text-[var(--text-primary)]">
                   Drop your .docx here
                 </p>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm text-[var(--text-secondary)]">
                   Release to import and open in the editor
                 </p>
               </>
             )}
 
             {error && (
-              <p className="mt-2 text-sm text-red-600" role="alert">
+              <p className="mt-2 text-sm text-[var(--color-coral)]" role="alert">
                 {error}
               </p>
             )}

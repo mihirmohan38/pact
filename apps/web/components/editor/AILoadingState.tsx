@@ -41,9 +41,9 @@ export const QUIRKY_MESSAGES = [
 // ─── Risk badge styles ──────────────────────────────────────────────────────────
 
 export const RISK_STYLES: Record<string, { bg: string; text: string }> = {
-  high: { bg: "bg-red-50 border-red-200", text: "text-red-700" },
-  medium: { bg: "bg-amber-50 border-amber-200", text: "text-amber-700" },
-  low: { bg: "bg-emerald-50 border-emerald-200", text: "text-emerald-700" },
+  high: { bg: "bg-[var(--color-coral-light)] border-[var(--color-coral)]/20", text: "text-[oklch(0.45_0.18_25)]" },
+  medium: { bg: "bg-[var(--color-gold-light)] border-[var(--color-gold)]/20", text: "text-[oklch(0.45_0.12_70)]" },
+  low: { bg: "bg-[var(--color-sage-light)] border-[var(--color-sage)]/20", text: "text-[oklch(0.45_0.15_145)]" },
 };
 
 // ─── CompactLoadingState ─────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ export function CompactLoadingState() {
   }, []);
 
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-8 text-center border-b border-black/[0.06]">
+    <div className="flex flex-col items-center gap-3 px-6 py-8 text-center border-b border-[var(--border-subtle)]">
       <div className="flex items-center gap-2.5">
         <Loader2 size={16} className="animate-spin text-primary" strokeWidth={2} />
         <p
@@ -100,7 +100,7 @@ export function CompactLoadingState() {
       >
         {LOADING_MESSAGES[messageIndex]}
       </p>
-      <div className="w-48 h-1 rounded-full bg-black/[0.06] overflow-hidden">
+      <div className="w-48 h-1 rounded-full bg-[var(--border-subtle)] overflow-hidden">
         <div className="h-full bg-primary/60 rounded-full animate-progress-indeterminate" />
       </div>
     </div>
@@ -121,10 +121,10 @@ export function QuickScanSection({ quickScan }: { quickScan: QuickScanResult }) 
   const riskStyle = RISK_STYLES[riskLevel];
 
   return (
-    <div className="border-b border-black/[0.06]">
+    <div className="border-b border-[var(--border-subtle)]">
       {/* Header */}
       <div className="px-6 pt-5 pb-1.5">
-        <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-foreground/30">
+        <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-quaternary)]">
           Quick summary
         </p>
       </div>

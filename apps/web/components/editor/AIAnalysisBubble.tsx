@@ -80,9 +80,9 @@ const CATEGORY_LABELS: Record<ReviewFinding["category"], string> = {
 };
 
 const SEVERITY_TOP_BORDER: Record<ReviewFinding["severity"], string> = {
-  critical: "border-t-[3px] border-t-[oklch(0.55_0.18_25)]",
-  notable: "border-t-[3px] border-t-[oklch(0.55_0.12_70)]",
-  informational: "border-t-[3px] border-t-[oklch(0.55_0.05_0)]",
+  critical: "border-t-[3px] border-t-[var(--severity-critical)]",
+  notable: "border-t-[3px] border-t-[var(--severity-notable)]",
+  informational: "border-t-[3px] border-t-[var(--severity-informational)]",
 };
 
 const TEAM_TAG_LABELS: Record<string, string> = {
@@ -314,9 +314,9 @@ export function AIAnalysisBubble({
     <div
       className={cn(
         "ai-analysis-bubble-enter w-full flex flex-col pointer-events-auto",
-        "rounded-xl shadow-sm",
+        "rounded-xl shadow-[0_1px_3px_rgba(120,100,80,0.08)]",
         "bg-[oklch(0.99_0.002_85_/_0.95)] backdrop-blur-xl",
-        "border border-black/[0.08]",
+        "border border-[var(--border-default)]",
         severityBorder,
       )}
       style={{
@@ -328,7 +328,7 @@ export function AIAnalysisBubble({
         {/* Top row: badge + category + dismiss + close */}
         <div className="flex items-center gap-2">
           <SeverityBadge severity={finding.severity} />
-          <span className="text-[11px] font-medium text-foreground/30">
+          <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
             {CATEGORY_LABELS[finding.category]}
           </span>
           <div className="flex-1" />
@@ -341,7 +341,7 @@ export function AIAnalysisBubble({
             </span>
           )}
           {isDismissed && (
-            <span className="text-[11px] font-medium text-foreground/30">
+            <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
               Risk accepted
             </span>
           )}
@@ -350,7 +350,7 @@ export function AIAnalysisBubble({
           {isResolved && (
             <button
               onClick={() => onReopen(fKey)}
-              className="inline-flex items-center rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-black/[0.04] transition-colors"
+              className="inline-flex items-center rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-[var(--border-subtle)] transition-colors"
             >
               Reopen
             </button>
@@ -363,7 +363,7 @@ export function AIAnalysisBubble({
                 <TooltipTrigger asChild>
                   <button
                     onClick={() => onDismiss(fKey)}
-                    className="inline-flex items-center rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-black/[0.04] transition-colors"
+                    className="inline-flex items-center rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-[var(--border-subtle)] transition-colors"
                   >
                     Accept risk
                   </button>
@@ -377,7 +377,7 @@ export function AIAnalysisBubble({
 
           <button
             onClick={onClose}
-            className="flex h-6 w-6 items-center justify-center rounded-md text-foreground/30 hover:text-foreground hover:bg-black/[0.04] transition-colors"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-quaternary)] hover:text-foreground hover:bg-[var(--border-subtle)] transition-colors"
             aria-label="Close"
           >
             <X size={14} strokeWidth={2} />
@@ -402,18 +402,18 @@ export function AIAnalysisBubble({
             <button
               onClick={handlePrev}
               disabled={currentIndex === 0}
-              className="flex h-5 w-5 items-center justify-center rounded text-foreground/30 hover:text-foreground disabled:opacity-30 disabled:cursor-default transition-colors"
+              className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-quaternary)] hover:text-foreground disabled:opacity-30 disabled:cursor-default transition-colors"
               aria-label="Previous finding"
             >
               <ChevronLeft size={12} strokeWidth={2.5} />
             </button>
-            <span className="text-[11px] font-medium text-foreground/30 tabular-nums">
+            <span className="text-[11px] font-medium text-[var(--text-quaternary)] tabular-nums">
               {currentIndex + 1} of {findings.length}
             </span>
             <button
               onClick={handleNext}
               disabled={currentIndex === findings.length - 1}
-              className="flex h-5 w-5 items-center justify-center rounded text-foreground/30 hover:text-foreground disabled:opacity-30 disabled:cursor-default transition-colors"
+              className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-quaternary)] hover:text-foreground disabled:opacity-30 disabled:cursor-default transition-colors"
               aria-label="Next finding"
             >
               <ChevronRight size={12} strokeWidth={2.5} />
@@ -430,7 +430,7 @@ export function AIAnalysisBubble({
           <div className="border-t border-border pt-3 space-y-3">
             {/* Label + revision tag */}
             <div className="flex items-center gap-2">
-              <p className="text-[11px] font-medium text-foreground/30">
+              <p className="text-[11px] font-medium text-[var(--text-quaternary)]">
                 {isDeleteFinding
                   ? "Text to remove"
                   : isMissingFinding
@@ -447,7 +447,7 @@ export function AIAnalysisBubble({
                     <ChevronDown size={10} strokeWidth={2.5} />
                   </button>
                   {showRevisions && (
-                    <div className="absolute top-full left-0 mt-1 z-10 w-[200px] rounded-lg bg-white border border-border shadow-sm p-2 space-y-0.5">
+                    <div className="absolute top-full left-0 mt-1 z-10 w-[200px] rounded-lg bg-white border border-border shadow-[0_1px_3px_rgba(120,100,80,0.08)] p-2 space-y-0.5">
                       {chat.revisionHistory.map((rev, i) => (
                         <button
                           key={i}
@@ -458,8 +458,8 @@ export function AIAnalysisBubble({
                           className={cn(
                             "w-full text-left rounded-md px-2 py-1.5 text-[12px] leading-snug transition-colors",
                             displayedSuggestion === rev.text
-                              ? "bg-black/[0.04] text-foreground font-medium"
-                              : "text-muted-foreground hover:bg-black/[0.04] hover:text-foreground",
+                              ? "bg-[var(--border-subtle)] text-foreground font-medium"
+                              : "text-muted-foreground hover:bg-[var(--border-subtle)] hover:text-foreground",
                           )}
                         >
                           {rev.label}
@@ -514,7 +514,7 @@ export function AIAnalysisBubble({
           <div className="flex items-center gap-x-3 gap-y-1.5 flex-wrap pt-3">
             {finding.negotiability !== undefined && (
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-medium text-foreground/30">
+                <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
                   Negotiability:
                 </span>
                 <NegotiabilityBadge level={finding.negotiability} />
@@ -529,13 +529,13 @@ export function AIAnalysisBubble({
 
             {finding.escalateTo.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] font-medium text-foreground/30">
+                <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
                   Escalate:
                 </span>
                 {finding.escalateTo.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center rounded-md bg-[oklch(0.95_0.02_250)] px-1.5 py-0.5 text-[11px] font-medium text-[oklch(0.45_0.08_250)]"
+                    className="inline-flex items-center rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-tertiary)]"
                   >
                     {TEAM_TAG_LABELS[tag] ?? tag}
                   </span>
@@ -550,7 +550,7 @@ export function AIAnalysisBubble({
           <div className="pt-3 border-t border-border space-y-3">
             {chat.messages.map((msg) => (
               <div key={msg.id}>
-                <p className="text-[11px] font-medium text-foreground/30 mb-0.5">
+                <p className="text-[11px] font-medium text-[var(--text-quaternary)] mb-0.5">
                   {msg.role === "user" ? "You" : "AI"}
                 </p>
                 <p className="text-[13px] text-muted-foreground leading-relaxed whitespace-pre-wrap">
@@ -578,7 +578,7 @@ export function AIAnalysisBubble({
                 ?? (chat.streamingText ? "..." : null);
 
               if (!preview) return (
-                <div className="flex items-center gap-1.5 text-foreground/30">
+                <div className="flex items-center gap-1.5 text-[var(--text-quaternary)]">
                   <Loader2 size={12} className="animate-spin" />
                   <span className="text-[11px] font-medium">Thinking...</span>
                 </div>
@@ -586,7 +586,7 @@ export function AIAnalysisBubble({
 
               return (
                 <div>
-                  <p className="text-[11px] font-medium text-foreground/30 mb-0.5">AI</p>
+                  <p className="text-[11px] font-medium text-[var(--text-quaternary)] mb-0.5">AI</p>
                   <p className="text-[13px] text-muted-foreground leading-relaxed whitespace-pre-wrap">
                     {preview}
                   </p>
@@ -595,7 +595,7 @@ export function AIAnalysisBubble({
             })()}
 
             {chat.status === "error" && chat.error && (
-              <p className="text-[12px] text-[oklch(0.55_0.18_25)] leading-relaxed">
+              <p className="text-[12px] text-[var(--color-coral)] leading-relaxed">
                 {chat.error}
               </p>
             )}
@@ -607,7 +607,7 @@ export function AIAnalysisBubble({
 
       {/* ── Chat input (always visible at bottom) ──────────────────────── */}
       <div className="shrink-0 px-4 pb-4 pt-2">
-        <div className="flex items-center gap-2 rounded-lg border border-border bg-white/60 px-3 py-2">
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-white px-3 py-2">
           <input
             ref={inputRef}
             type="text"
@@ -615,12 +615,12 @@ export function AIAnalysisBubble({
             onChange={(e) => setChatInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask anything..."
-            className="flex-1 bg-transparent text-[13px] text-foreground placeholder:text-foreground/30 outline-none"
+            className="flex-1 bg-transparent text-[13px] text-foreground placeholder:text-[var(--text-quaternary)] outline-none"
             disabled={isResolved || chat.status === "loading"}
           />
           <button
             onClick={handleSendMessage}
-            className="flex h-5 w-5 items-center justify-center rounded text-foreground/30 hover:text-foreground transition-colors disabled:opacity-30"
+            className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-quaternary)] hover:text-foreground transition-colors disabled:opacity-30"
             aria-label="Send"
             disabled={!chatInput.trim() || isResolved || chat.status === "loading"}
           >

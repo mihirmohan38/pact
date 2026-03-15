@@ -4,6 +4,10 @@
 
 **VERCEL SERVERLESS RULE: Never use fire-and-forget (`void asyncFn()`) for background work in API routes. Vercel terminates serverless functions once the response is sent, so background promises will be killed mid-flight. Use Next.js `after()` from `next/server` to keep the function alive for post-response work. This applies to any async operation that should complete after the response: AI calls, email sends, analytics, cache warming, etc.**
 
+**ESLINT DISABLE RULE: Never append text after an `eslint-disable-next-line` rule name (e.g. `// eslint-disable-next-line react-hooks/exhaustive-deps — reason here`). ESLint parses everything after the rule name as part of the identifier, causing "definition not found" build errors on Vercel. Put the reason on a separate comment line above the disable directive instead.**
+
+**VOICE & TONE RULE: Before writing any user-facing copy (button labels, error messages, empty states, toasts, headings, tooltips) in `apps/web/`, read `docs/voice-and-tone.md`. Every piece of UI text must match the Pact voice: confident, warm, clear, helpful. Use the three-column test (Corporate / Pact / Too Far) to validate tone. No corporate jargon, no emoji, no exclamation marks in the product UI.**
+
 ---
 
 Review this plan thoroughly before making any code changes. For every issue or recommendation, explain the concrete tradeoffs, give me an opinionated recommendation, and ask for my input before assuming a direction.

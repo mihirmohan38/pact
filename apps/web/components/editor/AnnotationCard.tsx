@@ -224,22 +224,22 @@ export function AnnotationCard({
     return (
       <div
         ref={cardRef}
-        className="group flex items-center gap-3 px-6 py-3 transition-all duration-200 rounded-lg mx-1 hover:bg-black/[0.025]"
+        className="group flex items-center gap-3 px-6 py-3 transition-all duration-200 rounded-lg mx-1 hover:bg-[var(--background)]"
         data-annotation-id={item.id}
         data-annotation-type={item.type}
       >
-        <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10">
+        <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-sage-light)]">
           <Check size={10} className="text-primary" strokeWidth={3} />
         </div>
-        <span className="text-xs text-muted-foreground truncate leading-relaxed">
-          <span className="font-medium text-foreground/50">{item.authorDisplayName}</span>
+        <span className="text-xs text-[var(--text-secondary)] truncate leading-relaxed">
+          <span className="font-medium text-[var(--text-tertiary)]">{item.authorDisplayName}</span>
           {" "}
           {item.body}
         </span>
         {onResolveComment && (
           <button
             onClick={() => onResolveComment(item.id, false)}
-            className="ml-auto text-[11px] font-medium text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground shrink-0 transition-all duration-150"
+            className="ml-auto text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:text-foreground shrink-0 transition-all duration-150"
           >
             Re-open
           </button>
@@ -268,8 +268,8 @@ export function AnnotationCard({
         onNavigate && "cursor-pointer",
         // Active card gets a white lift + left accent
         isActive
-          ? "bg-white shadow-[0_1px_4px_rgba(0,0,0,0.06),0_0_0_1px_rgba(0,0,0,0.03)] annotation-card-active"
-          : "hover:bg-black/[0.025]",
+          ? "bg-white shadow-[0_1px_4px_rgba(120,100,80,0.08)] annotation-card-active"
+          : "hover:bg-[var(--background)]",
         isDismissing && "annotation-card-dismiss",
       )}
     >
@@ -297,7 +297,7 @@ export function AnnotationCard({
             <span className="text-sm font-semibold text-foreground truncate">
               {item.authorDisplayName}
             </span>
-            <span className="text-[11px] text-foreground/30 shrink-0 tabular-nums">
+            <span className="text-[11px] text-[var(--text-quaternary)] shrink-0 tabular-nums">
               {formatTimestamp(item.createdAt)}
             </span>
           </div>
@@ -337,7 +337,7 @@ export function AnnotationCard({
                 <button
                   onClick={(e) => { e.stopPropagation(); onAcceptRedline(item.id); }}
                   aria-label="Accept suggestion"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_145)] hover:text-[oklch(0.35_0.12_145)] transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[oklch(0.93_0.06_145)] hover:text-[oklch(0.35_0.12_145)] transition-colors duration-150"
                 >
                   <Check size={14} strokeWidth={2.5} />
                 </button>
@@ -346,7 +346,7 @@ export function AnnotationCard({
                 <button
                   onClick={(e) => { e.stopPropagation(); onRejectRedline(item.id); }}
                   aria-label="Reject suggestion"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-[oklch(0.40_0.14_25)] transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[oklch(0.93_0.06_25)] hover:text-[oklch(0.40_0.14_25)] transition-colors duration-150"
                 >
                   <X size={14} strokeWidth={2.5} />
                 </button>
@@ -356,7 +356,7 @@ export function AnnotationCard({
                   onClick={(e) => { e.stopPropagation(); onWithdrawRedline(item.id); }}
                   aria-label="Withdraw suggestion"
                   title="Withdraw your suggestion"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--toolbar-btn-hover)] hover:text-foreground transition-colors duration-150"
                 >
                   <Undo2 size={13} strokeWidth={2.5} />
                 </button>
@@ -368,7 +368,7 @@ export function AnnotationCard({
                 <button
                   onClick={(e) => { e.stopPropagation(); onResolveComment(item.id, true); }}
                   aria-label="Resolve comment"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[var(--toolbar-btn-active)] hover:text-primary transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--toolbar-btn-active)] hover:text-primary transition-colors duration-150"
                 >
                   <Check size={14} strokeWidth={2.5} />
                 </button>
@@ -377,7 +377,7 @@ export function AnnotationCard({
                 <button
                   onClick={(e) => { e.stopPropagation(); onDeleteComment(item.id); }}
                   aria-label="Delete comment"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-[oklch(0.93_0.06_25)] hover:text-destructive transition-colors duration-150"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[oklch(0.93_0.06_25)] hover:text-destructive transition-colors duration-150"
                 >
                   <Trash2 size={13} strokeWidth={2.5} />
                 </button>
@@ -420,25 +420,25 @@ export function AnnotationCard({
               </p>
             </>
           ) : (
-            <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed">
+            <p className="mt-1.5 text-sm text-[var(--text-secondary)] leading-relaxed">
               &ldquo;{redline.changeType === "delete" ? redline.originalText ?? redline.proposedText : redline.proposedText}&rdquo;
             </p>
           )}
           {/* AI triage summary — shown below the quoted text */}
           {item.triage && (
-            <p className="mt-1 text-[11px] text-muted-foreground/80 leading-relaxed italic">
+            <p className="mt-1 text-[11px] text-[var(--text-tertiary)] leading-relaxed italic">
               {item.triage.summary}
             </p>
           )}
           {/* Status label — shown when the redline is pending review */}
           {redline.statusLabel && (
-            <p className="mt-1.5 text-[11px] font-medium text-foreground/40 italic">
+            <p className="mt-1.5 text-[11px] font-medium text-[var(--text-tertiary)] italic">
               {redline.statusLabel}
             </p>
           )}
         </div>
       ) : (
-        <p className="mt-2 text-sm text-muted-foreground leading-[1.6]">
+        <p className="mt-2 text-sm text-[var(--text-secondary)] leading-[1.6]">
           {item.body}
         </p>
       )}
@@ -481,11 +481,11 @@ export function AnnotationCard({
                     title={reply.visibility === "external" ? "Shared" : "Internal"}
                   />
                 )}
-                <span className="text-[11px] text-foreground/30 tabular-nums">
+                <span className="text-[11px] text-[var(--text-quaternary)] tabular-nums">
                   {formatTimestamp(reply.createdAt)}
                 </span>
               </div>
-              <p className="mt-0.5 text-[13px] text-muted-foreground leading-relaxed">
+              <p className="mt-0.5 text-[13px] text-[var(--text-secondary)] leading-relaxed">
                 {reply.body}
               </p>
             </div>
@@ -500,7 +500,7 @@ export function AnnotationCard({
           className={cn(
             "flex items-center gap-2 rounded-lg border transition-all duration-200",
             isComposerFocused
-              ? "border-ring/50 bg-white shadow-[0_0_0_2px_oklch(0.50_0.12_145_/_0.08)]"
+              ? "border-primary/50 bg-white ring-2 ring-primary/10"
               : "border-border bg-background",
           )}
         >
@@ -518,7 +518,7 @@ export function AnnotationCard({
               }
             }}
             placeholder="Reply..."
-            className="flex-1 bg-transparent px-3 py-2 text-[13px] text-foreground placeholder:text-foreground/30 focus:outline-none"
+            className="flex-1 bg-transparent px-3 py-2 text-[13px] text-foreground placeholder:text-[var(--text-quaternary)] focus:outline-none"
           />
           <button
             onClick={handleReply}
@@ -526,8 +526,8 @@ export function AnnotationCard({
             className={cn(
               "mr-2 flex h-7 items-center rounded-md px-3 text-xs font-semibold transition-all duration-150",
               replyText.trim()
-                ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                : "text-foreground/30 cursor-default",
+                ? "bg-primary text-primary-foreground hover:bg-[#15372a]"
+                : "text-[var(--text-quaternary)] cursor-default",
             )}
           >
             Reply
@@ -580,7 +580,7 @@ export function TriageBadge({ category }: { category: TriageCategory }) {
       );
     case "cosmetic":
       return (
-        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[10px] font-semibold text-foreground/40">
+        <span className="inline-flex items-center gap-0.5 rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-tertiary)]">
           <MinusCircle size={9} strokeWidth={2.5} />
           Cosmetic
         </span>

@@ -15,13 +15,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  FileText,
   MoreVertical,
   Pencil,
   Download,
   Trash2,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Mascot } from "@/components/ui/mascot";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -63,14 +63,14 @@ export interface ContractRow {
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-// These are intentional semantic colors, not generic design tokens —
-// each maps to a distinct contract lifecycle state.
-const STATUS_STYLES: Record<ContractStatus, string> = {
-  draft:       "bg-gray-100 text-gray-600",
-  in_review:   "bg-blue-100 text-blue-700",
-  negotiating: "bg-amber-100 text-amber-700",
-  executed:    "bg-green-100 text-green-700",
-  archived:    "bg-gray-50 text-gray-400",
+// Status dot colors — 8px circle paired with text label.
+// Maps to DESIGN.md status indicator spec.
+const STATUS_DOT_COLORS: Record<ContractStatus, string> = {
+  draft:       "bg-[var(--text-tertiary)]",
+  in_review:   "bg-[var(--color-coral)]",
+  negotiating: "bg-[var(--color-gold)]",
+  executed:    "bg-primary",
+  archived:    "bg-[var(--text-quaternary)]",
 };
 
 const STATUS_LABELS: Record<ContractStatus, string> = {
@@ -81,14 +81,22 @@ const STATUS_LABELS: Record<ContractStatus, string> = {
   archived:    "Archived",
 };
 
-function StatusBadge({ status }: { status: ContractStatus }) {
+// Left border accent per status — DESIGN.md Feature Card pattern (border-l-[3px]).
+// Only active statuses get color; draft/archived stay transparent.
+const STATUS_ROW_BORDER: Record<ContractStatus, string> = {
+  draft:       "border-l-transparent",
+  in_review:   "border-l-[var(--color-coral)]",
+  negotiating: "border-l-[var(--color-gold)]",
+  executed:    "border-l-primary",
+  archived:    "border-l-transparent",
+};
+
+function StatusDot({ status }: { status: ContractStatus }) {
   return (
-    <Badge
-      variant="outline"
-      className={`border-0 text-xs font-medium ${STATUS_STYLES[status]}`}
-    >
-      {STATUS_LABELS[status]}
-    </Badge>
+    <span className="inline-flex items-center gap-2">
+      <span className={cn("h-2 w-2 rounded-full", STATUS_DOT_COLORS[status])} />
+      <span className="text-[13px] text-[var(--text-secondary)]">{STATUS_LABELS[status]}</span>
+    </span>
   );
 }
 
@@ -120,13 +128,20 @@ function relativeTime(date: Date): string {
 
 function EmptyState() {
   return (
-    <div className="rounded-xl border border-dashed border-border bg-white/60 px-6 py-20 text-center">
-      <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-muted">
-        <FileText className="h-5 w-5 text-muted-foreground" />
+    <div className="rounded-xl border border-dashed border-[var(--border-default)] bg-bg-surface px-6 py-20 text-center">
+      <div className="mx-auto mb-4">
+        <Mascot state="empty" size="md" />
       </div>
-      <p className="text-sm font-medium text-foreground">No contracts yet</p>
-      <p className="mx-auto mt-1.5 max-w-[280px] text-sm leading-relaxed text-muted-foreground">
-        Create your first contract or import a .docx file to get started.
+      <p className="text-sm font-medium text-[var(--text-primary)]">No contracts yet</p>
+      <p className="mx-auto mt-1.5 max-w-[280px] text-sm leading-relaxed text-[var(--text-secondary)]">
+        Upload one to get started.
+      </p>
+      {/* Caveat hint — allowed in empty states per DESIGN.md §134-141 */}
+      <p
+        className="mt-3 text-base text-[var(--text-tertiary)]"
+        style={{ fontFamily: "var(--font-caveat, Caveat, cursive)" }}
+      >
+        any .docx works!
       </p>
     </div>
   );
@@ -247,7 +262,7 @@ function ContractActions({ contract }: { contract: ContractRow }) {
           <Button
             variant="ghost"
             size="icon-sm"
-            className="text-muted-foreground"
+            className="text-[var(--text-tertiary)]"
             aria-label={`Actions for ${contract.title}`}
           >
             <MoreVertical className="size-4" />
@@ -362,14 +377,14 @@ export function ContractList({ contracts }: { contracts: ContractRow[] }) {
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-white">
+    <div className="overflow-hidden rounded-xl border border-[var(--border-default)] bg-white shadow-[0_1px_3px_rgba(120,100,80,0.08)]">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-border text-left">
-            <th className="px-5 py-3.5 font-medium text-muted-foreground">Title</th>
-            <th className="px-5 py-3.5 font-medium text-muted-foreground">Type</th>
-            <th className="px-5 py-3.5 font-medium text-muted-foreground">Status</th>
-            <th className="px-5 py-3.5 text-right font-medium text-muted-foreground">
+          <tr className="border-b border-[var(--border-default)] text-left">
+            <th className="px-4 py-3 text-[11px] uppercase tracking-[0.08em] font-medium text-[var(--text-tertiary)]">Title</th>
+            <th className="px-4 py-3 text-[11px] uppercase tracking-[0.08em] font-medium text-[var(--text-tertiary)]">Type</th>
+            <th className="px-4 py-3 text-[11px] uppercase tracking-[0.08em] font-medium text-[var(--text-tertiary)]">Status</th>
+            <th className="px-4 py-3 text-right text-[11px] uppercase tracking-[0.08em] font-medium text-[var(--text-tertiary)]">
               Updated
             </th>
             {/* Actions column — no header */}
@@ -380,9 +395,12 @@ export function ContractList({ contracts }: { contracts: ContractRow[] }) {
           {contracts.map((contract) => (
             <tr
               key={contract.id}
-              className="group/row border-b border-border/50 transition-colors last:border-0 hover:bg-muted/40"
+              className={cn(
+                "group/row border-b border-[var(--border-subtle)] border-l-[3px] transition-colors last:border-0 hover:bg-[var(--background)]",
+                STATUS_ROW_BORDER[contract.status],
+              )}
             >
-              <td className="px-5 py-3.5 font-medium text-foreground">
+              <td className="px-4 py-3 font-medium text-[var(--text-primary)]">
                 <Link
                   href={`/contracts/${contract.id}`}
                   className="transition-colors hover:text-primary"
@@ -390,18 +408,18 @@ export function ContractList({ contracts }: { contracts: ContractRow[] }) {
                   {contract.title}
                 </Link>
               </td>
-              <td className="px-5 py-3.5 text-muted-foreground">
+              <td className="px-4 py-3 text-[var(--text-secondary)]">
                 {contract.contractType ?? "—"}
               </td>
-              <td className="px-5 py-3.5">
-                <StatusBadge status={contract.status} />
+              <td className="px-4 py-3">
+                <StatusDot status={contract.status} />
               </td>
-              <td className="px-5 py-3.5 text-right text-muted-foreground">
+              <td className="px-4 py-3 text-right text-[var(--text-tertiary)]">
                 <time dateTime={contract.updatedAt.toISOString()}>
                   {relativeTime(contract.updatedAt)}
                 </time>
               </td>
-              <td className="px-2 py-3.5">
+              <td className="px-2 py-3">
                 <ContractActions contract={contract} />
               </td>
             </tr>

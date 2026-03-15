@@ -23,7 +23,7 @@
  *   - Eyebrow: 11px/500/uppercase/tracking-[0.1em]/text-primary
  *   - Body: 14px/400/text-muted-foreground (single text level for body)
  *   - Padding: p-6 (24px, 8px grid)
- *   - Shadow: shadow-sm only
+ *   - Shadow: shadow-[0_1px_3px_rgba(120,100,80,0.08)] only
  *   - Max 2 font sizes (eyebrow + body small)
  */
 
@@ -49,7 +49,7 @@ export function AIReviewCompletionCard({
 
   return (
     <div
-      className="ai-analysis-bubble-enter fixed z-50 w-[320px] rounded-xl border border-black/[0.08] bg-[oklch(0.99_0.002_85_/_0.95)] p-6 shadow-sm backdrop-blur-xl"
+      className="ai-analysis-bubble-enter fixed z-50 w-[320px] rounded-xl border border-[var(--border-default)] bg-[oklch(0.99_0.002_85_/_0.95)] p-6 shadow-[0_1px_3px_rgba(120,100,80,0.08)] backdrop-blur-xl"
       style={{
         left: `${left}px`,
         top: "50%",
@@ -90,7 +90,7 @@ export function AIReviewCompletionCard({
       {/* Finding summary — severity counts are color-coded to match the clause bars */}
       <p className="pr-4 text-sm leading-relaxed text-muted-foreground">
         {totalIssues === 0
-          ? "No issues found — your contract looks good."
+          ? "All clauses reviewed. No issues found."
           : <>We found {formatColoredSummary(counts)} in your contract.</>}
       </p>
     </div>
@@ -99,9 +99,9 @@ export function AIReviewCompletionCard({
 
 /** Severity colors — match the clause bar colors from globals.css */
 const SEVERITY_COLORS = {
-  critical: "oklch(0.55 0.18 25)",     // red
-  notable: "oklch(0.55 0.12 70)",      // amber
-  informational: "oklch(0.55 0.05 0)", // gray
+  critical: "var(--severity-critical)",
+  notable: "var(--severity-notable)",
+  informational: "var(--severity-informational)",
 } as const;
 
 /**

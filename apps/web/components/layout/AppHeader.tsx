@@ -37,7 +37,7 @@ export function AppHeader({ email, orgId }: AppHeaderProps) {
   const initial = email[0]?.toUpperCase() ?? "?";
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-white px-6">
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border-default)] bg-white px-6 shadow-[0_1px_3px_rgba(120,100,80,0.08)]">
       {/* Pact logo */}
       <Link href="/dashboard" className="flex items-center">
         <Image src="/logo-black.png" alt="Pact" width={56} height={23} className="h-[23px] w-auto" priority />
@@ -55,7 +55,7 @@ export function AppHeader({ email, orgId }: AppHeaderProps) {
 
           <DropdownMenuContent align="end" className="w-52">
             {/* Non-interactive email display */}
-            <div className="truncate px-2 py-1.5 text-xs text-muted-foreground">
+            <div className="truncate px-2 py-1.5 text-xs text-[var(--text-secondary)]">
               {email}
             </div>
 

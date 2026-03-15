@@ -41,9 +41,9 @@ import {
 // ─── Severity accent colors for the active card left bar ────────────────────────
 
 const SEVERITY_ACCENT: Record<ReviewFinding["severity"], string> = {
-  critical: "bg-[oklch(0.55_0.18_25)]",
-  notable: "bg-[oklch(0.55_0.12_70)]",
-  informational: "bg-[oklch(0.55_0.05_0)]",
+  critical: "bg-[var(--severity-critical)]",
+  notable: "bg-[var(--severity-notable)]",
+  informational: "bg-[var(--severity-informational)]",
 };
 
 // ─── Category labels ────────────────────────────────────────────────────────────
@@ -145,7 +145,7 @@ export function ReviewFindingCard({
       <div className="flex items-start gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           <SeverityBadge severity={finding.severity} />
-          <span className="text-[11px] font-medium text-foreground/30 shrink-0">
+          <span className="text-[11px] font-medium text-[var(--text-quaternary)] shrink-0">
             {CATEGORY_LABELS[finding.category]}
           </span>
         </div>
@@ -211,7 +211,7 @@ export function ReviewFindingCard({
         <div className="mt-4 space-y-4">
           {/* Rationale */}
           <div>
-            <p className="text-[11px] font-medium text-foreground/30 mb-1">
+            <p className="text-[11px] font-medium text-[var(--text-quaternary)] mb-1">
               Why it matters
             </p>
             <p className="text-[13px] text-muted-foreground leading-relaxed">
@@ -253,10 +253,10 @@ export function ReviewFindingCard({
 
           {/* ── Level 2: negotiability + escalation + customer data ──────── */}
           {showLevel2 && (
-            <div className="space-y-3 pt-1 border-t border-black/[0.04]">
+            <div className="space-y-3 pt-1 border-t border-[var(--border-subtle)]">
               {/* Negotiability */}
               <div className="flex items-center gap-2.5">
-                <span className="text-[11px] font-medium text-foreground/30">
+                <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
                   Negotiability:
                 </span>
                 <NegotiabilityBadge level={finding.negotiability} />
@@ -265,10 +265,10 @@ export function ReviewFindingCard({
               {/* Customer data flag */}
               {finding.customerData && (
                 <div className="flex items-center gap-2.5">
-                  <span className="text-[11px] font-medium text-foreground/30">
+                  <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
                     Involves:
                   </span>
-                  <span className="text-[11px] font-medium text-[oklch(0.45_0.12_280)]">
+                  <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
                     Customer / personal data
                   </span>
                 </div>
@@ -277,13 +277,13 @@ export function ReviewFindingCard({
               {/* Team escalation tags */}
               {finding.escalateTo.length > 0 && (
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-medium text-foreground/30">
+                  <span className="text-[11px] font-medium text-[var(--text-quaternary)]">
                     Escalate to:
                   </span>
                   {finding.escalateTo.map((tag) => (
                     <span
                       key={tag}
-                      className="inline-flex items-center rounded-md bg-[oklch(0.95_0.02_250)] px-1.5 py-0.5 text-[11px] font-medium text-[oklch(0.45_0.08_250)]"
+                      className="inline-flex items-center rounded-md bg-[oklch(0.96_0.01_0)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-tertiary)]"
                     >
                       {TEAM_TAG_LABELS[tag] ?? tag}
                     </span>

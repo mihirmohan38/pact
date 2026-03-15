@@ -152,20 +152,20 @@ export function useApplyFinding({
       if (finding.category === "missing") {
         // ── Missing clause insertion ──────────────────────────────────────
         if (!finding.suggestedLanguage || !finding.insertAfter) {
-          toast.error("This finding is missing insertion data.");
+          toast.error("This finding is missing insertion data. Try re-analyzing the contract.");
           return;
         }
 
         const insertAfterPos = anchorPositions.get(finding.insertAfter);
         if (insertAfterPos === undefined) {
-          toast.error("Could not locate the insertion point — the document may have changed.");
+          toast.error("Couldn't find the insertion point. The contract may have changed — try re-analyzing.");
           return;
         }
 
         // Find the end of the insertAfter node
         const insertAfterNode = editor.state.doc.nodeAt(insertAfterPos);
         if (!insertAfterNode) {
-          toast.error("Could not locate the insertion point.");
+          toast.error("Couldn't find the insertion point. Try re-analyzing the contract.");
           return;
         }
         const insertAt = insertAfterPos + insertAfterNode.nodeSize;
@@ -174,7 +174,7 @@ export function useApplyFinding({
         const markId = crypto.randomUUID();
         const insMarkType = editor.schema.marks.insertionMark;
         if (!insMarkType) {
-          toast.error("Insertion marks are not available in this editor.");
+          toast.error("Tracked changes aren't available in this view.");
           return;
         }
 
@@ -212,30 +212,31 @@ export function useApplyFinding({
 
         markFindingApplied(key);
 
-        toast("Clause inserted as tracked change.", {
+        toast("Clause added as redline", {
           action: {
             label: "Undo",
             onClick: () => undoLastApply(editor),
           },
           duration: 5000,
+          style: { "--toast-duration": "5s" } as React.CSSProperties,
         });
       } else {
         // ── Replacement finding (diff-based) ──────────────────────────────
         if (!finding.currentLanguage || !finding.suggestedLanguage) {
-          toast.error("This finding is missing replacement language.");
+          toast.error("This finding is missing replacement text. Try re-analyzing the contract.");
           return;
         }
 
         const anchorPos = anchorPositions.get(finding.anchorId);
         if (anchorPos === undefined) {
-          toast.error("Could not locate this clause — the document may have changed.");
+          toast.error("Couldn't find this clause. The contract may have changed — try re-analyzing.");
           return;
         }
 
         // Find the currentLanguage text within the anchored node
         const match = findTextInNode(editor, anchorPos, finding.currentLanguage);
         if (!match) {
-          toast.error("Could not match the original text — the clause may have been edited.");
+          toast.error("Couldn't match the original text. The clause may have been edited — try re-analyzing.");
           return;
         }
 
@@ -244,14 +245,14 @@ export function useApplyFinding({
         // only marks "30" → "15") instead of replacing the entire clause.
         const diffOps = computeSmartDiff(finding.currentLanguage, finding.suggestedLanguage);
         if (!hasChanges(diffOps)) {
-          toast.info("The suggested text is identical to the current text.");
+          toast.info("The suggested text matches the current text. Nothing to change.");
           return;
         }
 
         const delMarkType = editor.schema.marks.deletionMark;
         const insMarkType = editor.schema.marks.insertionMark;
         if (!delMarkType || !insMarkType) {
-          toast.error("Redline marks are not available in this editor.");
+          toast.error("Tracked changes aren't available in this view.");
           return;
         }
 
@@ -367,12 +368,13 @@ export function useApplyFinding({
 
         markFindingApplied(key);
 
-        toast("Change applied as tracked redline.", {
+        toast("Change applied as redline", {
           action: {
             label: "Undo",
             onClick: () => undoLastApply(editor),
           },
           duration: 5000,
+          style: { "--toast-duration": "5s" } as React.CSSProperties,
         });
       }
     },
@@ -393,7 +395,7 @@ export function useApplyFinding({
     const undoCommand = editor.commands.undo();
     if (undoCommand) {
       lastUndoRef.current = null;
-      toast("Change undone.");
+      toast("Undone");
     }
   }
 
