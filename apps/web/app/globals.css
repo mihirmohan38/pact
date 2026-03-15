@@ -41,7 +41,7 @@
   /* ── Redline colours ──────────────────────────────────────────────────── */
   --redline-insert-bg: var(--color-sage-light);       /* sage tint — visible at rest */
   --redline-insert-bg-hover: oklch(0.85 0.06 145);    /* stronger sage on hover */
-  --redline-insert-fg: oklch(0.32 0.10 145);          /* primary green text */
+  --redline-insert-fg: oklch(0.42 0.14 145);          /* mid-green — visible without background */
   --redline-delete-bg: var(--color-coral-light);       /* warm coral tint */
   --redline-delete-bg-hover: oklch(0.90 0.06 25);     /* stronger coral on hover */
   --redline-delete-fg: var(--color-coral);             /* coral text */
@@ -261,7 +261,7 @@
 /* In focus mode, boost redline visibility inside the focused clause */
 .clause-focused .insertion-mark {
   opacity: 1;
-  background-color: var(--redline-insert-bg-hover);
+  background-color: var(--redline-insert-bg);
   text-decoration: underline;
   text-decoration-color: var(--redline-insert-fg);
   text-decoration-thickness: 1.5px;
@@ -269,7 +269,7 @@
 }
 .clause-focused .deletion-mark {
   opacity: 1;
-  background: var(--redline-delete-bg-hover);
+  background-color: var(--redline-delete-bg);
 }
 
 /* Scrollable container for focused annotation bubbles in focus mode */
@@ -283,24 +283,24 @@
 
 /* ── Comment marks (inline highlight on commented text) ──────────────────── */
 .comment-mark {
-  background: oklch(0.93 0.03 250);            /* very light blue */
-  border-bottom: 2px solid oklch(0.65 0.15 250); /* blue underline */
+  background: var(--color-gold-light);          /* warm subtle gold tint */
+  border-bottom: 1px solid var(--color-gold);   /* gold underline */
   cursor: pointer;
   border-radius: 2px;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, border-bottom 0.15s ease;
 }
 .comment-mark:hover {
-  background: oklch(0.88 0.05 250);            /* slightly deeper on hover */
+  background: oklch(0.94 0.04 85);              /* slightly deeper gold on hover */
 }
 /* Active/selected comment (clicked, panel scrolled to it) */
 .comment-mark.comment-mark--active {
-  background: oklch(0.84 0.08 250);
-  border-bottom-color: oklch(0.55 0.2 250);
+  background: oklch(0.90 0.06 85);
+  border-bottom: 2px solid var(--color-gold);
 }
 /* Resolved comment — dimmed to distinguish from open comments */
 .comment-mark.comment-mark--resolved {
-  background: oklch(0.96 0.01 250);            /* barely-there tint */
-  border-bottom: 2px solid oklch(0.85 0.04 250); /* faded underline */
+  background: oklch(0.98 0.01 85);              /* barely-there gold tint */
+  border-bottom: 1px solid oklch(0.85 0.03 85); /* faded gold underline */
   opacity: 0.6;
 }
 .comment-mark.comment-mark--resolved:hover {
@@ -309,49 +309,44 @@
 
 /* ── Redline marks (inline track changes) ─────────────────────────────────── */
 /*
- * Design system v2 redlines:
- *   Insertions: sage-light background tint + primary green text. No underline
- *   at rest — underline appears only on hover. Cleaner on long passages.
+ * Design system v2 redlines — text-only at rest, background on hover:
+ *   Insertions: green text only at rest. Sage-light background + underline on hover.
+ *   Deletions: coral text + strikethrough at rest. Coral-light background on hover.
+ *   No backgrounds at rest keeps the editor clean and scannable.
  *
- *   Deletions: warm coral-light background + coral text + strikethrough.
- *   Reduced opacity (0.7) to de-emphasize deleted content vs new content.
- *
- *   Clutter control: all marks sit at 70% opacity by default. On hover,
- *   the hovered mark goes to 100% and siblings in the same block fade to 40%.
- *   This creates a natural spotlight without hiding anything.
+ *   Clutter control: sibling marks dim to 35% when one mark is hovered.
  */
 
 .insertion-mark {
   color: var(--redline-insert-fg);
-  background-color: var(--redline-insert-bg);
+  text-decoration: underline;
+  text-decoration-color: var(--redline-insert-fg);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
   border-radius: 2px;
   font-weight: 500;
   cursor: pointer;
-  opacity: 0.8;
+  opacity: 0.9;
   transition: opacity 0.15s ease, background-color 0.15s ease, text-decoration-thickness 0.15s ease;
 }
 .insertion-mark:hover {
   opacity: 1;
-  background-color: var(--redline-insert-bg-hover);
-  text-decoration: underline;
-  text-decoration-color: var(--redline-insert-fg);
+  background-color: var(--redline-insert-bg);
   text-decoration-thickness: 1.5px;
-  text-underline-offset: 2px;
 }
 
 .deletion-mark {
-  background: var(--redline-delete-bg);
   color: var(--redline-delete-fg);
   text-decoration: line-through;
   text-decoration-color: var(--redline-delete-fg);
   border-radius: 2px;
   cursor: pointer;
   opacity: 0.7;
-  transition: opacity 0.15s ease, background 0.15s ease;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 .deletion-mark:hover {
   opacity: 1;
-  background: var(--redline-delete-bg-hover);
+  background-color: var(--redline-delete-bg);
 }
 
 /* ── Clutter control: fade siblings when one mark is hovered ──────────── */
