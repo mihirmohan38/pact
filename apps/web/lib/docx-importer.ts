@@ -161,6 +161,13 @@ interface ParagraphFormat {
   /** CSS font-size string, e.g. "12pt". null = use docDefault or editor default. */
   fontSize: string | null;
   /**
+   * True when this paragraph's XML contains a `<w:br w:type="page"/>` element.
+   * Used by the post-pass in buildTiptapContent() to set `pageBreak: 'before'`
+   * on the NEXT paragraph node (the page break logically ends the current
+   * paragraph and starts a new page).
+   */
+  hasPageBreak: boolean;
+  /**
    * Left indentation in px from <w:ind w:left="..."/>.
    * Applied as CSS `padding-left`. null = no indent.
    * Combined with indentHanging for hanging-indent paragraphs (e.g. numbered clauses).
@@ -330,6 +337,16 @@ interface DocDefaults {
   lineHeight: string | null;
   /** Default text alignment. */
   textAlign: "left" | "center" | "right" | "justify" | null;
+  /**
+   * Default spacing before paragraph in px (from <w:spacing w:before="..."/>
+   * inside <w:pPrDefault>). null = no doc-level default.
+   */
+  spacingBefore: number | null;
+  /**
+   * Default spacing after paragraph in px (from <w:spacing w:after="..."/>
+   * inside <w:pPrDefault>). null = no doc-level default.
+   */
+  spacingAfter: number | null;
 }
 
 // ─── Unit conversion helpers ─────────────────────────────────────────────────
@@ -463,7 +480,16 @@ function parseStylesXml(xml: string): DocDefaults {
   const jcMatch = pPrDefaultXml.match(/<w:jc[^/]*w:val="([^"]+)"/);
   const textAlign = jcMatch?.[1] ? ooXmlAlignToCss(jcMatch[1]) : null;
 
-  return { fontSize, lineHeight, textAlign };
+  // Default paragraph spacing from <w:spacing w:before="..." w:after="..."/>
+  // inside <w:pPrDefault>. These apply to all paragraphs that don't specify
+  // their own spacing, ensuring the editor matches the document's baseline
+  // paragraph rhythm instead of using the editor's CSS default.
+  const beforeTwips = spacingAttrs.match(/w:before="(\d+)"/)?.[1];
+  const afterTwips = spacingAttrs.match(/w:after="(\d+)"/)?.[1];
+  const spacingBefore = beforeTwips ? twipsToPx(parseInt(beforeTwips, 10)) : null;
+  const spacingAfter = afterTwips ? twipsToPx(parseInt(afterTwips, 10)) : null;
+
+  return { fontSize, lineHeight, textAlign, spacingBefore, spacingAfter };
 }
 
 /**
@@ -880,10 +906,18 @@ function extractParagraphFormat(
     }
   }
 
+  // ── Page break detection ──────────────────────────────────────────────────
+  // OOXML represents explicit page breaks as <w:br w:type="page"/> inside a
+  // run (<w:r>) element. The break logically ends the current paragraph and
+  // starts a new page. We detect it here on the full paragraph XML so the
+  // post-pass in buildTiptapContent() can mark the NEXT paragraph with
+  // `pageBreak: 'before'`.
+  const hasPageBreak = /<w:br\s[^>]*w:type="page"/.test(cleanXml);
+
   return {
     textAlign, lineHeight, spacingBefore, spacingAfter, fontSize,
     indentLeft: indLeft, indentHanging: indHanging,
-    numId, ilvl, pStyleId, runs,
+    numId, ilvl, pStyleId, runs, hasPageBreak,
   };
 }
 
@@ -911,22 +945,31 @@ function extractRunsFromXml(
   while ((runMatch = runRegex.exec(xml)) !== null) {
     const runXml = runMatch[0];
 
-    // Extract text from <w:t> elements.
+    // Extract <w:t>, <w:tab/>, and <w:br/> elements in document order.
+    // Processing them sequentially (rather than each type separately) ensures
+    // tabs and line breaks appear at the correct position relative to text.
     const textParts: string[] = [];
-    const tRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
-    let tMatch: RegExpExecArray | null;
-    while ((tMatch = tRegex.exec(runXml)) !== null) {
-      textParts.push(decodeXmlEntities(tMatch[1] ?? ""));
-    }
-
-    // Handle <w:tab/> as tab character.
-    if (/<w:tab\s*\/>/.test(runXml)) {
-      textParts.push("\t");
-    }
-
-    // Handle <w:br/> (line break, not page break) as newline.
-    if (/<w:br\s*\/>/.test(runXml) && !/<w:br\s+w:type="page"/.test(runXml)) {
-      textParts.push("\n");
+    const inlineRegex = /<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\s*\/>|<w:br(\s[^/]*)?\/?>/g;
+    let inlineMatch: RegExpExecArray | null;
+    while ((inlineMatch = inlineRegex.exec(runXml)) !== null) {
+      const fullMatch = inlineMatch[0];
+      // Check <w:tab before <w:t — both start with "<w:t" so order matters.
+      if (fullMatch.startsWith("<w:tab")) {
+        // Tab element — emit a sentinel character (U+FFFE) that will be
+        // converted to a `{ type: "tab" }` inline node by buildParagraphNode().
+        // We use a sentinel instead of \t because HTML collapses whitespace,
+        // making literal tabs visually indistinguishable from a single space.
+        textParts.push("\uFFFE");
+      } else if (fullMatch.startsWith("<w:t")) {
+        // Text element.
+        textParts.push(decodeXmlEntities(inlineMatch[1] ?? ""));
+      } else if (fullMatch.startsWith("<w:br")) {
+        // Break element — line break (not page break) becomes newline.
+        // Page breaks are detected separately by extractParagraphFormat().
+        if (!/<w:br\s[^>]*w:type="page"/.test(fullMatch)) {
+          textParts.push("\n");
+        }
+      }
     }
 
     const text = textParts.join("");
@@ -1172,6 +1215,24 @@ function buildTiptapContent(
     );
   }
 
+  // ── Post-pass: propagate page breaks to the NEXT block ────────────────────
+  // OOXML `<w:br w:type="page"/>` appears inside the paragraph that PRECEDES
+  // the page break. In Tiptap, the convention is to mark the paragraph that
+  // FOLLOWS the break with `pageBreak: 'before'`. This post-pass scans
+  // top-level paragraphs for hasPageBreak and sets the attr on the next block.
+  for (let i = 0; i < topLevelFormats.length; i++) {
+    if (!topLevelFormats[i]!.hasPageBreak) continue;
+
+    // Find the next block in the document (could be a paragraph or table).
+    const currentBlockIdx = topLevelIndices[i]!;
+    const nextBlockIdx = currentBlockIdx + 1;
+    if (nextBlockIdx < blocks.length) {
+      const nextBlock = blocks[nextBlockIdx]!;
+      nextBlock.attrs = nextBlock.attrs ?? {};
+      nextBlock.attrs.pageBreak = "before";
+    }
+  }
+
   return {
     type: "doc",
     content: [{ type: "page", content: blocks }],
@@ -1213,9 +1274,22 @@ function buildParagraphNode(
       marks.push({ type: "textStyle", attrs: textStyleAttrs });
     }
 
-    const node: JSONContent = { type: "text", text: run.text };
-    if (marks.length > 0) node.marks = marks;
-    content.push(node);
+    // Split on tab sentinels (U+FFFE) and interleave text nodes with tab nodes.
+    // This converts the sentinel characters injected by extractRunsFromXml()
+    // into proper inline `{ type: "tab" }` leaf nodes in the Tiptap JSON.
+    const segments = run.text.split("\uFFFE");
+    for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+      // Insert a tab node before each segment except the first.
+      if (segIdx > 0) {
+        content.push({ type: "tab" });
+      }
+      const seg = segments[segIdx]!;
+      if (seg) {
+        const node: JSONContent = { type: "text", text: seg };
+        if (marks.length > 0) node.marks = marks;
+        content.push(node);
+      }
+    }
   }
 
   // ── Build paragraph attributes ────────────────────────────────────────────
@@ -1236,12 +1310,16 @@ function buildParagraphNode(
   const fontSize = fmt.fontSize ?? docDefaults.fontSize ?? null;
   if (fontSize) attrs.fontSize = fontSize;
 
-  // Spacing with minimum floors for readability.
-  if (fmt.spacingBefore != null) {
-    attrs.spacingBefore = Math.max(fmt.spacingBefore, 2);
+  // Spacing: explicit paragraph value → document default → null (CSS wins).
+  // This ensures paragraphs without explicit spacing still reflect the
+  // document's baseline paragraph rhythm from <w:docDefaults>.
+  const spacingBefore = fmt.spacingBefore ?? docDefaults.spacingBefore ?? null;
+  if (spacingBefore != null) {
+    attrs.spacingBefore = Math.max(spacingBefore, 2);
   }
-  if (fmt.spacingAfter != null) {
-    attrs.spacingAfter = Math.max(fmt.spacingAfter, 4);
+  const spacingAfter = fmt.spacingAfter ?? docDefaults.spacingAfter ?? null;
+  if (spacingAfter != null) {
+    attrs.spacingAfter = Math.max(spacingAfter, 4);
   }
 
   // ── Indentation and numbering ─────────────────────────────────────────────
@@ -2338,5 +2416,5 @@ function emptyMetadata(): DocxMetadata {
 }
 
 function emptyDocDefaults(): DocDefaults {
-  return { fontSize: null, lineHeight: null, textAlign: null };
+  return { fontSize: null, lineHeight: null, textAlign: null, spacingBefore: null, spacingAfter: null };
 }

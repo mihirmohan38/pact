@@ -177,6 +177,17 @@
 .editor-page-content h2 { font-size: 20px; font-weight: 600; margin-bottom: 12px; }
 .editor-page-content h3 { font-size: 18px; font-weight: 600; margin-bottom: 10px; }
 .editor-page-content p  { margin-bottom: 12px; }
+
+/* Continuation paragraphs — created by the pagination engine when splitting
+ * a paragraph across a page boundary. The second half starts flush at the top
+ * of the new page with no margin, and hanging indent is suppressed because the
+ * "first line" of the paragraph already appeared on the previous page.
+ * !important overrides inline styles set by ParagraphFormatting renderHTML. */
+p[data-continuation="true"] {
+  margin-top: 0 !important;
+  text-indent: 0 !important;
+}
+
 .editor-page-content ul,
 .editor-content ul { list-style-type: disc;    padding-left: 24px; margin-bottom: 12px; }
 .editor-page-content ol,

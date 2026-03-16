@@ -1436,3 +1436,275 @@ describe("DocxImporter — table paragraph index alignment", () => {
     }
   });
 });
+
+// ─── Wise fixture path (page breaks, tabs, default spacing) ───────────────────
+
+const WISE_FIXTURE_PATH = resolve(
+  "/Users/mihir/Downloads/Wise - Cash Funds Services Agreement - DRAFT.docx"
+);
+
+// ─── Tests: page break detection (FIX 1) ─────────────────────────────────────
+
+describe("DocxImporter — page break detection", () => {
+  it("sets pageBreak 'before' on the paragraph after a page break", async () => {
+    // Build a minimal .docx with two paragraphs separated by a page break.
+    // Paragraph 1 contains the <w:br w:type="page"/> element, so the NEXT
+    // paragraph should get pageBreak: 'before'.
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/"><dc:creator>Test</dc:creator></cp:coreProperties>`);
+    zip.file("word/styles.xml", `<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>`);
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Before break</w:t></w:r><w:r><w:br w:type="page"/></w:r></w:p>
+    <w:p><w:r><w:t>After break</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Third paragraph</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    // The paragraph containing the break itself should NOT have pageBreak.
+    expect(blocks[0]!.attrs?.pageBreak).toBeUndefined();
+
+    // The NEXT paragraph should have pageBreak: 'before'.
+    expect(blocks[1]!.attrs?.pageBreak).toBe("before");
+
+    // The third paragraph should NOT have pageBreak.
+    expect(blocks[2]!.attrs?.pageBreak).toBeUndefined();
+  });
+
+  it("handles page break as only content in a paragraph", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"></cp:coreProperties>`);
+    zip.file("word/styles.xml", `<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults></w:docDefaults></w:styles>`);
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Page one content</w:t></w:r></w:p>
+    <w:p><w:r><w:br w:type="page"/></w:r></w:p>
+    <w:p><w:r><w:t>Page two content</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    expect(blocks.length).toBe(3);
+    // First paragraph: no page break.
+    expect(blocks[0]!.attrs?.pageBreak).toBeUndefined();
+    // Empty paragraph with the break: no page break attr on itself.
+    expect(blocks[1]!.attrs?.pageBreak).toBeUndefined();
+    // Third paragraph (after break): has pageBreak.
+    expect(blocks[2]!.attrs?.pageBreak).toBe("before");
+  });
+
+  it("detects page breaks in the Wise fixture", async () => {
+    const buffer = readFileSync(WISE_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    const pageBreakBlocks = blocks.filter(
+      (b) => b.attrs?.pageBreak === "before"
+    );
+    // The Wise .docx has at least 1 explicit page break.
+    expect(pageBreakBlocks.length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+// ─── Tests: tab character handling (FIX 2) ───────────────────────────────────
+
+describe("DocxImporter — tab character handling", () => {
+  it("converts <w:tab/> to inline tab nodes", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"></cp:coreProperties>`);
+    zip.file("word/styles.xml", `<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults></w:docDefaults></w:styles>`);
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Name:</w:t><w:tab/><w:t>John Doe</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    expect(blocks.length).toBe(1);
+    const paraContent = blocks[0]!.content!;
+
+    // Should have: text("Name:"), tab, text("John Doe")
+    const tabNodes = paraContent.filter((n) => n.type === "tab");
+    expect(tabNodes.length).toBe(1);
+
+    const textNodes = paraContent.filter((n) => n.type === "text");
+    expect(textNodes.length).toBe(2);
+    expect(textNodes[0]!.text).toBe("Name:");
+    expect(textNodes[1]!.text).toBe("John Doe");
+  });
+
+  it("handles multiple tabs in a single run", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"></cp:coreProperties>`);
+    zip.file("word/styles.xml", `<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults></w:docDefaults></w:styles>`);
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>A</w:t><w:tab/><w:t>B</w:t><w:tab/><w:t>C</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+    const paraContent = blocks[0]!.content!;
+
+    const tabNodes = paraContent.filter((n) => n.type === "tab");
+    expect(tabNodes.length).toBe(2);
+  });
+
+  it("tab-only run emits tab node without empty text nodes", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"></cp:coreProperties>`);
+    zip.file("word/styles.xml", `<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults></w:docDefaults></w:styles>`);
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:tab/></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+    const paraContent = blocks[0]!.content!;
+
+    // Should have exactly one tab node and no text nodes.
+    expect(paraContent.length).toBe(1);
+    expect(paraContent[0]!.type).toBe("tab");
+  });
+
+  it("Wise fixture contains tab nodes", async () => {
+    const buffer = readFileSync(WISE_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const tabNodes = findNodes(result.content as TiptapNode, "tab");
+
+    // The Wise .docx has many tab characters (e.g. signature blocks).
+    expect(tabNodes.length).toBeGreaterThan(0);
+  });
+});
+
+// ─── Tests: default paragraph spacing (FIX 3) ────────────────────────────────
+
+describe("DocxImporter — default paragraph spacing from docDefaults", () => {
+  it("applies doc-level default spacing to paragraphs without explicit spacing", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"></cp:coreProperties>`);
+    // styles.xml with default spacing: 120 twips before, 120 twips after.
+    // 120 twips = 120/20 * 96/72 = 8px.
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr><w:spacing w:before="120" w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+  </w:docDefaults>
+</w:styles>`
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>No explicit spacing</w:t></w:r></w:p>
+    <w:p><w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr><w:r><w:t>Explicit spacing</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    // First paragraph: no explicit spacing, should get doc default (8px).
+    expect(blocks[0]!.attrs?.spacingBefore).toBe(8);
+    expect(blocks[0]!.attrs?.spacingAfter).toBe(8);
+
+    // Second paragraph: explicit spacing overrides doc default.
+    // 240 twips = 16px before, 0 twips = 0px after (but floor is 4).
+    expect(blocks[1]!.attrs?.spacingBefore).toBe(16);
+    expect(blocks[1]!.attrs?.spacingAfter).toBe(4); // floor
+  });
+
+  it("no spacing attrs when neither explicit nor doc default exist", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("docProps/core.xml", `<?xml version="1.0"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"></cp:coreProperties>`);
+    // No spacing in docDefaults.
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault>
+    <w:pPrDefault><w:pPr><w:spacing w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+  </w:docDefaults>
+</w:styles>`
+    );
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>No spacing at all</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+    );
+
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    // No spacing from doc defaults (only line height was set), no explicit spacing.
+    expect(blocks[0]!.attrs?.spacingBefore).toBeUndefined();
+    expect(blocks[0]!.attrs?.spacingAfter).toBeUndefined();
+  });
+
+  it("Wise fixture paragraphs have spacing attrs from doc defaults", async () => {
+    const buffer = readFileSync(WISE_FIXTURE_PATH);
+    const result = await importer.import(buffer);
+    const blocks = findAllBlocks(result.content as TiptapNode);
+
+    // Count paragraphs with spacingAfter set.
+    const withSpacingAfter = blocks.filter(
+      (b) => b.attrs?.spacingAfter !== undefined
+    );
+    // With doc defaults propagated, most paragraphs should have spacing.
+    expect(withSpacingAfter.length).toBeGreaterThan(blocks.length * 0.5);
+  });
+});

@@ -80,6 +80,9 @@ export const ParagraphFormatting = Node.create({
         renderHTML(attrs: Record<string, unknown>) {
           if (attrs.spacingBefore === null || attrs.spacingBefore === undefined)
             return {};
+          // Continuation paragraphs suppress top margin — they start at the
+          // top of a new page with no visual gap above them.
+          if (attrs.continuation === true) return {};
           return { style: `margin-top: ${attrs.spacingBefore}px` };
         },
         parseHTML(element: HTMLElement) {
@@ -135,12 +138,20 @@ export const ParagraphFormatting = Node.create({
        * Applied as text-indent: -Npx. Must be paired with indentLeft:
        *   padding-left: L px  +  text-indent: -H px
        *   → first line starts at (L − H) px, subsequent lines at L px.
+       *
+       * When `continuation` is true, text-indent is NOT rendered (the paragraph
+       * is a mid-split continuation — the hanging indent only applies to the
+       * first line of the original paragraph).
        */
       indentHanging: {
         default: null,
         renderHTML(attrs: Record<string, unknown>) {
           if (attrs.indentHanging === null || attrs.indentHanging === undefined)
             return {};
+          // Continuation paragraphs suppress hanging indent — they are
+          // mid-paragraph splits where the "first line" already appeared
+          // on the previous page.
+          if (attrs.continuation === true) return {};
           return { style: `text-indent: -${attrs.indentHanging}px` };
         },
         parseHTML(element: HTMLElement) {
@@ -148,6 +159,49 @@ export const ParagraphFormatting = Node.create({
           if (!ti) return null;
           const px = parseFloat(ti);
           return isNaN(px) ? null : Math.abs(px);
+        },
+      },
+
+      /**
+       * Explicit page break before this paragraph.
+       *
+       * Set by the docx importer when it encounters `<w:br w:type="page"/>`.
+       * The pagination engine in Page.ts checks this attribute and forces a
+       * new page before this paragraph, regardless of remaining space.
+       *
+       * Values: `'before'` = force page break before; `null` = no forced break.
+       * No special HTML rendering — this is consumed only by the pagination engine.
+       */
+      pageBreak: {
+        default: null,
+        renderHTML() {
+          return {};
+        },
+        parseHTML() {
+          return null;
+        },
+      },
+
+      /**
+       * Whether this paragraph is a continuation of a paragraph split across
+       * a page boundary by the pagination engine.
+       *
+       * When `true`:
+       *   - margin-top (spacingBefore) is suppressed (no gap at top of page)
+       *   - text-indent (indentHanging) is suppressed (not the first line)
+       *   - `data-continuation="true"` is added to the DOM element
+       *
+       * The pagination engine sets this when splitting a paragraph and clears
+       * it when merging continuation paragraphs back together.
+       */
+      continuation: {
+        default: false,
+        renderHTML(attrs: Record<string, unknown>) {
+          if (attrs.continuation !== true) return {};
+          return { "data-continuation": "true" };
+        },
+        parseHTML(element: HTMLElement) {
+          return element.getAttribute("data-continuation") === "true";
         },
       },
     };

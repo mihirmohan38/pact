@@ -79,6 +79,7 @@ import { CommentMark } from "./extensions/CommentMark";
 import { InsertionMark } from "./extensions/InsertionMark";
 import { DeletionMark } from "./extensions/DeletionMark";
 import { PasteLinkOnSelection } from "./extensions/PasteLinkOnSelection";
+import { Tab } from "./extensions/Tab";
 import { TableToolbar } from "./TableToolbar";
 import { FloatingContextBar } from "./FloatingContextBar";
 import { SimplifyPopover } from "./SimplifyPopover";
@@ -1054,6 +1055,9 @@ export function ContractEditor({
         DeletionMark,
         // Paste a URL onto selected text → wrap as hyperlink instead of replacing.
         PasteLinkOnSelection,
+        // Tab stop node — renders <w:tab/> from .docx import as fixed-width
+        // inline elements. Without this, tabs collapse to a single space in HTML.
+        Tab,
       ],
       editorProps: {
         attributes: {

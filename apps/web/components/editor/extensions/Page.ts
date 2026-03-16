@@ -133,9 +133,193 @@ function getPageContentHeight(): number {
   return DEFAULT_PAGE_CONTENT_HEIGHT;
 }
 
+/**
+ * Minimum height (in px) for a paragraph to be eligible for splitting.
+ * Below this threshold, splitting would produce fragments too small to be
+ * useful and risks infinite split/merge loops.
+ */
+const MIN_SPLIT_HEIGHT = 60;
+
+/**
+ * Maximum consecutive split/merge dispatches per repaginate scheduling cycle.
+ * Prevents infinite loops if a split produces fragments that keep re-triggering.
+ */
+const MAX_SPLIT_CYCLES = 20;
+
+/** Tracks how many consecutive split/merge dispatches have fired. */
+let splitCycleCount = 0;
+
 // ─── Pagination plugin key ────────────────────────────────────────────────────
 
 const paginationKey = new PluginKey("pagePagination");
+
+// ─── findSplitPos ─────────────────────────────────────────────────────────
+//
+// Given a paragraph DOM element and a maximum height budget, find the
+// ProseMirror document position where the paragraph should be split so that
+// the first half fits within maxHeight pixels.
+//
+// Strategy:
+//   1. Walk all text nodes in the paragraph's DOM subtree.
+//   2. Use Range.getBoundingClientRect() to measure where each character falls.
+//   3. Binary search within the text node that straddles the cutoff line.
+//   4. Snap back to a word boundary (previous space character) so we don't
+//      split mid-word.
+//
+// Returns null if no valid split position is found (e.g., empty paragraph,
+// or the first line alone exceeds maxHeight — nothing we can do).
+
+function findSplitPos(
+  view: EditorView,
+  blockEl: HTMLElement,
+  maxHeight: number
+): number | null {
+  const paragraphTop = blockEl.getBoundingClientRect().top;
+  const cutoffY = paragraphTop + maxHeight;
+
+  const walker = document.createTreeWalker(blockEl, NodeFilter.SHOW_TEXT);
+  let lastFittingPos: number | null = null;
+
+  while (walker.nextNode()) {
+    const textNode = walker.currentNode as Text;
+    const text = textNode.textContent || "";
+    if (text.length === 0) continue;
+
+    const range = document.createRange();
+
+    // Quick check: does the entire text node fit below the cutoff?
+    range.setStart(textNode, 0);
+    range.setEnd(textNode, text.length);
+    const fullRect = range.getBoundingClientRect();
+
+    if (fullRect.bottom <= cutoffY) {
+      // Entire text node fits — record position after it.
+      try {
+        const pmPos = view.posAtDOM(textNode, text.length);
+        if (pmPos > 0) lastFittingPos = pmPos;
+      } catch {
+        // posAtDOM failed — skip this text node.
+      }
+      continue;
+    }
+
+    if (fullRect.top >= cutoffY) {
+      // Entire text node is below cutoff — don't search further.
+      break;
+    }
+
+    // This text node straddles the cutoff. Binary search for the exact
+    // character position where the line breaks past maxHeight.
+    let lo = 0;
+    let hi = text.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      range.setStart(textNode, 0);
+      range.setEnd(textNode, mid + 1);
+      const midRect = range.getBoundingClientRect();
+
+      if (midRect.bottom <= cutoffY) {
+        lo = mid + 1;
+        try {
+          const pmPos = view.posAtDOM(textNode, mid + 1);
+          if (pmPos > 0) lastFittingPos = pmPos;
+        } catch {
+          // posAtDOM failed — skip this text node.
+        }
+      } else {
+        hi = mid;
+      }
+    }
+    break; // Found the boundary text node — stop walking.
+  }
+
+  if (lastFittingPos === null) return null;
+
+  // ── Snap to a word boundary ──────────────────────────────────────────────
+  // Walk backward from the split position to find a space character, so we
+  // don't break a word in half.
+  //
+  // We use $pos.textOffset to check if we're inside a text node, then read
+  // the character at that offset directly from the node's text. This is
+  // position-safe — it correctly handles inline atoms (Tab nodes etc.) that
+  // occupy ProseMirror positions but have no text content.
+  try {
+    const doc = view.state.doc;
+    const $start = doc.resolve(lastFittingPos);
+    // Don't search past the paragraph start.
+    const paragraphStart = lastFittingPos - $start.parentOffset;
+
+    for (let pos = lastFittingPos; pos > Math.max(paragraphStart + 1, lastFittingPos - 100); pos--) {
+      const $p = doc.resolve(pos);
+
+      if ($p.textOffset > 0) {
+        // We're inside a text node. Get the character at textOffset - 1
+        // (the character just before this position within the text node).
+        const idx = $p.index($p.depth);
+        const textNode = $p.parent.maybeChild(idx);
+        if (textNode && textNode.isText && textNode.text) {
+          const charBefore = textNode.text[$p.textOffset - 1];
+          if (charBefore === " ") return pos;
+        }
+      }
+      // If textOffset === 0, we're at a node boundary (between inline nodes).
+      // Not a text position — skip to the next.
+    }
+  } catch {
+    // If resolve fails, use the character-level position.
+  }
+
+  return lastFittingPos;
+}
+
+// ─── computeDistribution (pure function) ──────────────────────────────────
+//
+// Given an array of block descriptors (height + optional pageBreak attr),
+// compute the ideal page assignment. Returns an array of arrays where each
+// inner array holds the indices of blocks assigned to that page.
+//
+// Exported for unit testing.
+
+export type BlockDescriptor = {
+  height: number;
+  pageBreak?: string | null;
+};
+
+export function computeDistribution(
+  blocks: BlockDescriptor[],
+  pageContentHeight: number
+): number[][] {
+  const pages: number[][] = [];
+  let currentPage: number[] = [];
+  let currentHeight = 0;
+
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    const { height, pageBreak } = block;
+
+    // Force a new page if the block has `pageBreak: 'before'` and the
+    // current page already has content.
+    const forceBreak = pageBreak === "before" && currentPage.length > 0;
+
+    const wouldOverflow =
+      currentHeight + height > pageContentHeight && currentPage.length > 0;
+
+    if (forceBreak || wouldOverflow) {
+      pages.push(currentPage);
+      currentPage = [i];
+      currentHeight = height;
+    } else {
+      currentPage.push(i);
+      currentHeight += height;
+    }
+  }
+
+  if (currentPage.length > 0) {
+    pages.push(currentPage);
+  }
+
+  return pages;
+}
 
 // ─── repaginate ───────────────────────────────────────────────────────────────
 
@@ -152,12 +336,21 @@ const paginationKey = new PluginKey("pagePagination");
  *
  *   1. Measure ALL block heights across all pages using getBoundingClientRect()
  *      before any dispatch. Heights are measured once, upfront.
- *   2. Walk blocks in document order, accumulating height. When the accumulated
- *      height exceeds getPageContentHeight() (931px), start a new page.
- *   3. Compare the computed ideal distribution against the current one using
+ *   2. Phase 1: Split oversized paragraphs (taller than a full page).
+ *   3. Phase 2: Walk blocks in document order, accumulating height. When the
+ *      accumulated height exceeds getPageContentHeight() (931px), start a new
+ *      page. Blocks with `pageBreak: 'before'` force a new page.
+ *   4. Phase 3: Gap analysis — split paragraphs to fill large gaps at page
+ *      boundaries.
+ *   5. Phase 0 (merge): Merge adjacent continuation paragraphs ONLY if their
+ *      combined height fits within pageContentHeight. This phase runs AFTER
+ *      measurement to prevent the split-merge infinite loop: after Phase 1
+ *      splits an oversized paragraph, the two halves would exceed
+ *      pageContentHeight if merged, so merge is skipped.
+ *   6. Compare the computed ideal distribution against the current one using
  *      node identity (same ProseMirrorNode object reference). If identical →
  *      layout is stable, return false. No dispatch.
- *   4. If different → build new page nodes and apply a single
+ *   7. If layout differs → build new page nodes and apply a single
  *      `tr.replaceWith(0, doc.content.size, newPageNodes)` transaction.
  *      One DOM mutation = no visible intermediate frames.
  *
@@ -170,12 +363,22 @@ const paginationKey = new PluginKey("pagePagination");
  *     causing the split to fire too late.
  *   - Viewport-Y coordinates are used, so scroll position doesn't matter.
  *
+ * ── Intra-paragraph splitting ────────────────────────────────────────────────
+ * When a paragraph is taller than the full page content height (931px), or
+ * when bumping a paragraph to the next page leaves a gap > 200px on the
+ * previous page, the engine splits the paragraph at a word boundary using
+ * DOM measurement (binary search over text nodes with Range API). The second
+ * half is marked with `continuation: true` and rendered without top margin
+ * or hanging indent. On subsequent cycles, if the two halves' combined height
+ * fits within pageContentHeight, they are merged back (Phase 0, which runs
+ * AFTER measurement to avoid infinite split-merge loops).
+ *
  * ── Oscillation prevention ───────────────────────────────────────────────────
  * Because we compute the full ideal layout in each rAF and compare with node
  * identity, the function is naturally stable: once it produces layout A,
  * the next rAF re-measures and produces layout A again → isStable = true →
- * no dispatch. There's no oscillation because we never move blocks one at a
- * time (which could cause push/pull cycles at boundary conditions).
+ * no dispatch. Split/merge cycles are capped at MAX_SPLIT_CYCLES (10) to
+ * prevent infinite loops.
  *
  * ── Cursor preservation ──────────────────────────────────────────────────────
  * We map the cursor through the transaction using ProseMirror's built-in
@@ -257,13 +460,17 @@ function repaginate(view: EditorView): boolean {
     node: ProseMirrorNode;
     /** Block height + CSS margin-bottom (the inter-block gap). */
     height: number;
+    /** The DOM element for this block (needed for split position finding). */
+    el: HTMLElement;
+    /** Absolute position of this block node in the document. */
+    absPos: number;
   };
 
   const allBlocks: BlockEntry[] = [];
   let pageElIdx = 0;
   let notYetLaidOut = false;
 
-  doc.forEach((pageNode: ProseMirrorNode) => {
+  doc.forEach((pageNode: ProseMirrorNode, pageOffset: number) => {
     if (pageNode.type.name !== "page") return;
 
     const outerDOM = pageDOMElements[pageElIdx++];
@@ -282,7 +489,7 @@ function repaginate(view: EditorView): boolean {
 
     const blockEls = Array.from(contentDOM.children) as HTMLElement[];
 
-    pageNode.forEach((blockNode: ProseMirrorNode, _, blockIdx: number) => {
+    pageNode.forEach((blockNode: ProseMirrorNode, blockOffset: number, blockIdx: number) => {
       // Skip nested page nodes — these are invalid (pages should never nest)
       // but may exist from previously corrupted state. The migration guard
       // below will unwrap them on the next cycle.
@@ -304,18 +511,89 @@ function repaginate(view: EditorView): boolean {
       // counted. getComputedStyle forces a layout reflow, but we're inside a
       // rAF so this is safe. scrollHeight omits this margin; getBoundingClientRect
       // does not include it either — hence the explicit getComputedStyle call.
+      //
+      // We only include marginBottom (not marginTop) to avoid over-estimating
+      // block heights. Over-estimation creates artificial gaps in the target
+      // distribution, which then triggers incorrect gap-filling splits.
       const marginBottom = parseFloat(window.getComputedStyle(el).marginBottom) || 0;
-      allBlocks.push({ node: blockNode, height: blockRect.height + marginBottom });
+      allBlocks.push({
+        node: blockNode,
+        height: blockRect.height + marginBottom,
+        el,
+        absPos: pageOffset + 1 + blockOffset, // +1 for page open token
+      });
     });
   });
 
   if (notYetLaidOut || allBlocks.length === 0) return false;
 
-  // ── Compute ideal page distribution ──────────────────────────────────────
+  const pageContentHeight = getPageContentHeight();
+
+  // ── Phase 1: Check for paragraphs taller than a full page ──────────────
+  //
+  // If any single paragraph is taller than the page content height, split
+  // it immediately. This prevents text from being clipped by overflow:hidden.
+  // We split ONE paragraph per rAF cycle for simplicity — the next cycle
+  // handles any remaining oversized paragraphs.
+  if (splitCycleCount < MAX_SPLIT_CYCLES) {
+    for (const block of allBlocks) {
+      if (
+        block.node.type.name === "paragraph" &&
+        block.height > pageContentHeight &&
+        block.height >= MIN_SPLIT_HEIGHT &&
+        block.node.content.size > 0
+      ) {
+        // This paragraph is taller than a full page — must be split.
+        // The split must produce a first half with at least 100 characters
+        // to prevent creating tiny useless fragments.
+        const splitPos = findSplitPos(view, block.el, pageContentHeight - 20);
+        const minSplitPos = block.absPos + 1 + Math.min(100, Math.floor(block.node.content.size / 2));
+        if (splitPos !== null && splitPos >= minSplitPos) {
+          splitCycleCount++;
+          const tr = state.tr;
+          // Split the paragraph at depth 1 (splits the paragraph node,
+          // creating two sibling paragraphs).
+          tr.split(splitPos, 1);
+
+          // After splitting, the second paragraph starts at
+          // splitPos + 1 (the new paragraph open token).
+          // Mark it as a continuation with the original paragraph's attrs
+          // minus pageBreak (continuation paragraphs should not force breaks).
+          const secondParaPos = splitPos + 1;
+          try {
+            const secondPara = tr.doc.nodeAt(secondParaPos);
+            if (secondPara && secondPara.type.name === "paragraph") {
+              tr.setNodeMarkup(secondParaPos, null, {
+                ...secondPara.attrs,
+                continuation: true,
+                pageBreak: null,
+              });
+            }
+          } catch {
+            // setNodeMarkup can fail at boundary — let the split stand.
+          }
+
+          tr.setMeta("addToHistory", false);
+          const cursorPos = state.selection.from;
+          try {
+            const mappedPos = tr.mapping.map(cursorPos);
+            tr.setSelection(TextSelection.near(tr.doc.resolve(mappedPos)));
+          } catch {
+            // Leave cursor at ProseMirror's auto-mapped position.
+          }
+          dispatch(tr);
+          return true;
+        }
+      }
+    }
+  }
+
+  // ── Phase 2: Compute ideal page distribution ───────────────────────────
   //
   // Walk blocks in document order, accumulating content height. When adding
   // the next block would overflow getPageContentHeight() (931px), close the
-  // current page and start a new one. A page must always have at least one
+  // current page and start a new one. Blocks with `pageBreak: 'before'`
+  // force a new page unconditionally. A page must always have at least one
   // block (avoids creating empty pages).
   //
   // A 20px oscillation buffer is NOT needed here (unlike the old single-move
@@ -323,24 +601,171 @@ function repaginate(view: EditorView): boolean {
   // and apply it atomically, there's no block that oscillates between pages
   // across consecutive rAF cycles — the layout stabilises in 1–2 passes.
   const targetPages: ProseMirrorNode[][] = [];
+  // Track heights per page for gap analysis in Phase 3.
+  const targetPageHeights: number[] = [];
+  // Track block indices per page for split targeting.
+  const targetPageBlockIndices: number[][] = [];
+
   let currentPageBlocks: ProseMirrorNode[] = [];
+  let currentPageIndices: number[] = [];
   let currentHeight = 0;
 
-  for (const { node, height } of allBlocks) {
-    const wouldOverflow =
-      currentHeight + height > getPageContentHeight() && currentPageBlocks.length > 0;
+  for (let i = 0; i < allBlocks.length; i++) {
+    const entry = allBlocks[i]!;
+    const { node, height } = entry;
 
-    if (wouldOverflow) {
+    // Force a page break if this block has `pageBreak: 'before'`.
+    const forceBreak =
+      node.attrs.pageBreak === "before" && currentPageBlocks.length > 0;
+
+    const wouldOverflow =
+      currentHeight + height > pageContentHeight && currentPageBlocks.length > 0;
+
+    if (forceBreak || wouldOverflow) {
       targetPages.push(currentPageBlocks);
+      targetPageHeights.push(currentHeight);
+      targetPageBlockIndices.push(currentPageIndices);
       currentPageBlocks = [node];
+      currentPageIndices = [i];
       currentHeight = height;
     } else {
       currentPageBlocks.push(node);
+      currentPageIndices.push(i);
       currentHeight += height;
     }
   }
   if (currentPageBlocks.length > 0) {
     targetPages.push(currentPageBlocks);
+    targetPageHeights.push(currentHeight);
+    targetPageBlockIndices.push(currentPageIndices);
+  }
+
+  // ── Phase 3: Gap analysis — split paragraphs to fill large gaps ────────
+  //
+  // After computing the distribution, check each page boundary. If the
+  // previous page has a large gap (> 200px of unused space) AND the first
+  // block on the next page is a long paragraph, split it so part fills the
+  // gap. findSplitPos measures from the block's current DOM position —
+  // the maxHeight (gap) correctly selects the first N pixels of content
+  // regardless of where the block sits in the DOM.
+  //
+  // Safeguards to prevent creating tiny fragments:
+  //   - Gap must be > 200px (no micro-splits)
+  //   - Paragraph must have > 200 chars (short paragraphs aren't worth splitting)
+  //   - Split position must be > 100 chars into the paragraph
+  if (splitCycleCount < MAX_SPLIT_CYCLES) {
+    for (let p = 1; p < targetPages.length; p++) {
+      const prevPageHeight = targetPageHeights[p - 1]!;
+      const gap = pageContentHeight - prevPageHeight;
+
+      if (gap < 200) continue;
+
+      const pageIndices = targetPageBlockIndices[p];
+      if (!pageIndices || pageIndices.length === 0) continue;
+      const firstBlockIdx = pageIndices[0]!;
+      const block = allBlocks[firstBlockIdx]!;
+
+      if (
+        block.node.type.name !== "paragraph" ||
+        block.node.content.size < 200 ||
+        block.height < MIN_SPLIT_HEIGHT
+      ) {
+        continue;
+      }
+
+      // Don't split if the paragraph has a forced page break.
+      if (block.node.attrs.pageBreak === "before") continue;
+
+      const splitPos = findSplitPos(view, block.el, gap - 20);
+      const minPos = block.absPos + 1 + 100; // At least 100 chars in the first half
+      if (splitPos !== null && splitPos >= minPos) {
+        splitCycleCount++;
+        const tr = state.tr;
+        tr.split(splitPos, 1);
+
+        const secondParaPos = splitPos + 1;
+        try {
+          const secondPara = tr.doc.nodeAt(secondParaPos);
+          if (secondPara && secondPara.type.name === "paragraph") {
+            tr.setNodeMarkup(secondParaPos, null, {
+              ...secondPara.attrs,
+              continuation: true,
+              pageBreak: null,
+            });
+          }
+        } catch {
+          // setNodeMarkup can fail at boundary — let the split stand.
+        }
+
+        tr.setMeta("addToHistory", false);
+        const cursorPos = state.selection.from;
+        try {
+          const mappedPos = tr.mapping.map(cursorPos);
+          tr.setSelection(TextSelection.near(tr.doc.resolve(mappedPos)));
+        } catch {
+          // Leave cursor at ProseMirror's auto-mapped position.
+        }
+        dispatch(tr);
+        return true;
+      }
+    }
+  }
+
+  // ── Phase 0 (AFTER measurement): Merge adjacent continuation paragraphs ──
+  //
+  // Moved here (after measurement + distribution + gap analysis) to prevent
+  // the split-merge infinite loop. The old order ran merge BEFORE measurement,
+  // so Phase 1 would split an oversized paragraph, then Phase 0 on the next
+  // cycle would merge it back (since both halves were still on the same page
+  // before distribution ran), causing an infinite loop.
+  //
+  // Now merge only happens if the combined height of the predecessor +
+  // continuation paragraph fits within a single page. After Phase 1 splits
+  // an oversized paragraph, the two halves would exceed pageContentHeight
+  // if merged, so merge is skipped. Distribution then moves the continuation
+  // to the next page, and the layout stabilises.
+  {
+    let mergePos: number | null = null;
+
+    for (let i = 1; i < allBlocks.length; i++) {
+      const prev = allBlocks[i - 1]!;
+      const curr = allBlocks[i]!;
+
+      if (
+        curr.node.attrs.continuation === true &&
+        curr.node.type.name === "paragraph" &&
+        prev.node.type.name === "paragraph" &&
+        // Critical: don't merge if the result would be oversized.
+        // This is the key guard that prevents the split-merge infinite loop.
+        prev.height + curr.height <= pageContentHeight
+      ) {
+        mergePos = curr.absPos;
+        break;
+      }
+    }
+
+    if (mergePos !== null && splitCycleCount < MAX_SPLIT_CYCLES) {
+      splitCycleCount++;
+      const tr = state.tr;
+      // `join` merges the node after `mergePos` into the node before it.
+      // The resulting paragraph keeps the first paragraph's attrs (which
+      // has continuation: false and the original formatting).
+      try {
+        tr.join(mergePos);
+        tr.setMeta("addToHistory", false);
+        const cursorPos = state.selection.from;
+        try {
+          const mappedPos = tr.mapping.map(cursorPos);
+          tr.setSelection(TextSelection.near(tr.doc.resolve(mappedPos)));
+        } catch {
+          // Leave cursor at ProseMirror's auto-mapped position.
+        }
+        dispatch(tr);
+        return true;
+      } catch {
+        // Join failed (e.g., incompatible content) — continue with normal pagination.
+      }
+    }
   }
 
   // ── Stable check — compare current distribution with computed target ──────
@@ -369,7 +794,11 @@ function repaginate(view: EditorView): boolean {
     });
   }
 
-  if (isStable) return false; // layout already correct — no dispatch
+  if (isStable) {
+    // Layout is stable — reset the split cycle counter.
+    splitCycleCount = 0;
+    return false;
+  }
 
   // ── Apply as a single transaction ─────────────────────────────────────────
   //

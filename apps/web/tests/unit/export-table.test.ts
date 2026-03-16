@@ -32,6 +32,7 @@ import { FontFamily } from "../../components/editor/extensions/FontFamily";
 import { CommentMark } from "../../components/editor/extensions/CommentMark";
 import { InsertionMark } from "../../components/editor/extensions/InsertionMark";
 import { DeletionMark } from "../../components/editor/extensions/DeletionMark";
+import { Tab } from "../../components/editor/extensions/Tab";
 import { DocxImporter } from "../../lib/docx-importer";
 import {
   mapBorderStyle,
@@ -69,6 +70,7 @@ const fullExtensions = [
   CommentMark,
   InsertionMark,
   DeletionMark,
+  Tab,
 ];
 
 const PB_FIXTURE_PATH = resolve(__dirname, "../fixtures/prime-broker.docx");
