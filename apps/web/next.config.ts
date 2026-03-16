@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
       allowedOrigins: [
         "localhost:3000",
         "pact-opal.vercel.app",
+        "pactapp.ink",
+        "www.pactapp.ink",
       ],
     },
   },
