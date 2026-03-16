@@ -563,8 +563,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const batch = await anthropic.messages.batches.create({
       requests: [{
         custom_id: `review-${contractId}`,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        params: batchParams as any,
+        params: batchParams as unknown as Anthropic.Messages.BatchCreateParams.Request["params"],
       }],
     });
 
