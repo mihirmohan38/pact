@@ -70,6 +70,15 @@ export async function GET(request: NextRequest, { params }: Params) {
   const docVersion = computeDocVersion(tiptapJson, redlineStates);
   const textHash = computeTextHash(tiptapJson, redlineStates);
 
+  // TODO: Remove debug logging after batch API investigation
+  console.log("[DEBUG /ai/cached]", {
+    contractId,
+    docVersion,
+    textHash,
+    party: context.party,
+    redlineCount: redlineStates.length,
+  });
+
   // Look up all cached features for this docVersion + party.
   // Pass textHash for staleness fallback: if exact docVersion misses,
   // getCachedAnalyses falls back to the latest result and compares textHash
@@ -82,6 +91,9 @@ export async function GET(request: NextRequest, { params }: Params) {
     context.party,
     textHash,
   );
+
+  // TODO: Remove debug logging after batch API investigation
+  console.log("[DEBUG /ai/cached] cached features:", [...cached.keys()], "count:", cached.size);
 
   const results = [...cached.entries()].map(([feature, analysis]) => ({
     feature,

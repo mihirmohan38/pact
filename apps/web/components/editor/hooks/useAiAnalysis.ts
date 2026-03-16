@@ -187,85 +187,64 @@ export function findingKey(finding: { anchorId: string; category: string }, inde
   return `${finding.anchorId}:${finding.category}:${index}`;
 }
 
-// ─── SSE Stream Reader ───────────────────────────────────────────────────────────
+// ─── Batch Polling ───────────────────────────────────────────────────────────────
 
 /**
- * Read an SSE response stream from the analyze endpoint.
+ * Poll GET /api/ai/jobs/[jobId] until the job reaches a terminal state.
  *
- * The analyze route returns SSE for cache misses (to keep the Vercel
- * connection alive during long Claude calls). This reader extracts the
- * final `result` event payload, which has the same shape as the old
- * JSON response ({ docVersion, results, errors, anchorMap?, ... }).
+ * The batch API processes analysis asynchronously (minutes-scale). This
+ * polls every 10 seconds and returns when status is "complete" or "failed".
  *
- * Events:
- *   :ping             — keep-alive (ignored)
- *   { type: "status" } — progress update (ignored for now)
- *   { type: "result" } — final analysis result
- *   { type: "done" }   — stream complete
- *   { type: "error" }  — pipeline error
+ * The polling endpoint itself checks Anthropic's batch status lazily —
+ * no background process needed.
  */
-async function readAnalyzeStream(
-  response: Response,
-  signal?: AbortSignal,
+async function pollForResults(
+  jobId: string,
+  options: {
+    interval: number;
+    clientTimeout: number;
+    signal?: AbortSignal;
+    onStatusChange?: (status: string, warning?: string) => void;
+  },
 ): Promise<{
-  docVersion: string;
-  results: AiAnalysisResult[];
-  errors: AiAnalysisError[];
+  status: "complete" | "failed";
+  docVersion?: string;
+  results?: AiAnalysisResult[];
+  errors?: AiAnalysisError[];
   anchorMap?: AnchorMap;
+  error?: string;
   warning?: string;
 }> {
-  const reader = response.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let resultData: Record<string, unknown> | null = null;
+  const deadline = Date.now() + options.clientTimeout;
 
-  try {
-    while (true) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  while (Date.now() < deadline) {
+    if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
-      const { done, value } = await reader.read();
-      if (done) break;
+    const res = await fetch(`/api/ai/jobs/${jobId}`, {
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    if (!res.ok) throw new Error(`Poll failed: ${res.status}`);
 
-      buffer += decoder.decode(value, { stream: true });
+    const data = await res.json();
 
-      // SSE events are separated by double newlines.
-      const parts = buffer.split("\n\n");
-      // Last part may be incomplete — keep it in the buffer.
-      buffer = parts.pop()!;
-
-      for (const part of parts) {
-        // Skip SSE comments (keep-alive pings).
-        if (part.startsWith(":")) continue;
-
-        // Extract data from `data: {...}` lines.
-        const dataMatch = part.match(/^data:\s*(.+)$/m);
-        if (!dataMatch?.[1]) continue;
-
-        const event = JSON.parse(dataMatch[1]) as { type: string; data?: Record<string, unknown>; error?: string };
-
-        if (event.type === "result" && event.data) {
-          resultData = event.data;
-        } else if (event.type === "error") {
-          throw new Error(event.error ?? "Analysis failed");
-        }
-        // "status" and "done" events are ignored — we just wait for "result".
-      }
+    if (data.status === "complete" || data.status === "failed") {
+      return data;
     }
-  } finally {
-    reader.releaseLock();
+
+    // Notify caller of status changes (for UI updates).
+    options.onStatusChange?.(data.status, data.warning);
+
+    // Wait before next poll, respecting abort signal.
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, options.interval);
+      options.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      }, { once: true });
+    });
   }
 
-  if (!resultData) {
-    throw new Error("Analysis stream ended without a result");
-  }
-
-  return resultData as {
-    docVersion: string;
-    results: AiAnalysisResult[];
-    errors: AiAnalysisError[];
-    anchorMap?: AnchorMap;
-    warning?: string;
-  };
+  return { status: "failed", error: "Analysis timed out" };
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────────
@@ -417,13 +396,14 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     }, 500);
   }, [contractId]);
 
-  // ── Auto-load cached results on mount ─────────────────────────────────────
+  // ── Auto-load cached results on mount + resume polling for in-flight jobs ──
 
   useEffect(() => {
     const controller = new AbortController();
 
     (async () => {
       try {
+        // Step 1: Load cached results (triage + review).
         const res = await fetch(`/api/contracts/${contractId}/ai/cached?includeAnchors=true`, {
           signal: controller.signal,
         });
@@ -431,71 +411,98 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
 
         const data = await res.json();
         const cachedResults: AiAnalysisResult[] = data.results ?? [];
-        if (cachedResults.length === 0) return;
 
-        // Populate triage data if available.
-        const { map, counts } = buildTriageData(cachedResults);
-        if (map.size > 0) {
-          setStatus((current) => {
-            if (current === "idle") {
-              setResults(cachedResults);
-              setTriageMap(map);
-              setTriageCounts(counts);
-              return "success";
+        if (cachedResults.length > 0) {
+          // Populate triage data if available.
+          const { map, counts } = buildTriageData(cachedResults);
+          if (map.size > 0) {
+            setStatus((current) => {
+              if (current === "idle") {
+                setResults(cachedResults);
+                setTriageMap(map);
+                setTriageCounts(counts);
+                return "success";
+              }
+              return current;
+            });
+          }
+
+          // Populate review data if available.
+          const cachedReview = extractReviewResult(cachedResults);
+          if (cachedReview) {
+            const reviewEntry = cachedResults.find((r) => r.feature === "review");
+
+            if (data.anchorMap) setAnchorMap(data.anchorMap);
+            setStale(reviewEntry?.stale ?? false);
+            setAnalysisCreatedAt(reviewEntry?.createdAt ?? null);
+            setAnalysisId(reviewEntry?.analysisId ?? null);
+
+            // Restore persisted finding actions from DB.
+            // The server's normalizeFindingActions adds a "review:" prefix to
+            // bare keys (e.g., "¶27:missing:0" → "review:¶27:missing:0"), but
+            // the frontend uses bare keys (from findingKey()). Strip the prefix
+            // on restore so the keys match what computeClauseStatuses expects.
+            // Also handles v1 (string values) vs v2 (object values) formats.
+            if (reviewEntry?.findingActions) {
+              const dismissed = new Set<string>();
+              const applied = new Set<string>();
+              for (const [rawKey, value] of Object.entries(reviewEntry.findingActions)) {
+                // Strip "review:" or "pre_signing:" prefix added by normalizeFindingActions
+                const key = rawKey.replace(/^(review|pre_signing):/, "");
+                const action = typeof value === "string" ? value : (value as { action: string })?.action;
+                if (action === "dismissed") dismissed.add(key);
+                if (action === "applied") applied.add(key);
+              }
+              setDismissedFindings(dismissed);
+              setAppliedFindings(applied);
             }
-            return current;
-          });
+
+            setReviewStatus((current) => {
+              if (current === "idle") {
+                setReviewResult(cachedReview);
+                return "success";
+              }
+              return current;
+            });
+
+            // Show completion card if user hasn't interacted with any findings yet.
+            const hasInteracted = reviewEntry?.findingActions
+              && Object.keys(reviewEntry.findingActions).length > 0;
+            if (!hasInteracted) {
+              setShowCompletionCard(true);
+            }
+
+            // Review is cached — no need to check for in-flight jobs.
+            return;
+          }
         }
 
-        // Populate review data if available.
-        const cachedReview = extractReviewResult(cachedResults);
-        if (cachedReview) {
-          const reviewEntry = cachedResults.find((r) => r.feature === "review");
+        // Step 2: Check for in-flight jobs (user may have closed tab during analysis).
+        // Only check if review is not already cached.
+        const jobRes = await fetch(`/api/contracts/${contractId}/ai/active-job`, {
+          signal: controller.signal,
+        });
+        if (!jobRes.ok) return;
 
-          if (data.anchorMap) setAnchorMap(data.anchorMap);
-          setStale(reviewEntry?.stale ?? false);
-          setAnalysisCreatedAt(reviewEntry?.createdAt ?? null);
-          setAnalysisId(reviewEntry?.analysisId ?? null);
+        const jobData = await jobRes.json();
+        if (!jobData.jobId) return;
 
-          // Restore persisted finding actions from DB.
-          // The server's normalizeFindingActions adds a "review:" prefix to
-          // bare keys (e.g., "¶27:missing:0" → "review:¶27:missing:0"), but
-          // the frontend uses bare keys (from findingKey()). Strip the prefix
-          // on restore so the keys match what computeClauseStatuses expects.
-          // Also handles v1 (string values) vs v2 (object values) formats.
-          if (reviewEntry?.findingActions) {
-            const dismissed = new Set<string>();
-            const applied = new Set<string>();
-            for (const [rawKey, value] of Object.entries(reviewEntry.findingActions)) {
-              // Strip "review:" or "pre_signing:" prefix added by normalizeFindingActions
-              const key = rawKey.replace(/^(review|pre_signing):/, "");
-              const action = typeof value === "string" ? value : (value as { action: string })?.action;
-              if (action === "dismissed") dismissed.add(key);
-              if (action === "applied") applied.add(key);
-            }
-            setDismissedFindings(dismissed);
-            setAppliedFindings(applied);
-          }
+        // Resume polling for this job.
+        setReviewStatus("loading");
+        const result = await pollForResults(jobData.jobId, {
+          interval: 10_000,
+          clientTimeout: 1_800_000,
+          signal: controller.signal,
+        });
 
-          setReviewStatus((current) => {
-            if (current === "idle") {
-              setReviewResult(cachedReview);
-              return "success";
-            }
-            return current;
-          });
-
-          // Show completion card if user hasn't interacted with any findings yet.
-          // If findingActions is empty, they haven't clicked any indicator — still
-          // need the coaching moment.
-          const hasInteracted = reviewEntry?.findingActions
-            && Object.keys(reviewEntry.findingActions).length > 0;
-          if (!hasInteracted) {
-            setShowCompletionCard(true);
-          }
+        if (result.status === "complete") {
+          handleReviewResults(result);
+        } else {
+          setReviewStatus("error");
+          setReviewErrorMessage(result.error ?? "Analysis failed");
         }
       } catch {
-        // Silently ignore — cache miss or network error.
+        // Silently ignore — cache miss, network error, or aborted.
       }
     })();
 
@@ -530,12 +537,8 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
         return;
       }
 
-      // The analyze route returns SSE for cache misses (to keep the Vercel
-      // connection alive during long Claude calls) and JSON for cache hits.
-      const contentType = res.headers.get("Content-Type") ?? "";
-      const data = contentType.includes("text/event-stream")
-        ? await readAnalyzeStream(res, controller.signal)
-        : await res.json();
+      // Analyze route now always returns JSON (inline features complete on Vercel).
+      const data = await res.json();
 
       const apiResults: AiAnalysisResult[] = data.results ?? [];
       const apiErrors: AiAnalysisError[] = data.errors ?? [];
@@ -583,46 +586,38 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
         return;
       }
 
-      // The analyze route returns SSE for cache misses (to keep the Vercel
-      // connection alive during long Claude calls) and JSON for cache hits.
-      const contentType = res.headers.get("Content-Type") ?? "";
-      const data = contentType.includes("text/event-stream")
-        ? await readAnalyzeStream(res, controller.signal)
-        : await res.json();
+      const data = await res.json();
 
-      const apiResults: AiAnalysisResult[] = data.results ?? [];
-      const apiErrors: AiAnalysisError[] = data.errors ?? [];
-
-      const review = extractReviewResult(apiResults);
-      if (review) {
-        setReviewResult(review);
-        // Reset dismissed/applied on new analysis (clean slate).
-        setDismissedFindings(new Set());
-        setAppliedFindings(new Set());
-        // Fresh analysis — not stale.
-        setStale(false);
-        setAnalysisCreatedAt(new Date().toISOString());
-
-        const reviewEntry = apiResults.find((r) => r.feature === "review");
-        setAnalysisId(reviewEntry?.analysisId ?? null);
-
-        // Mark AI review as used — hides the first-time hint permanently.
-        markAiReviewUsed();
+      // Cache hit (200) — handle immediately.
+      if (!data.jobId) {
+        handleReviewResults(data);
+        return;
       }
 
-      if (data.anchorMap) {
-        setAnchorMap(data.anchorMap);
-      }
+      // Batch dispatch (202) — render any cached results, then poll for batch.
+      if (data.anchorMap) setAnchorMap(data.anchorMap);
 
-      const isSuccess = !(apiErrors.length > 0 && apiResults.length === 0);
-      setReviewStatus(isSuccess ? "success" : "error");
-      if (!isSuccess) {
-        setReviewErrorMessage(apiErrors[0]?.error ?? "Review analysis failed");
-      }
-      // Show completion card on fresh analysis success — teaches users
-      // about the left-margin clause indicators.
-      if (isSuccess && review) {
-        setShowCompletionCard(true);
+      const result = await pollForResults(data.jobId, {
+        interval: 10_000,
+        clientTimeout: 1_800_000, // 30 min UI-side safety net
+        signal: controller.signal,
+        onStatusChange: (status, warning) => {
+          // Update UI status text during polling.
+          if (status === "processing") {
+            setReviewErrorMessage(null);
+          }
+          // Warning is informational only — keep polling.
+          if (warning) {
+            console.warn(`[ai-review] ${warning}`);
+          }
+        },
+      });
+
+      if (result.status === "complete") {
+        handleReviewResults(result);
+      } else {
+        setReviewStatus("error");
+        setReviewErrorMessage(result.error ?? "Analysis failed. Please try again.");
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -630,6 +625,48 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
       setReviewErrorMessage(err instanceof Error ? err.message : "Unknown error");
     }
   }, [contractId]);
+
+  /** Shared handler for review results — used by both cache hit and poll completion. */
+  function handleReviewResults(data: {
+    results?: AiAnalysisResult[];
+    errors?: AiAnalysisError[];
+    anchorMap?: AnchorMap;
+  }) {
+    const apiResults: AiAnalysisResult[] = data.results ?? [];
+    const apiErrors: AiAnalysisError[] = data.errors ?? [];
+
+    const review = extractReviewResult(apiResults);
+    if (review) {
+      setReviewResult(review);
+      // Reset dismissed/applied on new analysis (clean slate).
+      setDismissedFindings(new Set());
+      setAppliedFindings(new Set());
+      // Fresh analysis — not stale.
+      setStale(false);
+      setAnalysisCreatedAt(new Date().toISOString());
+
+      const reviewEntry = apiResults.find((r) => r.feature === "review");
+      setAnalysisId(reviewEntry?.analysisId ?? null);
+
+      // Mark AI review as used — hides the first-time hint permanently.
+      markAiReviewUsed();
+    }
+
+    if (data.anchorMap) {
+      setAnchorMap(data.anchorMap);
+    }
+
+    const isSuccess = !(apiErrors.length > 0 && apiResults.length === 0);
+    setReviewStatus(isSuccess ? "success" : "error");
+    if (!isSuccess) {
+      setReviewErrorMessage(apiErrors[0]?.error ?? "Review analysis failed");
+    }
+    // Show completion card on fresh analysis success — teaches users
+    // about the left-margin clause indicators.
+    if (isSuccess && review) {
+      setShowCompletionCard(true);
+    }
+  }
 
   // ── Completion card dismiss ──────────────────────────────────────────────
 

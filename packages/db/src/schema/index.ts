@@ -16,5 +16,6 @@ export * from "./sharing";
 export * from "./snapshots";
 export * from "./ai";
 export * from "./contract-ai-analyses"; // AI analysis cache (per-feature, per-party)
+export * from "./ai-jobs";              // Background AI job tracking (batch API)
 export * from "./audit";
 export * from "./waitlist";

@@ -20,12 +20,18 @@
     "db:migrate": "turbo db:migrate"
   },
   "devDependencies": {
-    "turbo": "^2.3.0",
-    "typescript": "^5.7.0",
     "@types/node": "^20.0.0",
-    "prettier": "^3.4.0"
+    "prettier": "^3.4.0",
+    "tsx": "^4.21.0",
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.0"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild", "@sentry/cli", "sharp", "unrs-resolver"]
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@sentry/cli",
+      "sharp",
+      "unrs-resolver"
+    ]
   }
 }

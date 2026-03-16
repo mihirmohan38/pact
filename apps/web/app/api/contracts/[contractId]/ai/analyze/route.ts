@@ -1,20 +1,17 @@
 /**
  * POST /api/contracts/[contractId]/ai/analyze
  *
- * Trigger AI analysis on a contract. Returns results either as:
- *   - JSON (cache hits — all requested features already cached)
- *   - SSE stream (cache misses — keeps Vercel connection alive during long Claude calls)
+ * Trigger AI analysis on a contract. Returns results as JSON:
+ *   - 200: All features cached or inline features completed
+ *   - 202: Heavy features (review) dispatched to Anthropic Batch API
  *
- * The SSE stream sends periodic `:ping` comments every 10 seconds to prevent
- * Vercel from killing the serverless function during long-running Claude API
- * calls (adaptive thinking on 40+ page contracts can take 5-10 minutes).
- * The final result is sent as `data: { type: "result", ... }` once the
- * pipeline completes, followed by `data: { type: "done" }`.
+ * Feature routing:
+ *   - "review" → Anthropic Message Batches API (async, 50% cheaper, no timeout)
+ *   - All others → inline on Vercel (fast features like triage, <60s)
  *
- * ⚠️ TECH DEBT: This streaming approach is a workaround for Vercel Hobby's
- * 300s maxDuration limit. For production, replace with async job + polling
- * (Inngest or pg-boss worker) so the function returns immediately and the
- * client polls for results. See memory/project_streaming_workaround.md.
+ * When review is dispatched as a batch, the response includes a `jobId`.
+ * The client polls GET /api/ai/jobs/[jobId] every 10 seconds for results.
+ * Results persist even if the user closes the tab.
  *
  * Pipeline:
  *   1. Auth via resolveContractAccess — determines caller's party.
@@ -22,8 +19,9 @@
  *   3. Fetch redlines + comments from DB.
  *   4. Compute content hash (docVersion) for cache key.
  *   5. Check cache — return cached results for any features that have hits.
- *   6. For cache misses: extract Markdown → run Claude pipeline → cache results.
- *   7. Return merged cached + fresh results.
+ *   6. For cache misses:
+ *      a. Inline features → run Claude pipeline → cache results → return.
+ *      b. Batch features → submit to Anthropic Batch API → return jobId.
  *
  * Request body (optional):
  *   { features?: AiFeatureType[] }
@@ -41,8 +39,9 @@
  *   - Missing document: 404 if the contract has never been opened in the editor.
  */
 import { NextRequest, NextResponse } from "next/server";
-import { db, contractDocuments, redlines, comments, commentThreads } from "@pact/db";
-import { eq, asc, and, or, inArray } from "drizzle-orm";
+import Anthropic from "@anthropic-ai/sdk";
+import { db, contractDocuments, redlines, comments, commentThreads, aiJobs } from "@pact/db";
+import { eq, asc, and, or, inArray, desc } from "drizzle-orm";
 import * as Y from "yjs";
 import { yDocToProsemirrorJSON } from "@tiptap/y-tiptap";
 import type { JSONContent } from "@tiptap/core";
@@ -54,10 +53,19 @@ import { extractForAi } from "@/lib/ai/extract";
 import type { ExtractionContext, RedlineRow, CommentRow } from "@/lib/ai/extract";
 import { getCachedAnalyses, cacheAnalysis } from "@/lib/ai/cache";
 import { analyzeContract } from "@/lib/ai/pipeline";
-import { AI_SIZE_LIMITS, DEFAULT_ANALYSIS_FEATURES } from "@/lib/ai/config";
+import {
+  AI_SIZE_LIMITS,
+  DEFAULT_ANALYSIS_FEATURES,
+  AI_MODELS,
+  AI_MAX_TOKENS,
+  AI_THINKING_CONFIG,
+  AI_EFFORT_CONFIG,
+} from "@/lib/ai/config";
 import { extractDefinedTerms } from "@/lib/ai/party-detection";
 import { AI_FEATURE_TYPES } from "@pact/db";
 import type { AiFeatureType } from "@pact/db";
+import { aiJsonSchemas } from "@/lib/ai/schemas";
+import { buildReviewPrompt } from "@/lib/ai/prompts/review";
 
 type Params = { params: Promise<{ contractId: string }> };
 
@@ -344,27 +352,14 @@ export async function POST(request: NextRequest, { params }: Params) {
     );
   }
 
-  // ── 6. Run Claude pipeline via SSE stream ───────────────────────────────────
-  //
-  // Returns an SSE stream instead of a JSON response. Periodic pings keep
-  // the Vercel serverless function alive during long Claude API calls
-  // (adaptive thinking on large contracts can take 5-10+ minutes).
-  //
-  // Event types sent to the client:
-  //   :ping                          — keep-alive comment (every 10s)
-  //   data: { type: "status", ... }  — progress update
-  //   data: { type: "result", ... }  — final analysis result (same shape as old JSON response)
-  //   data: { type: "done" }         — stream complete
-  //   data: { type: "error", ... }   — pipeline error
+  // ── 6. Route features: batch (heavy) vs inline (fast) ────────────────────
 
-  log.info({
-    event: "ai.analyze.start",
-    features: missingFeatures,
-    cachedFeatures: requestedFeatures.filter((f) => cached.has(f)),
-    docVersion,
-    markdownChars: markdown.length,
-    skipStructuredOutput,
-  });
+  // Features that require background processing (exceed Vercel's 300s limit).
+  // Currently only "review" — all others complete in <60s.
+  const BATCH_FEATURES: AiFeatureType[] = ["review"];
+
+  const batchFeatures = missingFeatures.filter((f) => BATCH_FEATURES.includes(f));
+  const inlineFeatures = missingFeatures.filter((f) => !BATCH_FEATURES.includes(f));
 
   // v2: Inject party names from contract row if available (set during import
   // or via party confirmation dialog). Falls back to extraction-derived names.
@@ -383,134 +378,244 @@ export async function POST(request: NextRequest, { params }: Params) {
     ? { internal: rawTerms.user, counterparty: rawTerms.counterparty }
     : undefined;
 
-  const encoder = new TextEncoder();
-  const sseStream = new ReadableStream({
-    async start(controller) {
-      // Helper to send an SSE data event.
-      const send = (event: Record<string, unknown>) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-      };
+  log.info({
+    event: "ai.analyze.start",
+    features: missingFeatures,
+    cachedFeatures: requestedFeatures.filter((f) => cached.has(f)),
+    batchFeatures,
+    inlineFeatures,
+    docVersion,
+    markdownChars: markdown.length,
+    skipStructuredOutput,
+  });
 
-      // Keep-alive pings every 10 seconds to prevent Vercel from killing
-      // the function during long Claude API calls.
-      const pingInterval = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(`:ping\n\n`));
-        } catch {
-          // Controller already closed — ignore.
-        }
-      }, 10_000);
+  // ── 6a. Run inline features on Vercel (fast features like triage) ─────────
 
-      try {
-        send({ type: "status", message: "Analyzing contract..." });
+  let inlineResults: {
+    feature: AiFeatureType;
+    result: unknown;
+    model: string;
+    inputTokens: number;
+    outputTokens: number;
+    durationMs: number;
+    cached: false;
+    stale: false;
+    createdAt: string;
+    findingActions: null;
+  }[] = [];
+  let inlineErrors: { feature: AiFeatureType; error: string; code?: number }[] = [];
 
-        const startTime = Date.now();
-        mark("6_pipeline_start");
+  if (inlineFeatures.length > 0) {
+    const startTime = Date.now();
+    mark("6a_inline_start");
 
-        const pipeline = await analyzeContract({
-          contractId,
-          docVersion,
-          markdown,
-          metadata,
-          features: missingFeatures,
-          triggeredBy: context.session.user.id,
-          callerParty,
-          ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
-          ...(definedTerms ? { definedTerms } : {}),
-          ...(skipStructuredOutput ? { skipStructuredOutput: true } : {}),
-          ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
-          ...(overrideEffort ? { overrideEffort } : {}),
-          ...(disableThinking ? { disableThinking: true } : {}),
-        });
+    const pipeline = await analyzeContract({
+      contractId,
+      docVersion,
+      markdown,
+      metadata,
+      features: inlineFeatures,
+      triggeredBy: context.session.user.id,
+      callerParty,
+      ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
+      ...(definedTerms ? { definedTerms } : {}),
+      ...(skipStructuredOutput ? { skipStructuredOutput: true } : {}),
+      ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
+      ...(overrideEffort ? { overrideEffort } : {}),
+      ...(disableThinking ? { disableThinking: true } : {}),
+    });
 
-        const totalDuration = Date.now() - startTime;
-        mark("6_pipeline_done");
+    mark("6a_inline_done");
 
-        // ── 7. Cache fresh results ──────────────────────────────────────────
-        const cachePromises = pipeline.results.map((r) =>
-          cacheAnalysis(contractId, docVersion, callerParty, {
-            feature: r.feature,
-            result: r.result,
-            model: r.model,
-            inputTokens: r.inputTokens,
-            outputTokens: r.outputTokens,
-            durationMs: r.durationMs,
-            triggeredBy: context.session.user.id,
-            textHash,
-          }).catch((err) => {
-            log.error({
-              event: "ai.analyze.cache_write_failed",
-              feature: r.feature,
-              error: err instanceof Error ? err.message : "Unknown error",
-            });
-          }),
-        );
-
-        await Promise.allSettled(cachePromises);
-        mark("7_cache_writes");
-
-        // ── 8. Build and send final result ──────────────────────────────────
-        const freshResults = pipeline.results.map((r) => ({
-          feature: r.feature,
-          result: r.result,
-          model: r.model,
-          inputTokens: r.inputTokens,
-          outputTokens: r.outputTokens,
-          durationMs: r.durationMs,
-          cached: false as const,
-          stale: false,
-          createdAt: new Date().toISOString(),
-          findingActions: null,
-        }));
-
-        mark("8_response_ready");
-
-        log.info({
-          event: "ai.analyze.complete",
-          docVersion,
-          freshFeatures: pipeline.results.map((r) => r.feature),
-          errorFeatures: pipeline.errors.map((e) => e.feature),
-          totalDurationMs: totalDuration,
-          totalInputTokens: pipeline.results.reduce((sum, r) => sum + r.inputTokens, 0),
-          totalOutputTokens: pipeline.results.reduce((sum, r) => sum + r.outputTokens, 0),
-          timing,
-        });
-
-        send({
-          type: "result",
-          data: {
-            docVersion,
-            results: [...cachedResults, ...freshResults],
-            errors: pipeline.errors,
-            ...(includeAnchors ? { anchorMap } : {}),
-            ...(sizeWarning ? { warning: sizeWarning } : {}),
-            _timing: timing,
-            _test: { skipStructuredOutput, overrideBudgetTokens, overrideEffort, disableThinking },
-          },
-        });
-        send({ type: "done" });
-      } catch (err) {
-        const errorMsg =
-          err instanceof Error ? err.message : "Unknown pipeline error";
-
+    // Cache inline results.
+    const cachePromises = pipeline.results.map((r) =>
+      cacheAnalysis(contractId, docVersion, callerParty, {
+        feature: r.feature,
+        result: r.result,
+        model: r.model,
+        inputTokens: r.inputTokens,
+        outputTokens: r.outputTokens,
+        durationMs: r.durationMs,
+        triggeredBy: context.session.user.id,
+        textHash,
+      }).catch((err) => {
         log.error({
-          event: "ai.analyze.error",
-          error: errorMsg,
+          event: "ai.analyze.cache_write_failed",
+          feature: r.feature,
+          error: err instanceof Error ? err.message : "Unknown error",
         });
+      }),
+    );
+    await Promise.allSettled(cachePromises);
 
-        send({ type: "error", error: errorMsg });
-      } finally {
-        clearInterval(pingInterval);
-        controller.close();
-      }
-    },
+    inlineResults = pipeline.results.map((r) => ({
+      feature: r.feature,
+      result: r.result,
+      model: r.model,
+      inputTokens: r.inputTokens,
+      outputTokens: r.outputTokens,
+      durationMs: r.durationMs,
+      cached: false as const,
+      stale: false as const,
+      createdAt: new Date().toISOString(),
+      findingActions: null,
+    }));
+    inlineErrors = pipeline.errors;
+
+    log.info({
+      event: "ai.analyze.complete",
+      docVersion,
+      freshFeatures: pipeline.results.map((r) => r.feature),
+      errorFeatures: pipeline.errors.map((e) => e.feature),
+      totalDurationMs: Date.now() - startTime,
+      totalInputTokens: pipeline.results.reduce((sum, r) => sum + r.inputTokens, 0),
+      totalOutputTokens: pipeline.results.reduce((sum, r) => sum + r.outputTokens, 0),
+      timing,
+    });
+  }
+
+  // ── No batch features needed — return inline + cached results ─────────────
+
+  if (batchFeatures.length === 0) {
+    return NextResponse.json({
+      docVersion,
+      results: [...cachedResults, ...inlineResults],
+      errors: inlineErrors,
+      ...(includeAnchors ? { anchorMap } : {}),
+      ...(sizeWarning ? { warning: sizeWarning } : {}),
+    });
+  }
+
+  // ── 6b. Submit batch for heavy features (review) ──────────────────────────
+
+  // Deduplication: check for existing pending/processing job for the same
+  // (contractId, docVersion, party). Return existing jobId if found.
+  const existingJob = await db.query.aiJobs.findFirst({
+    where: and(
+      eq(aiJobs.contractId, contractId),
+      eq(aiJobs.docVersion, docVersion),
+      eq(aiJobs.party, callerParty),
+      inArray(aiJobs.status, ["pending", "processing"]),
+    ),
+    orderBy: desc(aiJobs.createdAt),
   });
 
-  return new Response(sseStream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-    },
+  if (existingJob) {
+    log.info({
+      event: LOG_EVENTS.AI_BATCH_DEDUPLICATED,
+      jobId: existingJob.id,
+      contractId,
+    });
+
+    return NextResponse.json(
+      {
+        jobId: existingJob.id,
+        status: existingJob.status,
+        ...(cachedResults.length > 0 || inlineResults.length > 0
+          ? { results: [...cachedResults, ...inlineResults] }
+          : {}),
+        errors: inlineErrors,
+        ...(includeAnchors ? { anchorMap } : {}),
+        ...(sizeWarning ? { warning: sizeWarning } : {}),
+      },
+      { status: 202 },
+    );
+  }
+
+  // Build Claude message params for the batch request.
+  // Currently only "review" goes through batch, so we build params for it directly.
+  const prompt = buildReviewPrompt({
+    markdown,
+    metadata,
+    callerParty,
+    ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
+    ...(definedTerms ? { definedTerms } : {}),
   });
+
+  const model = AI_MODELS["review"];
+  const maxTokens = AI_MAX_TOKENS["review"];
+  const thinkingConfig = disableThinking ? undefined : AI_THINKING_CONFIG["review"];
+  const effortConfig = overrideEffort ?? AI_EFFORT_CONFIG["review"];
+  const jsonSchema = skipStructuredOutput ? undefined : aiJsonSchemas["review"];
+
+  const batchParams: Record<string, unknown> = {
+    model,
+    max_tokens: maxTokens,
+    system: prompt.system,
+    messages: [{ role: "user", content: prompt.user }],
+    ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
+  };
+
+  // Build output_config (effort + structured output).
+  const outputConfig: Record<string, unknown> = {};
+  if (effortConfig) outputConfig.effort = effortConfig;
+  if (jsonSchema) {
+    outputConfig.format = { type: "json_schema", schema: jsonSchema };
+  }
+  if (Object.keys(outputConfig).length > 0) {
+    batchParams.output_config = outputConfig;
+  }
+
+  mark("6b_batch_params_built");
+
+  try {
+    const anthropic = new Anthropic();
+    const batch = await anthropic.messages.batches.create({
+      requests: [{
+        custom_id: `review-${contractId}`,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        params: batchParams as any,
+      }],
+    });
+
+    mark("6b_batch_submitted");
+
+    // Create job row.
+    const [job] = await db.insert(aiJobs).values({
+      contractId,
+      docVersion,
+      textHash,
+      party: callerParty,
+      features: batchFeatures,
+      triggeredBy: context.session.user.id,
+      anthropicBatchId: batch.id,
+      anthropicCreatedAt: new Date(batch.created_at),
+    }).returning({ id: aiJobs.id });
+
+    log.info({
+      event: LOG_EVENTS.AI_BATCH_SUBMITTED,
+      jobId: job!.id,
+      batchId: batch.id,
+      features: batchFeatures,
+      docVersion,
+      markdownChars: markdown.length,
+    });
+
+    // Return 202 with jobId. Include any cached/inline results.
+    return NextResponse.json(
+      {
+        jobId: job!.id,
+        status: "pending" as const,
+        ...(cachedResults.length > 0 || inlineResults.length > 0
+          ? { results: [...cachedResults, ...inlineResults] }
+          : {}),
+        errors: inlineErrors,
+        ...(includeAnchors ? { anchorMap } : {}),
+        ...(sizeWarning ? { warning: sizeWarning } : {}),
+      },
+      { status: 202 },
+    );
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : "Unknown error";
+
+    log.error({
+      event: "ai.analyze.error",
+      error: `Batch dispatch failed: ${errorMsg}`,
+    });
+
+    return NextResponse.json(
+      { error: "Unable to start analysis. Please try again." },
+      { status: 500 },
+    );
+  }
 }

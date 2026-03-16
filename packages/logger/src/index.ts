@@ -94,6 +94,13 @@ export const LOG_EVENTS = {
 
   // Snapshots
   SNAPSHOT_CREATED: "snapshot.created",
+
+  // AI Batch Processing
+  AI_BATCH_SUBMITTED: "ai.batch.submitted",
+  AI_BATCH_COMPLETED: "ai.batch.completed",
+  AI_BATCH_FAILED: "ai.batch.failed",
+  AI_BATCH_POLL_ERROR: "ai.batch.poll_error",
+  AI_BATCH_DEDUPLICATED: "ai.batch.deduplicated",
 } as const;
 
 // Derive the union type of all event strings from the object above.

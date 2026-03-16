@@ -75,9 +75,11 @@ export const DEFAULT_ANALYSIS_FEATURES: AiFeatureType[] = [
 // combined. Claude won't pad to fill the budget — effort controls reasoning
 // depth, max_tokens just ensures there's room.
 //
-// Review is 32k to accommodate adaptive thinking overhead + 30-40 findings
-// on long contracts (40+ pages). Previous runs showed 10-14k output tokens
-// for findings alone, so 16k was too tight with thinking enabled.
+// With adaptive thinking, thinking tokens come OUT of max_tokens. The batch
+// API test on a 130k char contract showed Claude using ~10k thinking tokens +
+// ~14k output tokens = ~24k total. 32k was consumed entirely by thinking,
+// producing zero output (stop_reason: max_tokens). 64k gives ample room for
+// both deep thinking and 30-40 findings on large contracts.
 
 export const AI_MAX_TOKENS: Record<AiFeatureType, number> = {
   triage: 32768,
@@ -87,7 +89,7 @@ export const AI_MAX_TOKENS: Record<AiFeatureType, number> = {
   translation: 1024,
   obligations: 16384,
   contradictions: 8192,
-  review: 32768,
+  review: 64000,
   pre_signing: 4096, // Pattern matching → small output
 };
 
