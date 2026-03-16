@@ -490,7 +490,7 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
         // Resume polling for this job.
         setReviewStatus("loading");
         const result = await pollForResults(jobData.jobId, {
-          interval: 10_000,
+          interval: 60_000,
           clientTimeout: 1_800_000,
           signal: controller.signal,
         });
@@ -598,7 +598,7 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
       if (data.anchorMap) setAnchorMap(data.anchorMap);
 
       const result = await pollForResults(data.jobId, {
-        interval: 10_000,
+        interval: 60_000,
         clientTimeout: 1_800_000, // 30 min UI-side safety net
         signal: controller.signal,
         onStatusChange: (status, warning) => {
