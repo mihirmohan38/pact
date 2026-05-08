@@ -82,6 +82,24 @@ export const contracts = pgTable(
     // Null for contracts that pre-date v2 or where the quick scan failed/was skipped.
     quickScan: jsonb("quick_scan"),
 
+    // ─── Delta Review Columns (v2.5a) ──────────────────────────────────────────
+    // Maps detected party names → role. E.g. { "Acme Inc": "internal", "Globex Corp": "counterparty" }.
+    // Set during party confirmation or .docx import. Used by delta review to
+    // filter changes by party and by AI prompts for party-aware framing.
+    partyMap: jsonb("party_map").$type<Record<string, "internal" | "counterparty">>(),
+
+    // User's chosen review mode for this contract. 'full' = whole-document
+    // review every time. 'delta' = incremental review of changes since last
+    // baseline. Null = not yet chosen (defaults to full in the UI).
+    reviewIntent: text("review_intent").$type<"full" | "delta">(),
+
+    // Timestamp of the first full review completion. Used as the implicit
+    // baseline for the first delta review when no explicit baseline exists.
+    // Set once and never updated — it marks "when AI first saw this contract".
+    initialBaselineDate: timestamp("initial_baseline_date", {
+      withTimezone: true,
+    }),
+
     // Postgres tsvector column for full-text search.
     // NOT populated by the application — a Postgres trigger on INSERT/UPDATE
     // automatically recomputes this from title + contractType.

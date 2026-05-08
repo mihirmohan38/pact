@@ -27,15 +27,20 @@ import {
   index,
   integer,
   jsonb,
+  pgEnum,
   pgTable,
   text,
   timestamp,
-  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { contracts } from "./contracts";
 import type { RedlineParty } from "@pact/types";
+
+// ─── Analysis Type ──────────────────────────────────────────────────────────────
+// 'full' = standard whole-document review (the only type before delta reviews).
+// 'delta' = incremental review of changes since a baseline date.
+export const analysisTypeEnum = pgEnum("analysis_type", ["full", "delta"]);
 
 // ─── Feature Types ──────────────────────────────────────────────────────────────
 // The set of AI features that can be run. Each feature has its own prompt,
@@ -129,12 +134,39 @@ export const contractAiAnalyses = pgTable(
     findingActions: jsonb("finding_actions").$type<
       Record<string, { action: string; note?: string } | string>
     >(),
+
+    // ─── Delta Review Columns (v2.5a) ───────────────────────────────────────────
+    // Whether this is a full whole-document review or a delta (incremental)
+    // review of changes since baselineDate. Defaults to 'full' so existing
+    // rows are backwards-compatible.
+    analysisType: analysisTypeEnum("analysis_type").notNull().default("full"),
+
+    // For delta reviews: the point-in-time baseline. Changes after this date
+    // are the delta being reviewed. Null for full reviews or party-only deltas
+    // that don't use a time-based baseline.
+    baselineDate: timestamp("baseline_date", { withTimezone: true }),
+
+    // For delta reviews: which party's changes to focus on.
+    // 'counterparty' = review only counterparty changes (most common).
+    // 'internal' = review only internal changes.
+    // null = review all changes (full review, or delta without party filter).
+    partyFilter: text("party_filter").$type<"counterparty" | "internal" | null>(),
+
+    // Summary statistics for the delta being reviewed. Computed during
+    // extraction and stored for display in the UI history list.
+    // Shape: { redlinesAdded: number, commentsAdded: number, wordsChanged: number }
+    changeSummary: jsonb("change_summary").$type<{
+      redlinesAdded: number;
+      commentsAdded: number;
+      wordsChanged: number;
+    }>(),
   },
   (table) => [
-    // The cache key — ensures at most one result per (contract, version, feature, party).
-    // ON CONFLICT DO NOTHING uses this to handle the race condition where two
-    // users trigger the same analysis simultaneously.
-    unique("uq_ai_analysis").on(
+    // Dedup index — replaces the old unique constraint (uq_ai_analysis).
+    // Delta reviews can produce multiple rows for the same (contract, version,
+    // feature, party) tuple, so uniqueness is no longer enforced. This index
+    // still supports fast cache lookups for full reviews.
+    index("idx_ai_analyses_dedup").on(
       table.contractId,
       table.docVersion,
       table.feature,
@@ -148,9 +180,10 @@ export const contractAiAnalyses = pgTable(
     // cache read path. Covers the WHERE clause in getCachedAnalyses().
     index("idx_ai_analyses_lookup").on(table.contractId, table.docVersion),
 
-    // Staleness fallback: find the latest analysis for (contractId, feature, party)
-    // regardless of docVersion. Used when exact docVersion match fails — returns
-    // the most recent results (possibly stale) instead of nothing.
+    // Staleness fallback + history listing: find analyses for (contractId,
+    // feature, party) ordered by createdAt. Used for both:
+    //   1. Staleness fallback — latest result when exact docVersion misses
+    //   2. Review history — chronological list of all reviews for delta UI
     index("idx_ai_analyses_staleness").on(
       table.contractId,
       table.feature,
