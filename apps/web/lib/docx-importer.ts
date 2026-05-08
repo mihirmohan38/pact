@@ -145,6 +145,8 @@ export interface ImportResult {
    * renders in its original font rather than the editor's default (Lora).
    */
   docDefaultFont: string | null;
+  /** Unique author names collected from tracked changes and comments. */
+  authors: string[];
 }
 
 // ─── Per-paragraph formatting extracted from OOXML ────────────────────────────
@@ -2393,6 +2395,14 @@ export class DocxImporter {
       });
     }
 
+    const uniqueAuthors = new Set<string>();
+    for (const redline of importedRedlines) {
+      if (redline.authorName?.trim()) uniqueAuthors.add(redline.authorName.trim());
+    }
+    for (const comment of importedComments) {
+      if (comment.authorName?.trim()) uniqueAuthors.add(comment.authorName.trim());
+    }
+
     return {
       content,
       metadata,
@@ -2400,6 +2410,7 @@ export class DocxImporter {
       redlines: importedRedlines,
       pageSetup,
       docDefaultFont,
+      authors: Array.from(uniqueAuthors),
     };
   }
 }

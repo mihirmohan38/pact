@@ -774,6 +774,8 @@ describe("DocxImporter — ImportResult completeness", () => {
     expect(result).toHaveProperty("redlines");
     expect(result).toHaveProperty("pageSetup");
     expect(result).toHaveProperty("docDefaultFont");
+    expect(result).toHaveProperty("authors");
+    expect(Array.isArray(result.authors)).toBe(true);
   });
 
   it("sample.docx returns empty redlines array (no tracked changes)", async () => {

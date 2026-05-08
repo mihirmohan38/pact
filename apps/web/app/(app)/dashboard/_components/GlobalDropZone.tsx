@@ -5,18 +5,20 @@
  *
  * Listens for file drags at the window level. When a file enters the viewport,
  * a translucent overlay covers the entire screen with a "Drop your .docx here"
- * prompt. On drop, triggers contract creation + import + redirect to the editor.
+ * prompt. On drop, triggers contract creation + import + onboarding (if tracked
+ * changes are found) + redirect to the editor.
  *
  * Design decisions (per DESIGN.md):
  *   - Overlay uses bg-background/80 + backdrop-blur — warm paper, not a green tint.
  *   - Centered dashed-border box with Upload icon — minimal, no card-in-card.
  *   - text-foreground for headline, text-muted-foreground for supporting copy.
- *   - During import, the overlay stays visible showing progress ("Creating…" / "Importing…").
+ *   - During import, the overlay stays visible showing progress ("Creating..." / "Importing...").
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { useContractImport } from "./useContractImport";
+import { ImportOnboardingFlow } from "@/components/onboarding/ImportOnboardingFlow";
 
 interface GlobalDropZoneProps {
   orgId: string;
@@ -24,7 +26,15 @@ interface GlobalDropZoneProps {
 }
 
 export function GlobalDropZone({ orgId, children }: GlobalDropZoneProps) {
-  const { importFile, isImporting, label, error } = useContractImport(orgId);
+  const {
+    importFile,
+    isImporting,
+    label,
+    error,
+    state,
+    onboardingData,
+    completeOnboarding,
+  } = useContractImport(orgId);
   const [isDragOver, setIsDragOver] = useState(false);
   const dragCounter = useRef(0);
 
@@ -113,11 +123,26 @@ export function GlobalDropZone({ orgId, children }: GlobalDropZoneProps) {
     [isImporting, importFile]
   );
 
-  const showOverlay = isDragOver || isImporting;
+  // Hide drop overlay when onboarding flow is active (it has its own overlay).
+  const showOverlay = (isDragOver || isImporting) && state !== "onboarding";
 
   return (
     <>
       {children}
+
+      {/* Post-import onboarding overlay (party classification + review intent) */}
+      {state === "onboarding" && onboardingData && (
+        <ImportOnboardingFlow
+          contractId={onboardingData.contractId}
+          authors={onboardingData.authors}
+          orgMemberNames={onboardingData.orgMemberNames}
+          redlineCount={onboardingData.redlineCount}
+          commentCount={onboardingData.commentCount}
+          changes={onboardingData.changes}
+          onComplete={() => completeOnboarding()}
+          onSkip={() => completeOnboarding()}
+        />
+      )}
 
       {/* Full-screen drop overlay */}
       {showOverlay && (

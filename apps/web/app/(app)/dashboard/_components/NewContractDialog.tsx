@@ -3,9 +3,15 @@
 /**
  * NewContractDialog — modal for creating a new contract.
  *
- * Two paths, no form fields:
- *   "Upload .docx" (click or drag-drop) → create contract (title from filename) → import → editor
+ * Three paths:
+ *   "Upload .docx" (click or drag-drop) → create contract → import → onboarding (if needed) → editor
  *   "Start blank"                       → create contract ("Untitled") → editor
+ *
+ * When an imported .docx contains tracked changes (redlines or comments),
+ * the dialog transitions to the ImportOnboardingFlow overlay which asks
+ * the user to classify authors and choose a review mode. Once the
+ * onboarding flow completes (or is skipped), the user is redirected
+ * to the editor.
  *
  * Title deduplication is handled server-side (appends (1), (2), etc.).
  * Party detection happens silently during import (regex sets names on
@@ -25,6 +31,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useContractImport } from "./useContractImport";
+import { ImportOnboardingFlow } from "@/components/onboarding/ImportOnboardingFlow";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -36,8 +43,17 @@ interface NewContractDialogProps {
 
 export function NewContractDialog({ orgId }: NewContractDialogProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { importFile, startBlank, isImporting, label, error, reset } =
-    useContractImport(orgId);
+  const {
+    importFile,
+    startBlank,
+    isImporting,
+    label,
+    error,
+    reset,
+    state,
+    onboardingData,
+    completeOnboarding,
+  } = useContractImport(orgId);
 
   const [isOpen, setIsOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -110,7 +126,7 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
   };
 
   const handleClose = () => {
-    if (isImporting) return; // prevent closing mid-request
+    if (isImporting || state === "onboarding") return; // prevent closing mid-flow
     setIsOpen(false);
     reset();
   };
@@ -124,8 +140,28 @@ export function NewContractDialog({ orgId }: NewContractDialogProps) {
         New contract
       </Button>
 
+      {/* Onboarding overlay — rendered outside the Dialog so it can be full-screen */}
+      {state === "onboarding" && onboardingData && (
+        <ImportOnboardingFlow
+          contractId={onboardingData.contractId}
+          authors={onboardingData.authors}
+          orgMemberNames={onboardingData.orgMemberNames}
+          redlineCount={onboardingData.redlineCount}
+          commentCount={onboardingData.commentCount}
+          changes={onboardingData.changes}
+          onComplete={() => {
+            setIsOpen(false);
+            completeOnboarding();
+          }}
+          onSkip={() => {
+            setIsOpen(false);
+            completeOnboarding();
+          }}
+        />
+      )}
+
       <Dialog
-        open={isOpen}
+        open={isOpen && state !== "onboarding"}
         onOpenChange={(open) => {
           if (!open) handleClose();
         }}

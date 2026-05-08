@@ -11,7 +11,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
-import { db, comments, commentThreads, contracts, redlines } from "@pact/db";
+import { db, comments, commentThreads, contracts, redlines, member, user } from "@pact/db";
 import { eq } from "drizzle-orm";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { resolveContractAccess } from "@/lib/contract-access";
@@ -215,6 +215,34 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
   }
 
+  // ── Fetch org member names (for onboarding party classification) ────────
+  const orgMemberNames: string[] = [];
+  if (context.contract.orgId) {
+    const members = await db
+      .select({ name: user.name })
+      .from(member)
+      .innerJoin(user, eq(member.userId, user.id))
+      .where(eq(member.organizationId, context.contract.orgId));
+    for (const m of members) {
+      if (m.name) orgMemberNames.push(m.name);
+    }
+  }
+
+  // Build timestamped change data for the onboarding flow's round detection.
+  // Includes both redlines and comments with their author + timestamp.
+  const changes = [
+    ...importResult.redlines.map((r) => ({
+      authorName: r.authorName,
+      createdAt: r.createdAt?.toISOString() ?? null,
+      type: "redline" as const,
+    })),
+    ...importResult.comments.map((c) => ({
+      authorName: c.authorName,
+      createdAt: c.createdAt?.toISOString() ?? null,
+      type: "comment" as const,
+    })),
+  ];
+
   return NextResponse.json({
     json: importResult.content,
     metadata: importResult.metadata,
@@ -222,6 +250,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     redlineCount: importResult.redlines.length,
     docDefaultFont: importResult.docDefaultFont,
     pageSetup: importResult.pageSetup,
+    authors: importResult.authors,
+    changes,
+    orgMemberNames,
   });
 }
 
