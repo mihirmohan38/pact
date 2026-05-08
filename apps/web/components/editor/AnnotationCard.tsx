@@ -143,6 +143,15 @@ interface ThreadReply {
   createdAt: string;
 }
 
+// ─── Triage badge for AI Delta Review ─────────────────────────────────────────
+
+export interface DeltaTriageBadge {
+  severity: 'critical' | 'notable' | 'informational';
+  summary: string;                    // One-line finding text
+  analysisId: string;                 // For navigation
+  findingIndex: number;               // Which finding to activate
+}
+
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 interface AnnotationCardProps {
@@ -155,6 +164,14 @@ interface AnnotationCardProps {
    * external replies (the API enforces it server-side).
    */
   isExternal?: boolean;
+  /** AI Delta Review triage badge — shown below content when present. */
+  triageBadge?: DeltaTriageBadge | undefined;
+  /** Show "COUNTERPARTY" eyebrow label above the author name. */
+  isCounterparty?: boolean | undefined;
+  /** Author name for counterparty display. */
+  counterpartyAuthor?: string | undefined;
+  /** Navigate to AI analysis finding when triage badge link is clicked. */
+  onViewAnalysis?: ((analysisId: string, findingIndex: number) => void) | undefined;
   // Comment actions
   onResolveComment?: (commentId: string, resolved: boolean) => Promise<void>;
   onDeleteComment?: (commentId: string) => Promise<void>;
@@ -175,6 +192,10 @@ export function AnnotationCard({
   isActive,
   isDismissing = false,
   isExternal = false,
+  triageBadge,
+  isCounterparty = false,
+  counterpartyAuthor,
+  onViewAnalysis,
   onResolveComment,
   onDeleteComment,
   onReplyComment,
@@ -293,9 +314,15 @@ export function AnnotationCard({
       <div className="flex items-start gap-3">
         <AuthorAvatar name={item.authorDisplayName} />
         <div className="min-w-0 flex-1">
+          {/* Counterparty eyebrow — subtle attribution above author name */}
+          {isCounterparty && (
+            <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-tertiary)] leading-none block mb-0.5">
+              Counterparty
+            </span>
+          )}
           <div className="flex items-baseline gap-2">
             <span className="text-sm font-semibold text-foreground truncate">
-              {item.authorDisplayName}
+              {(isCounterparty && counterpartyAuthor) ? counterpartyAuthor : item.authorDisplayName}
             </span>
             <span className="text-[11px] text-[var(--text-quaternary)] shrink-0 tabular-nums">
               {formatTimestamp(item.createdAt)}
@@ -441,6 +468,37 @@ export function AnnotationCard({
         <p className="mt-2 text-sm text-[var(--text-secondary)] leading-[1.6]">
           {item.body}
         </p>
+      )}
+
+      {/* AI Delta Review triage badge — inline within card, not a nested card */}
+      {triageBadge && (
+        <div className="border-t border-[var(--border-subtle)] mt-3 pt-3 animate-[triage-badge-enter_300ms_ease-out_both]">
+          {/* Row 1: severity dot + one-line summary */}
+          <div className="flex items-start gap-2">
+            <span
+              className={cn(
+                "mt-[5px] h-2 w-2 shrink-0 rounded-full",
+                triageBadge.severity === "critical" && "bg-[var(--color-coral)]",
+                triageBadge.severity === "notable" && "bg-[var(--color-gold)]",
+                triageBadge.severity === "informational" && "bg-[var(--color-sage)]",
+              )}
+              aria-hidden="true"
+            />
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {triageBadge.summary}
+            </p>
+          </div>
+          {/* Row 2: "View analysis" ghost link */}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onViewAnalysis?.(triageBadge.analysisId, triageBadge.findingIndex);
+            }}
+            className="mt-1.5 ml-4 text-xs font-medium text-[var(--text-primary)] hover:underline transition-all duration-150 ease-out"
+          >
+            View analysis &rarr;
+          </button>
+        </div>
       )}
 
       {/* Replies toggle */}

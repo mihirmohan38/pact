@@ -31,14 +31,16 @@ import type {
   AnchorMap,
   AiAnalysisStatus,
   ReviewCounts,
+  AnalysisHistoryEntry,
 } from "./hooks/useAiAnalysis";
 import {
   AnnotationCard,
   commentToAnnotation,
   redlineToAnnotation,
 } from "./AnnotationCard";
-import type { AnnotationItem } from "./AnnotationCard";
+import type { AnnotationItem, DeltaTriageBadge } from "./AnnotationCard";
 import { AIReviewPanel } from "./AIReviewPanel";
+import { isCounterpartyAuthor } from "@/lib/ai/triage-badges";
 
 // ─── Top-level panel tab ────────────────────────────────────────────────────────
 
@@ -97,6 +99,24 @@ interface AnnotationsPanelProps {
   isStale?: boolean;
   /** ISO timestamp of when the analysis was created. */
   analysisCreatedAt?: string | null | undefined;
+
+  // ── Delta review wiring ──────────────────────────────────────────────────
+  /** List of all past analyses for this contract, newest first. */
+  analysisHistory?: AnalysisHistoryEntry[] | undefined;
+  /** ID of the currently selected historical analysis (null = current/latest). */
+  selectedAnalysisId?: string | null | undefined;
+  /** True when viewing a historical analysis (not the latest). */
+  isViewingHistory?: boolean | undefined;
+  /** Contract's partyMap for counterparty detection on annotation cards. */
+  partyMap?: Record<string, "internal" | "counterparty"> | null | undefined;
+  /** Run a delta review (incremental analysis of changes since a baseline). */
+  onRunDelta?: ((opts: { baselineDate?: Date; partyFilter?: "counterparty" | "internal" }) => void) | undefined;
+  /** Run a full analysis (re-run). */
+  onRunFull?: (() => void) | undefined;
+  /** Select a historical analysis to view its results. */
+  onSelectAnalysis?: ((analysisId: string) => void) | undefined;
+  /** Triage badge map: markId → DeltaTriageBadge for annotation card linking. */
+  triageBadgeMap?: Map<string, DeltaTriageBadge> | undefined;
 }
 
 type SubTab = "open" | "resolved";
@@ -143,6 +163,15 @@ export function AnnotationsPanel({
   activeFindingAnchorId,
   isStale = false,
   analysisCreatedAt,
+  // Delta review wiring
+  analysisHistory,
+  selectedAnalysisId,
+  isViewingHistory,
+  partyMap,
+  onRunDelta,
+  onRunFull,
+  onSelectAnalysis,
+  triageBadgeMap,
 }: AnnotationsPanelProps) {
   const [panelTab, setPanelTab] = useState<PanelTab>(initialTab);
   // Sync when parent explicitly changes the initial tab (e.g. AI button clicked
@@ -338,6 +367,14 @@ export function AnnotationsPanel({
             isStale={isStale}
             analysisCreatedAt={analysisCreatedAt}
             activeFindingAnchorId={activeFindingAnchorId}
+            analysisHistory={analysisHistory}
+            selectedAnalysisId={selectedAnalysisId}
+            isViewingHistory={isViewingHistory}
+            partyMap={partyMap}
+            onRunDelta={onRunDelta}
+            onRunFull={onRunFull ?? onAnalyzeReview}
+            onSelectAnalysis={onSelectAnalysis}
+            lastAnalysisDate={analysisHistory?.[0]?.createdAt ? new Date(analysisHistory[0].createdAt) : null}
           />
         </div>
       )}
@@ -495,6 +532,13 @@ export function AnnotationsPanel({
                     }}
                     onReplyRedline={onReplyRedline}
                     {...(onNavigate !== undefined ? { onNavigate } : {})}
+                    triageBadge={triageBadgeMap?.get(item.markId ?? "")}
+                    isCounterparty={isCounterpartyAuthor(item.authorDisplayName, partyMap ?? null)}
+                    counterpartyAuthor={item.authorDisplayName}
+                    onViewAnalysis={(analysisId, _findingIndex) => {
+                      // Switch to AI Review tab to show the linked finding.
+                      setPanelTab("ai-review");
+                    }}
                   />
                 ))}
               </div>

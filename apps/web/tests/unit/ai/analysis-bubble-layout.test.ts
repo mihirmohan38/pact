@@ -36,6 +36,7 @@ function makeFinding(overrides: Partial<ReviewFinding> = {}): ReviewFinding {
     currentLanguage: "Each party shall indemnify...",
     suggestedLanguage: "Each party shall indemnify, subject to a cap of...",
     insertAfter: null,
+    linkedMarkId: null,
     ...overrides,
   };
 }

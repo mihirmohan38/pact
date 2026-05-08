@@ -976,6 +976,12 @@ p[data-continuation="true"] {
   animation: suggestion-flash 800ms ease-out both;
 }
 
+/* AI Delta Review — triage badge fade-in within annotation cards */
+@keyframes triage-badge-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
 /* Annotation card dismiss in panel */
 @keyframes card-dismiss {
   0%   { opacity: 1; max-height: 200px; transform: translateX(0); }
