@@ -28,7 +28,7 @@
  * from GET /api/auth/collab-token and reconnect.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
@@ -99,6 +99,7 @@ import { useSimplify } from "./hooks/useSimplify";
 import { useClauseChat } from "./hooks/useClauseChat";
 import type { ReviewFinding } from "./hooks/useAiAnalysis";
 import { useApplyFinding } from "./hooks/useApplyFinding";
+import { buildTriageBadgeMap, isCounterpartyAuthor } from "@/lib/ai/triage-badges";
 import { TriageSummaryBar } from "./TriageSummaryBar";
 import type { TriageFilter } from "./TriageSummaryBar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -423,7 +424,24 @@ export function ContractEditor({
     analysisCreatedAt,
     showCompletionCard,
     dismissCompletionCard,
+    // Delta review & history
+    analysisHistory,
+    selectedAnalysisId,
+    isViewingHistory,
+    fetchHistory,
+    selectAnalysis,
+    clearHistorySelection,
+    runDeltaReview,
   } = useAiAnalysis(contractId);
+
+  // ── Party map state (for counterparty detection in annotation cards) ──
+  const [contractPartyMap, setContractPartyMap] = useState<Record<string, "internal" | "counterparty"> | null>(null);
+
+  // ── Triage badge map (delta review → redline annotation card linking) ──
+  const triageBadgeMap = useMemo(() => {
+    if (!reviewResult?.findings || !selectedAnalysisId) return new Map();
+    return buildTriageBadgeMap(reviewResult.findings, selectedAnalysisId);
+  }, [reviewResult?.findings, selectedAnalysisId]);
 
   // ── Simplify (Plain English Translation) state ────────────────────────
   const {
@@ -465,6 +483,11 @@ export function ContractEditor({
   const [quickScanData, setQuickScanData] = useState<import("@/lib/ai/schemas").QuickScanResult | null>(null);
   const [partiesConfirmed, setPartiesConfirmed] = useState(false);
   const [showQuickSummaryCard, setShowQuickSummaryCard] = useState(false);
+  // Ref tracks latest reviewStatus so async fetchContractState can read it
+  // without a stale closure — avoids showing the quick summary card when
+  // cached review results have already loaded.
+  const reviewStatusRef = useRef(reviewStatus);
+  reviewStatusRef.current = reviewStatus;
   useEffect(() => {
     let cancelled = false;
     async function fetchContractState() {
@@ -477,6 +500,11 @@ export function ContractEditor({
           setPartiesConfirmed(true);
         }
 
+        // Extract partyMap for counterparty detection in annotation cards.
+        if (contract.partyMap && !cancelled) {
+          setContractPartyMap(contract.partyMap);
+        }
+
         if (contract.quickScan && !cancelled) {
           const { quickScanResultSchema } = await import("@/lib/ai/schemas");
           const parsed = quickScanResultSchema.safeParse(contract.quickScan);
@@ -485,10 +513,10 @@ export function ContractEditor({
             if (!contract.partiesConfirmed) {
               // Returning visit: show party card if parties haven't been confirmed yet
               setShowPartyConfirmation(true);
-            } else {
-              // Parties confirmed, quick scan exists — show the quick summary card.
-              // If a cached AI review loads (reviewStatus → "success"), the effect
-              // below will auto-hide it.
+            } else if (reviewStatusRef.current !== "success") {
+              // Parties confirmed, quick scan exists, but no cached review yet —
+              // show the quick summary card. Skip if review already loaded from
+              // cache (avoids flash where card appears then immediately hides).
               setShowQuickSummaryCard(true);
             }
           }
@@ -2857,6 +2885,14 @@ export function ContractEditor({
               activeFindingAnchorId={activeFindingAnchorId}
               isStale={reviewStale}
               analysisCreatedAt={analysisCreatedAt}
+              analysisHistory={analysisHistory}
+              selectedAnalysisId={selectedAnalysisId}
+              isViewingHistory={isViewingHistory}
+              partyMap={contractPartyMap}
+              onRunDelta={runDeltaReview}
+              onRunFull={analyzeReview}
+              onSelectAnalysis={selectAnalysis}
+              triageBadgeMap={triageBadgeMap}
             />
           )}
         </div>

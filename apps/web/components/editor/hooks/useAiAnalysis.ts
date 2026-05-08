@@ -69,6 +69,12 @@ export interface ReviewFinding {
   currentLanguage: string | null;
   suggestedLanguage: string | null;
   insertAfter: string | null;
+  /**
+   * UUID of the redline or comment mark this finding references.
+   * Post-processed after Claude returns — Claude doesn't know mark UUIDs.
+   * Null for findings that don't map to a specific mark (e.g. missing clauses).
+   */
+  linkedMarkId: string | null;
 }
 
 /**
@@ -121,6 +127,19 @@ export interface ReviewCounts {
   total: number;
 }
 
+// ─── Analysis History types ──────────────────────────────────────────────────
+
+export interface AnalysisHistoryEntry {
+  id: string;
+  analysisType: "full" | "delta";
+  createdAt: string;
+  findingCount: number;
+  baselineDate: string | null;
+  partyFilter: "counterparty" | "internal" | null;
+  changeSummary: { redlinesAdded: number; commentsAdded: number; wordsChanged: number } | null;
+  findingActions: Record<string, unknown>;
+}
+
 export interface UseAiAnalysisReturn {
   /** Current status of the analysis */
   status: AiAnalysisStatus;
@@ -170,6 +189,22 @@ export interface UseAiAnalysisReturn {
   dismissCompletionCard: () => void;
   /** ISO timestamp of when the analysis was created */
   analysisCreatedAt: string | null;
+
+  // ── Analysis History & Delta Review ────────────────────────────────────────
+  /** List of all past analyses for this contract, newest first */
+  analysisHistory: AnalysisHistoryEntry[];
+  /** ID of the currently selected historical analysis (null = current/latest) */
+  selectedAnalysisId: string | null;
+  /** True when viewing a historical analysis (not the latest). Finding actions should be read-only. */
+  isViewingHistory: boolean;
+  /** Fetch the analysis history list from the server */
+  fetchHistory: () => Promise<void>;
+  /** Select a historical analysis to view its results */
+  selectAnalysis: (analysisId: string) => Promise<void>;
+  /** Return to viewing the current (latest) analysis */
+  clearHistorySelection: () => void;
+  /** Run a delta review (incremental analysis of changes since a baseline) */
+  runDeltaReview: (opts: { baselineDate?: Date; partyFilter?: "counterparty" | "internal" }) => Promise<void>;
 }
 
 // ─── Finding Key ──────────────────────────────────────────────────────────────
@@ -349,6 +384,11 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
   const [analysisCreatedAt, setAnalysisCreatedAt] = useState<string | null>(null);
   const [analysisId, setAnalysisId] = useState<string | null>(null);
 
+  // ── Analysis history state ───────────────────────────────────────────────
+  const [analysisHistory, setAnalysisHistory] = useState<AnalysisHistoryEntry[]>([]);
+  const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | null>(null);
+  const [isViewingHistory, setIsViewingHistory] = useState(false);
+
   // Abort controllers for cancelling in-flight requests.
   const triageAbortRef = useRef<AbortController | null>(null);
   const reviewAbortRef = useRef<AbortController | null>(null);
@@ -465,12 +505,9 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
               return current;
             });
 
-            // Show completion card if user hasn't interacted with any findings yet.
-            const hasInteracted = reviewEntry?.findingActions
-              && Object.keys(reviewEntry.findingActions).length > 0;
-            if (!hasInteracted) {
-              setShowCompletionCard(true);
-            }
+            // Don't show completion card for cached results — it's an
+            // onboarding nudge that should only appear after a *fresh*
+            // analysis completes (handleReviewResults sets it there).
 
             // Review is cached — no need to check for in-flight jobs.
             return;
@@ -508,6 +545,32 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
 
     return () => controller.abort();
   }, [contractId]);
+
+  // ── Fetch analysis history ───────────────────────────────────────────────
+  // Defined here (before analyzeReview and the history useEffect) because
+  // both depend on it. Must be a stable callback to avoid re-render loops.
+
+  const fetchHistory = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/contracts/${contractId}/ai/history`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setAnalysisHistory(data.analyses ?? []);
+    } catch {
+      // Silently ignore — history is non-critical UI enhancement.
+    }
+  }, [contractId]);
+
+  // ── Fetch analysis history when review results are available ────────────
+  // History is fetched lazily — only after we know the contract has at least
+  // one review result (from cache or fresh analysis). This avoids an
+  // unnecessary API call for contracts that have never been analyzed.
+
+  useEffect(() => {
+    if (reviewStatus === "success" && reviewResult) {
+      void fetchHistory();
+    }
+  }, [reviewStatus, reviewResult, fetchHistory]);
 
   // ── Triage analysis trigger ───────────────────────────────────────────────
 
@@ -591,6 +654,8 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
       // Cache hit (200) — handle immediately.
       if (!data.jobId) {
         handleReviewResults(data);
+        // Refresh history to include the new analysis.
+        void fetchHistory();
         return;
       }
 
@@ -615,6 +680,8 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
 
       if (result.status === "complete") {
         handleReviewResults(result);
+        // Refresh history to include the new analysis.
+        void fetchHistory();
       } else {
         setReviewStatus("error");
         setReviewErrorMessage(result.error ?? "Analysis failed. Please try again.");
@@ -624,7 +691,7 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
       setReviewStatus("error");
       setReviewErrorMessage(err instanceof Error ? err.message : "Unknown error");
     }
-  }, [contractId]);
+  }, [contractId, fetchHistory]);
 
   /** Shared handler for review results — used by both cache hit and poll completion. */
   function handleReviewResults(data: {
@@ -673,6 +740,205 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
   const dismissCompletionCard = useCallback(() => {
     setShowCompletionCard(false);
   }, []);
+
+  // ── Analysis history methods ────────────────────────────────────────────
+
+  /**
+   * Select a historical analysis to view its full results. Fetches the
+   * analysis by ID and populates the review state with its findings.
+   * Sets `isViewingHistory = true` so the UI can make finding actions
+   * read-only (historical analyses shouldn't be mutated).
+   */
+  const selectAnalysis = useCallback(async (targetAnalysisId: string) => {
+    if (targetAnalysisId === selectedAnalysisId) return;
+
+    try {
+      const res = await fetch(
+        `/api/contracts/${contractId}/ai/analyses/${targetAnalysisId}`,
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        console.error("[select-analysis] Failed:", res.status, errData);
+        return;
+      }
+
+      const data: AiAnalysisResult & {
+        analysisType?: string;
+        baselineDate?: string | null;
+        partyFilter?: string | null;
+        changeSummary?: Record<string, unknown> | null;
+      } = await res.json();
+
+      // Populate review state from the historical analysis.
+      const review = data.result as ContractReviewResult | null;
+      if (review) {
+        setReviewResult(review);
+      }
+
+      // Restore finding actions from the historical analysis.
+      if (data.findingActions) {
+        const dismissed = new Set<string>();
+        const applied = new Set<string>();
+        for (const [rawKey, value] of Object.entries(data.findingActions)) {
+          const key = rawKey.replace(/^(review|pre_signing):/, "");
+          const action = typeof value === "string" ? value : (value as { action: string })?.action;
+          if (action === "dismissed") dismissed.add(key);
+          if (action === "applied") applied.add(key);
+        }
+        setDismissedFindings(dismissed);
+        setAppliedFindings(applied);
+      } else {
+        setDismissedFindings(new Set());
+        setAppliedFindings(new Set());
+      }
+
+      setSelectedAnalysisId(targetAnalysisId);
+      setAnalysisCreatedAt(data.createdAt ?? null);
+      setAnalysisId(data.analysisId ?? null);
+      setStale(false); // Historical analyses are always "as-was"
+
+      // Mark as viewing history if this isn't the current (latest) analysis.
+      const isHistorical = targetAnalysisId !== analysisId;
+      setIsViewingHistory(isHistorical);
+    } catch (err) {
+      console.error("[select-analysis] Network error:", err);
+    }
+  }, [contractId, selectedAnalysisId, analysisId]);
+
+  /**
+   * Return to viewing the current (latest) analysis. Clears the history
+   * selection and reloads cached results to restore the latest state.
+   */
+  const clearHistorySelection = useCallback(() => {
+    setSelectedAnalysisId(null);
+    setIsViewingHistory(false);
+    // Reload the current analysis from cache to restore latest state.
+    // This re-triggers the mount effect logic without a full remount.
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/contracts/${contractId}/ai/cached?includeAnchors=true`,
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        const cachedResults: AiAnalysisResult[] = data.results ?? [];
+        const cachedReview = extractReviewResult(cachedResults);
+        if (cachedReview) {
+          setReviewResult(cachedReview);
+          const reviewEntry = cachedResults.find((r) => r.feature === "review");
+          if (data.anchorMap) setAnchorMap(data.anchorMap);
+          setStale(reviewEntry?.stale ?? false);
+          setAnalysisCreatedAt(reviewEntry?.createdAt ?? null);
+          setAnalysisId(reviewEntry?.analysisId ?? null);
+
+          // Restore finding actions from the current analysis.
+          if (reviewEntry?.findingActions) {
+            const dismissed = new Set<string>();
+            const applied = new Set<string>();
+            for (const [rawKey, value] of Object.entries(reviewEntry.findingActions)) {
+              const key = rawKey.replace(/^(review|pre_signing):/, "");
+              const action = typeof value === "string" ? value : (value as { action: string })?.action;
+              if (action === "dismissed") dismissed.add(key);
+              if (action === "applied") applied.add(key);
+            }
+            setDismissedFindings(dismissed);
+            setAppliedFindings(applied);
+          } else {
+            setDismissedFindings(new Set());
+            setAppliedFindings(new Set());
+          }
+        }
+      } catch {
+        // Silently ignore — worst case user sees stale data until refresh.
+      }
+    })();
+  }, [contractId]);
+
+  /**
+   * Run a delta review — incremental analysis that only examines changes
+   * since a baseline date. Supports party filtering to scope findings to
+   * a specific party's changes (e.g., only counterparty redlines).
+   *
+   * Uses the same analyze endpoint with additional parameters.
+   */
+  const runDeltaReview = useCallback(async (opts: {
+    baselineDate?: Date;
+    partyFilter?: "counterparty" | "internal";
+  }) => {
+    reviewAbortRef.current?.abort();
+    const controller = new AbortController();
+    reviewAbortRef.current = controller;
+
+    setReviewStatus("loading");
+    setReviewErrorMessage(null);
+
+    try {
+      const body: Record<string, unknown> = {
+        features: ["review"],
+        analysisType: "delta",
+      };
+      if (opts.baselineDate) {
+        body.baselineDate = opts.baselineDate.toISOString();
+      }
+      if (opts.partyFilter) {
+        body.partyFilter = opts.partyFilter;
+      }
+
+      const res = await fetch(`/api/contracts/${contractId}/ai/analyze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({ error: "Unknown error" }));
+        setReviewStatus("error");
+        setReviewErrorMessage(data.error ?? `Delta review failed (${res.status})`);
+        return;
+      }
+
+      const data = await res.json();
+
+      // Cache hit (200) — handle immediately.
+      if (!data.jobId) {
+        handleReviewResults(data);
+        // Refresh history to include the new delta analysis.
+        void fetchHistory();
+        return;
+      }
+
+      // Batch dispatch (202) — poll for results.
+      if (data.anchorMap) setAnchorMap(data.anchorMap);
+
+      const result = await pollForResults(data.jobId, {
+        interval: 60_000,
+        clientTimeout: 1_800_000,
+        signal: controller.signal,
+        onStatusChange: (pollStatus, warning) => {
+          if (pollStatus === "processing") {
+            setReviewErrorMessage(null);
+          }
+          if (warning) {
+            console.warn(`[ai-delta-review] ${warning}`);
+          }
+        },
+      });
+
+      if (result.status === "complete") {
+        handleReviewResults(result);
+        // Refresh history to include the new delta analysis.
+        void fetchHistory();
+      } else {
+        setReviewStatus("error");
+        setReviewErrorMessage(result.error ?? "Delta review failed. Please try again.");
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setReviewStatus("error");
+      setReviewErrorMessage(err instanceof Error ? err.message : "Unknown error");
+    }
+  }, [contractId, fetchHistory]);
 
   // ── Finding lifecycle actions ─────────────────────────────────────────────
 
@@ -730,6 +996,9 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     setAnalysisCreatedAt(null);
     setAnalysisId(null);
     setShowCompletionCard(false);
+    setAnalysisHistory([]);
+    setSelectedAnalysisId(null);
+    setIsViewingHistory(false);
   }, []);
 
   return {
@@ -760,5 +1029,13 @@ export function useAiAnalysis(contractId: string): UseAiAnalysisReturn {
     // Completion card
     showCompletionCard,
     dismissCompletionCard,
+    // Analysis history & delta review
+    analysisHistory,
+    selectedAnalysisId,
+    isViewingHistory,
+    fetchHistory,
+    selectAnalysis,
+    clearHistorySelection,
+    runDeltaReview,
   };
 }

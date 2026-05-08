@@ -79,6 +79,8 @@ interface ReviewFindingCardProps {
   isApplied: boolean;
   isDismissed: boolean;
   isActive?: boolean;
+  /** When true, action buttons are disabled (e.g., viewing historical analysis). */
+  isReadOnly?: boolean;
   onApply: (finding: ReviewFinding, key: string) => void;
   onAcceptRisk: (key: string) => void;
   onReopen: (key: string) => void;
@@ -93,6 +95,7 @@ export function ReviewFindingCard({
   isApplied,
   isDismissed,
   isActive = false,
+  isReadOnly = false,
   onApply,
   onAcceptRisk,
   onReopen,
@@ -163,7 +166,7 @@ export function ReviewFindingCard({
               Risk accepted
             </span>
           )}
-          {isResolved && (
+          {isResolved && !isReadOnly && (
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -192,7 +195,7 @@ export function ReviewFindingCard({
       </p>
 
       {/* ── Collapsed action row (Level 0) ────────────────────────────────── */}
-      {!showLevel1 && !isResolved && (
+      {!showLevel1 && !isResolved && !isReadOnly && (
         <div className="mt-3 flex items-center gap-1.5">
           {hasAction && (
             <ActionButton onClick={() => onApply(finding, fKey)} variant="primary">
@@ -295,15 +298,17 @@ export function ReviewFindingCard({
 
           {/* Action row */}
           <div className="flex items-center gap-1.5 pt-1">
-            {hasAction && (
+            {!isReadOnly && hasAction && (
               <ActionButton onClick={() => onApply(finding, fKey)} variant="primary">
                 <ActionIcon size={10} strokeWidth={2.5} />
                 {actionLabel}
               </ActionButton>
             )}
-            <ActionButton onClick={() => onAcceptRisk(fKey)}>
-              Accept risk
-            </ActionButton>
+            {!isReadOnly && (
+              <ActionButton onClick={() => onAcceptRisk(fKey)}>
+                Accept risk
+              </ActionButton>
+            )}
             <GoToButton onClick={() => onGoTo(finding.anchorId)} />
           </div>
         </div>

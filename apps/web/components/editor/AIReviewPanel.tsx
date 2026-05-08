@@ -26,7 +26,7 @@
  */
 
 import { useState, useMemo } from "react";
-import { Sparkles, AlertTriangle, ChevronDown } from "lucide-react";
+import { Sparkles, AlertTriangle, ChevronDown, RotateCcw } from "lucide-react";
 import { Mascot } from "@/components/ui/mascot";
 import { cn } from "@/lib/utils";
 import type { QuickScanResult } from "@/lib/ai/schemas";
@@ -37,10 +37,13 @@ import {
   type AnchorMap,
   type AiAnalysisStatus,
   type ReviewCounts,
+  type AnalysisHistoryEntry,
 } from "./hooks/useAiAnalysis";
 import { AIReviewSummaryBar } from "./AIReviewSummaryBar";
 import { ReviewFindingCard } from "./ReviewFindingCard";
 import { CompactLoadingState, QuickScanSection } from "./AILoadingState";
+import { DeltaReviewTrigger } from "./ai/DeltaReviewTrigger";
+import { AnalysisHistoryDropdown } from "./ai/AnalysisHistoryDropdown";
 
 // ─── Props ──────────────────────────────────────────────────────────────────────
 
@@ -67,6 +70,30 @@ interface AIReviewPanelProps {
   analysisCreatedAt?: string | null | undefined;
   /** Anchor ID of the finding the editor cursor is currently inside. */
   activeFindingAnchorId?: string | null | undefined;
+
+  // ── Delta review props (wired from ContractEditor via AnnotationsPanel) ──
+  /** List of all past analyses for this contract, newest first. */
+  analysisHistory?: AnalysisHistoryEntry[] | undefined;
+  /** ID of the currently selected historical analysis (null = current/latest). */
+  selectedAnalysisId?: string | null | undefined;
+  /** True when viewing a historical analysis (not the latest). */
+  isViewingHistory?: boolean | undefined;
+  /** Contract's partyMap for display in delta review context. */
+  partyMap?: Record<string, "internal" | "counterparty"> | null | undefined;
+  /** The review intent that produced the current results ('full' | 'delta'). */
+  reviewIntent?: "full" | "delta" | null | undefined;
+  /** Baseline date for the initial delta review (from first analysis). */
+  initialBaselineDate?: Date | null | undefined;
+  /** Date of the most recent analysis (for "last analyzed" display). */
+  lastAnalysisDate?: Date | null | undefined;
+  /** Summary of changes since the baseline (redlines, comments, words). */
+  changeSummary?: { redlinesAdded: number; commentsAdded: number; wordsChanged: number } | null | undefined;
+  /** Run a delta review with the given options. */
+  onRunDelta?: ((opts: { baselineDate?: Date; partyFilter?: "counterparty" | "internal" }) => void) | undefined;
+  /** Run a full analysis (separate from the existing onAnalyze for clarity). */
+  onRunFull?: (() => void) | undefined;
+  /** Select a historical analysis to view its results. */
+  onSelectAnalysis?: ((analysisId: string) => void) | undefined;
 }
 
 // ─── Component ──────────────────────────────────────────────────────────────────
@@ -90,6 +117,18 @@ export function AIReviewPanel({
   isStale = false,
   analysisCreatedAt,
   activeFindingAnchorId,
+  // Delta review props
+  analysisHistory,
+  selectedAnalysisId,
+  isViewingHistory = false,
+  partyMap,
+  reviewIntent,
+  initialBaselineDate,
+  lastAnalysisDate,
+  changeSummary,
+  onRunDelta,
+  onRunFull,
+  onSelectAnalysis,
 }: AIReviewPanelProps) {
   // Each finding paired with its unique key (derived from original array index).
   type KeyedFinding = { finding: ReviewFinding; key: string };
@@ -125,34 +164,62 @@ export function AIReviewPanel({
 
   // ── Idle state ────────────────────────────────────────────────────────────
   if (status === "idle") {
+    const hasHistory = (analysisHistory?.length ?? 0) > 0;
+
     return (
       <div className="flex flex-col">
-        {/* Deep analysis CTA */}
-        <div className="flex flex-col items-center justify-center gap-5 px-10 py-16 text-center">
-          {!quickScan && (
+        <div className="flex flex-col items-center justify-center gap-5 px-6 py-12">
+          {/* Mascot: hidden when quickScan exists OR when history exists */}
+          {!quickScan && !hasHistory && (
             <Mascot state="default" size="sm" />
           )}
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              {quickScan ? "Deep Analysis" : "AI Contract Review"}
-            </p>
-            <p className="mt-2 text-[13px] text-muted-foreground leading-relaxed max-w-[280px]">
-              {quickScan
-                ? "Run a detailed clause-by-clause review with specific suggestions."
-                : "Analyze this contract for risks, one-sided terms, and missing clauses."}
-            </p>
-          </div>
-          <button
-            onClick={onAnalyze}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            <Sparkles size={14} strokeWidth={2.5} />
-            {partiesConfirmed ? "Run AI Review" : "Confirm parties to start"}
-          </button>
-          {!partiesConfirmed && (
-            <p className="text-xs text-muted-foreground">
-              We need to know whose side we&apos;re on first
-            </p>
+
+          {/* History dropdown when past analyses exist */}
+          {hasHistory && analysisHistory && onSelectAnalysis && (
+            <AnalysisHistoryDropdown
+              history={analysisHistory}
+              selectedId={selectedAnalysisId ?? null}
+              onSelect={onSelectAnalysis}
+            />
+          )}
+
+          {/* Delta-aware trigger replaces the old static button */}
+          {onRunDelta && onRunFull ? (
+            <DeltaReviewTrigger
+              hasHistory={hasHistory}
+              lastAnalysisDate={lastAnalysisDate ?? null}
+              partyMap={partyMap ?? null}
+              reviewIntent={reviewIntent ?? null}
+              initialBaselineDate={initialBaselineDate ?? null}
+              onRunDelta={onRunDelta}
+              onRunFull={onRunFull}
+            />
+          ) : (
+            /* Fallback: original button for backwards compatibility */
+            <>
+              <div>
+                <p className="text-sm font-medium text-foreground text-center">
+                  {quickScan ? "Deep Analysis" : "AI Contract Review"}
+                </p>
+                <p className="mt-2 text-[13px] text-muted-foreground leading-relaxed max-w-[280px] text-center">
+                  {quickScan
+                    ? "Run a detailed clause-by-clause review with specific suggestions."
+                    : "Analyze this contract for risks, one-sided terms, and missing clauses."}
+                </p>
+              </div>
+              <button
+                onClick={onAnalyze}
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-5 py-2.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                <Sparkles size={14} strokeWidth={2.5} />
+                {partiesConfirmed ? "Run AI Review" : "Confirm parties to start"}
+              </button>
+              {!partiesConfirmed && (
+                <p className="text-xs text-muted-foreground">
+                  We need to know whose side we&apos;re on first
+                </p>
+              )}
+            </>
           )}
         </div>
 
@@ -229,6 +296,71 @@ export function AIReviewPanel({
       {/* ── Quick scan summary (persists above deep analysis) ────────── */}
       {quickScan && <QuickScanSection quickScan={quickScan} />}
 
+      {/* ── History dropdown ──────────────────────────────────────────── */}
+      {(analysisHistory?.length ?? 0) > 0 && analysisHistory && onSelectAnalysis && (
+        <div className="px-6 pt-4">
+          <AnalysisHistoryDropdown
+            history={analysisHistory}
+            selectedId={selectedAnalysisId ?? null}
+            onSelect={onSelectAnalysis}
+          />
+        </div>
+      )}
+
+      {/* ── Historical view banner ───────────────────────────────────── */}
+      {isViewingHistory && (
+        <div
+          className="mx-6 mt-3 flex items-center justify-between rounded-lg px-4 py-3"
+          style={{
+            backgroundColor: "var(--color-gold-light)",
+            borderLeft: "4px solid var(--color-gold)",
+          }}
+        >
+          <p className="text-sm" style={{ color: "#92680B" }}>
+            Viewing review from{" "}
+            {analysisCreatedAt
+              ? new Date(analysisCreatedAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                })
+              : "an earlier date"}
+            . Actions are read-only.
+          </p>
+          <button
+            onClick={onRunFull ?? onAnalyze}
+            className={cn(
+              "ml-3 inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5",
+              "text-xs font-medium transition-colors duration-150",
+              "text-[#92680B] hover:bg-[var(--color-gold)]/10",
+            )}
+          >
+            <RotateCcw size={12} />
+            Run new review
+          </button>
+        </div>
+      )}
+
+      {/* ── Change summary (delta reviews only) ──────────────────────── */}
+      {changeSummary && (
+        <div
+          className="mx-6 mt-3 rounded-lg px-4 py-3"
+          style={{ backgroundColor: "var(--color-lavender-light)" }}
+        >
+          <p className="text-xs font-medium" style={{ color: "#7C78B8" }}>
+            Changes since last review
+          </p>
+          <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+            <span className="font-mono">{changeSummary.redlinesAdded}</span>{" "}
+            {changeSummary.redlinesAdded === 1 ? "redline" : "redlines"}
+            <span style={{ color: "var(--text-tertiary)" }}> &middot; </span>
+            <span className="font-mono">{changeSummary.commentsAdded}</span>{" "}
+            {changeSummary.commentsAdded === 1 ? "comment" : "comments"}
+            <span style={{ color: "var(--text-tertiary)" }}> &middot; </span>
+            ~<span className="font-mono">{changeSummary.wordsChanged}</span> words changed
+          </p>
+        </div>
+      )}
+
       {/* ── Summary bar ────────────────────────────────────────────────── */}
       <AIReviewSummaryBar
         quickScan={quickScan}
@@ -264,6 +396,7 @@ export function AIReviewPanel({
                 onReopen={onReopenFinding}
                 onGoTo={onGoToAnchor}
                 activeFindingAnchorId={activeFindingAnchorId}
+                isReadOnly={isViewingHistory}
               />
             )}
 
@@ -279,6 +412,7 @@ export function AIReviewPanel({
                 onReopen={onReopenFinding}
                 onGoTo={onGoToAnchor}
                 activeFindingAnchorId={activeFindingAnchorId}
+                isReadOnly={isViewingHistory}
               />
             )}
 
@@ -295,6 +429,7 @@ export function AIReviewPanel({
                 onGoTo={onGoToAnchor}
                 activeFindingAnchorId={activeFindingAnchorId}
                 defaultExpanded={false}
+                isReadOnly={isViewingHistory}
               />
             )}
           </div>
@@ -327,6 +462,7 @@ function FindingSeverityGroup({
   onGoTo,
   activeFindingAnchorId,
   defaultExpanded = true,
+  isReadOnly = false,
 }: {
   label: string;
   keyedFindings: { finding: ReviewFinding; key: string }[];
@@ -338,6 +474,8 @@ function FindingSeverityGroup({
   onGoTo: (anchorId: string) => void;
   activeFindingAnchorId?: string | null | undefined;
   defaultExpanded?: boolean;
+  /** When true, action buttons on findings are disabled (historical view). */
+  isReadOnly?: boolean;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
@@ -377,6 +515,7 @@ function FindingSeverityGroup({
               isApplied={appliedFindings.has(key)}
               isDismissed={dismissedFindings.has(key)}
               isActive={activeFindingAnchorId === finding.anchorId}
+              isReadOnly={isReadOnly}
               onApply={onApply}
               onAcceptRisk={onAcceptRisk}
               onReopen={onReopen}
