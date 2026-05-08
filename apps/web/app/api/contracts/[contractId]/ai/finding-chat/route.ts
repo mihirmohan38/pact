@@ -61,6 +61,7 @@ const findingSchema = z.object({
   currentLanguage: z.string().nullable(),
   suggestedLanguage: z.string().nullable(),
   insertAfter: z.string().nullable(),
+  linkedMarkId: z.string().nullable().default(null),
 });
 
 const findingChatRequestSchema = z.object({

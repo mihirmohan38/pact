@@ -24,8 +24,14 @@
  *      b. Batch features → submit to Anthropic Batch API → return jobId.
  *
  * Request body (optional):
- *   { features?: AiFeatureType[] }
- *   Defaults to DEFAULT_ANALYSIS_FEATURES if omitted.
+ *   {
+ *     features?: AiFeatureType[],
+ *     analysisType?: "full" | "delta",   // default: "full"
+ *     baselineDate?: string,             // ISO 8601 datetime (delta only)
+ *     partyFilter?: "counterparty" | "internal" (delta only)
+ *   }
+ *   Defaults to DEFAULT_ANALYSIS_FEATURES / full review if omitted.
+ *   Delta reviews require at least one of baselineDate or partyFilter.
  *
  * Rate limiting:
  *   Per-org rate limiting is deferred to Phase 7b. The rate limit config
@@ -49,9 +55,11 @@ import { z } from "zod";
 import { resolveContractAccess } from "@/lib/contract-access";
 import { createChildLogger, LOG_EVENTS } from "@pact/logger";
 import { computeDocVersion, computeTextHash } from "@/lib/ai/hash";
-import { extractForAi } from "@/lib/ai/extract";
+import { extractForAi, annotateDeltaContext } from "@/lib/ai/extract";
 import type { ExtractionContext, RedlineRow, CommentRow } from "@/lib/ai/extract";
 import { getCachedAnalyses, cacheAnalysis } from "@/lib/ai/cache";
+import { computeChangeSummary } from "@/lib/ai/delta-summary";
+import type { ChangeSummary } from "@/lib/ai/schemas";
 import { analyzeContract } from "@/lib/ai/pipeline";
 import {
   AI_SIZE_LIMITS,
@@ -71,12 +79,25 @@ type Params = { params: Promise<{ contractId: string }> };
 
 // ─── Request Schema ──────────────────────────────────────────────────────────
 
-const analyzeRequestSchema = z.object({
-  features: z
-    .array(z.enum(AI_FEATURE_TYPES as unknown as [string, ...string[]]))
-    .min(1)
-    .optional(),
-});
+const analyzeRequestSchema = z
+  .object({
+    features: z
+      .array(z.enum(AI_FEATURE_TYPES as unknown as [string, ...string[]]))
+      .min(1)
+      .optional(),
+    analysisType: z.enum(["full", "delta"]).default("full"),
+    baselineDate: z.string().datetime().optional(),
+    partyFilter: z.enum(["counterparty", "internal"]).optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.analysisType === "delta") {
+        return data.baselineDate !== undefined || data.partyFilter !== undefined;
+      }
+      return true;
+    },
+    { message: "Delta review requires at least one of baselineDate or partyFilter" },
+  );
 
 // ─── POST ────────────────────────────────────────────────────────────────────
 
@@ -119,6 +140,29 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const requestedFeatures = (parsed.data.features ?? DEFAULT_ANALYSIS_FEATURES) as AiFeatureType[];
   const callerParty = context.party;
+  const isDelta = parsed.data.analysisType === "delta";
+
+  // ── Delta-specific validation ──────────────────────────────────────────────
+  if (isDelta) {
+    // Validate baselineDate is not in the future.
+    if (parsed.data.baselineDate) {
+      const baselineDate = new Date(parsed.data.baselineDate);
+      if (baselineDate > new Date()) {
+        return NextResponse.json(
+          { error: "baselineDate cannot be in the future" },
+          { status: 400 },
+        );
+      }
+    }
+
+    // Validate partyMap exists when partyFilter is requested.
+    if (parsed.data.partyFilter && !context.contract.partyMap) {
+      return NextResponse.json(
+        { error: "Classify authors first — party map is required for party-filtered delta reviews" },
+        { status: 400 },
+      );
+    }
+  }
 
   // A/B test flags for latency benchmarking. TODO: Remove after tuning.
   const sp = request.nextUrl.searchParams;
@@ -210,6 +254,18 @@ export async function POST(request: NextRequest, { params }: Params) {
   const docVersion = computeDocVersion(tiptapJson, redlineStates);
   const textHash = computeTextHash(tiptapJson, redlineStates);
   mark("3_compute_hash");
+
+  // ── 3b. Compute change summary for delta reviews ─────────────────────────
+
+  let changeSummary: ChangeSummary | undefined;
+  if (isDelta) {
+    changeSummary = await computeChangeSummary(contractId, {
+      ...(parsed.data.baselineDate ? { baselineDate: new Date(parsed.data.baselineDate) } : {}),
+      ...(parsed.data.partyFilter ? { partyFilter: parsed.data.partyFilter } : {}),
+      ...(context.contract.partyMap ? { partyMap: context.contract.partyMap as Record<string, string> } : {}),
+    });
+    mark("3b_compute_change_summary");
+  }
 
   // ── 4. Check cache ──────────────────────────────────────────────────────────
 
@@ -323,8 +379,37 @@ export async function POST(request: NextRequest, { params }: Params) {
     contractType: (context.contract.contractType as string | null) ?? null,
   };
 
-  const { markdown, metadata, anchorMap } = extractForAi(tiptapJson, extractionContext);
+  const { markdown: rawMarkdown, metadata, anchorMap } = extractForAi(tiptapJson, extractionContext);
   mark("5_extract_markdown");
+
+  // ── 5a. Annotate delta context ─────────────────────────────────────────────
+  // For delta reviews, wrap matching [INSERTED]/[DELETED]/[COMMENT] blocks with
+  // [DELTA] tags so Claude knows which changes to focus on.
+  let markdown = rawMarkdown;
+  if (isDelta) {
+    markdown = annotateDeltaContext(
+      rawMarkdown,
+      allRedlines.map((r) => ({
+        id: r.id,
+        authorDisplayName: r.authorDisplayName,
+        createdAt: r.createdAt,
+        markId: r.markId,
+      })),
+      allComments.map((c) => ({
+        id: c.id,
+        authorDisplayName: c.authorDisplayName,
+        createdAt: c.createdAt,
+      })),
+      {
+        ...(parsed.data.partyFilter ? { partyFilter: parsed.data.partyFilter } : {}),
+        ...(parsed.data.baselineDate ? { baselineDate: new Date(parsed.data.baselineDate) } : {}),
+        ...(context.contract.partyMap
+          ? { partyMap: context.contract.partyMap as Record<string, "internal" | "counterparty"> }
+          : {}),
+      },
+    );
+    mark("5a_annotate_delta");
+  }
 
   // Include anchorMap in response when review or pre_signing feature is requested
   const includeAnchors =
@@ -387,6 +472,12 @@ export async function POST(request: NextRequest, { params }: Params) {
     docVersion,
     markdownChars: markdown.length,
     skipStructuredOutput,
+    ...(isDelta ? {
+      analysisType: "delta",
+      partyFilter: parsed.data.partyFilter,
+      baselineDate: parsed.data.baselineDate,
+      changeSummary,
+    } : {}),
   });
 
   // ── 6a. Run inline features on Vercel (fast features like triage) ─────────
@@ -423,6 +514,18 @@ export async function POST(request: NextRequest, { params }: Params) {
       ...(overrideBudgetTokens !== undefined ? { overrideBudgetTokens } : {}),
       ...(overrideEffort ? { overrideEffort } : {}),
       ...(disableThinking ? { disableThinking: true } : {}),
+      // Delta fields — passed through to the prompt builder for delta reviews.
+      ...(isDelta
+        ? {
+            analysisType: "delta" as const,
+            ...(parsed.data.partyFilter ? { partyFilter: parsed.data.partyFilter } : {}),
+            ...(parsed.data.baselineDate ? { baselineDate: new Date(parsed.data.baselineDate) } : {}),
+            ...(changeSummary ? { changeSummary } : {}),
+            ...(context.contract.partyMap
+              ? { partyMap: context.contract.partyMap as Record<string, "internal" | "counterparty"> }
+              : {}),
+          }
+        : {}),
     });
 
     mark("6a_inline_done");
@@ -438,6 +541,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         durationMs: r.durationMs,
         triggeredBy: context.session.user.id,
         textHash,
+        analysisType: parsed.data.analysisType,
       }).catch((err) => {
         log.error({
           event: "ai.analyze.cache_write_failed",
@@ -483,6 +587,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       errors: inlineErrors,
       ...(includeAnchors ? { anchorMap } : {}),
       ...(sizeWarning ? { warning: sizeWarning } : {}),
+      ...(changeSummary ? { changeSummary } : {}),
     });
   }
 
@@ -490,15 +595,18 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   // Deduplication: check for existing pending/processing job for the same
   // (contractId, docVersion, party). Return existing jobId if found.
-  const existingJob = await db.query.aiJobs.findFirst({
-    where: and(
-      eq(aiJobs.contractId, contractId),
-      eq(aiJobs.docVersion, docVersion),
-      eq(aiJobs.party, callerParty),
-      inArray(aiJobs.status, ["pending", "processing"]),
-    ),
-    orderBy: desc(aiJobs.createdAt),
-  });
+  // Skip dedup for delta reviews — each has unique baseline/filters.
+  const existingJob = isDelta
+    ? null
+    : await db.query.aiJobs.findFirst({
+        where: and(
+          eq(aiJobs.contractId, contractId),
+          eq(aiJobs.docVersion, docVersion),
+          eq(aiJobs.party, callerParty),
+          inArray(aiJobs.status, ["pending", "processing"]),
+        ),
+        orderBy: desc(aiJobs.createdAt),
+      });
 
   if (existingJob) {
     log.info({
@@ -517,6 +625,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         errors: inlineErrors,
         ...(includeAnchors ? { anchorMap } : {}),
         ...(sizeWarning ? { warning: sizeWarning } : {}),
+        ...(changeSummary ? { changeSummary } : {}),
       },
       { status: 202 },
     );
@@ -530,6 +639,19 @@ export async function POST(request: NextRequest, { params }: Params) {
     callerParty,
     ...(contractPartyNames ? { partyNames: contractPartyNames } : {}),
     ...(definedTerms ? { definedTerms } : {}),
+    // Delta fields — adds [DELTA REVIEW INSTRUCTIONS] to user message
+    // while keeping system prompt stable for Anthropic prompt caching.
+    ...(isDelta
+      ? {
+          delta: {
+            ...(parsed.data.partyFilter ? { partyFilter: parsed.data.partyFilter } : {}),
+            ...(parsed.data.baselineDate ? { baselineDate: new Date(parsed.data.baselineDate) } : {}),
+            ...(context.contract.partyMap
+              ? { partyMap: context.contract.partyMap as Record<string, "internal" | "counterparty"> }
+              : {}),
+          },
+        }
+      : {}),
   });
 
   const model = AI_MODELS["review"];
@@ -601,6 +723,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         errors: inlineErrors,
         ...(includeAnchors ? { anchorMap } : {}),
         ...(sizeWarning ? { warning: sizeWarning } : {}),
+        ...(changeSummary ? { changeSummary } : {}),
       },
       { status: 202 },
     );

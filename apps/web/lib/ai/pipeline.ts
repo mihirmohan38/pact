@@ -45,7 +45,7 @@
 //   - Partial results: a failure in one feature doesn't block others
 
 import Anthropic from "@anthropic-ai/sdk";
-import { aiResultSchemas, aiJsonSchemas, aiStructuredOutputTransforms } from "./schemas";
+import { aiResultSchemas, aiJsonSchemas, aiStructuredOutputTransforms, type ChangeSummary } from "./schemas";
 import { AI_MODELS, AI_MAX_TOKENS, AI_THINKING_CONFIG, AI_EFFORT_CONFIG } from "./config";
 import type { AiFeatureType } from "@pact/db";
 import { buildTriagePrompt } from "./prompts/triage";
@@ -79,6 +79,16 @@ export interface AnalysisRequest {
     internal: string;
     counterparty: string;
   };
+  /** Whether this is a full analysis or a delta (changes-only) review. Defaults to "full". */
+  analysisType?: "full" | "delta";
+  /** For delta reviews: only analyze changes after this date */
+  baselineDate?: Date;
+  /** For delta reviews: scope findings to one party's changes */
+  partyFilter?: "counterparty" | "internal";
+  /** For delta reviews: summary of what changed since baseline */
+  changeSummary?: ChangeSummary;
+  /** Maps party display names to their role — used by delta review for party scoping */
+  partyMap?: Record<string, "internal" | "counterparty">;
   /** Skip structured output grammar constraint (for A/B testing latency).
    *  When true, falls back to the retry path even for features with JSON schemas.
    *  TODO: Remove once structured output performance is evaluated. */
@@ -134,6 +144,17 @@ function getPrompt(
         callerParty: request.callerParty,
         ...(request.partyNames ? { partyNames: request.partyNames } : {}),
         ...(request.definedTerms ? { definedTerms: request.definedTerms } : {}),
+        // Pass delta config when this is a delta review — adds [DELTA REVIEW
+        // INSTRUCTIONS] to the user message while keeping system prompt stable.
+        ...(request.analysisType === "delta"
+          ? {
+              delta: {
+                ...(request.partyFilter ? { partyFilter: request.partyFilter } : {}),
+                ...(request.baselineDate ? { baselineDate: request.baselineDate } : {}),
+                ...(request.partyMap ? { partyMap: request.partyMap } : {}),
+              },
+            }
+          : {}),
       });
     case "pre_signing":
       return buildPreSigningPrompt({

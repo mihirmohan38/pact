@@ -39,6 +39,14 @@ export interface ReviewPromptInput {
     internal: string;
     counterparty: string;
   };
+  /** Delta review configuration — when present, adds delta-specific instructions
+   *  to the user message (not system prompt, to keep system prompt stable for caching). */
+  delta?: {
+    partyFilter?: "counterparty" | "internal";
+    baselineDate?: Date;
+    /** Maps author display names → party role */
+    partyMap?: Record<string, "internal" | "counterparty">;
+  };
 }
 
 // ─── System Prompt ──────────────────────────────────────────────────────────────
@@ -311,6 +319,55 @@ Before outputting JSON, verify:
 6. customerData is set to true for ALL findings involving personal/customer data.
 7. escalateTo is an empty array unless the finding genuinely needs specialist review.`;
 
+// ─── Delta Instruction Block ─────────────────────────────────────────────────
+
+/**
+ * Build the delta review instruction block to append to the user message.
+ *
+ * Added to the USER message (not system prompt) to keep the system prompt
+ * stable for Anthropic prompt caching. The system prompt is the same for
+ * full and delta reviews.
+ */
+function buildDeltaInstructions(delta: NonNullable<ReviewPromptInput["delta"]>): string {
+  const lines: string[] = [];
+  lines.push("");
+  lines.push("[DELTA REVIEW INSTRUCTIONS]");
+  lines.push("This is a delta review. Changes marked with [DELTA] tags are the focus of this review.");
+  lines.push("");
+
+  if (delta.partyFilter) {
+    const partyLabel = delta.partyFilter === "counterparty" ? "counterparty" : "internal";
+    lines.push(`PARTY FILTER: Focus on changes made by ${partyLabel} authors.`);
+    lines.push("The user has already reviewed their own team's work. They need your analysis of what");
+    lines.push("the other side changed and why it matters.");
+    lines.push("");
+  }
+
+  if (delta.baselineDate) {
+    const dateStr = delta.baselineDate.toISOString().split("T")[0];
+    lines.push(`TIME FILTER: Focus on changes made after ${dateStr}.`);
+    lines.push("Changes before this date have been reviewed and accepted.");
+    lines.push("");
+  }
+
+  lines.push("YOUR TASK:");
+  lines.push("1. Read the FULL contract for context.");
+  lines.push("2. Produce findings ONLY for changes marked with [DELTA] tags.");
+  lines.push("3. If a [DELTA] change makes an unmarked clause newly risky, flag it as an interaction effect.");
+  lines.push("4. Do NOT re-flag issues in unmarked text unless a [DELTA] change directly affects them.");
+
+  if (delta.partyMap && Object.keys(delta.partyMap).length > 0) {
+    lines.push("");
+    lines.push("PARTY CONTEXT:");
+    for (const [name, role] of Object.entries(delta.partyMap)) {
+      lines.push(`  ${name} = ${role}`);
+    }
+  }
+
+  lines.push("[/DELTA REVIEW INSTRUCTIONS]");
+  return lines.join("\n");
+}
+
 // ─── Prompt Builder ────────────────────────────────────────────────────────────
 
 /**
@@ -319,6 +376,9 @@ Before outputting JSON, verify:
  * System prompt: Role, analysis framework, finding instructions, output schema.
  * User message: Contract at TOP, context at BOTTOM (Anthropic long-context
  * best practice — put the document first, then instructions).
+ *
+ * For delta reviews: appends [DELTA REVIEW INSTRUCTIONS] to the user message.
+ * System prompt stays identical to full reviews (stable for caching).
  */
 export function buildReviewPrompt(input: ReviewPromptInput): {
   system: string;
@@ -330,6 +390,7 @@ export function buildReviewPrompt(input: ReviewPromptInput): {
     callerParty,
     partyNames,
     definedTerms,
+    delta,
   } = input;
 
   const internalName = partyNames?.internal ?? "Your organization";
@@ -344,6 +405,12 @@ export function buildReviewPrompt(input: ReviewPromptInput): {
       ? `\nDefined terms: "${definedTerms.internal}" = ${internalName}, "${definedTerms.counterparty}" = ${counterpartyName}.`
       : "";
 
+  const deltaBlock = delta ? buildDeltaInstructions(delta) : "";
+
+  const instruction = delta
+    ? "Analyze the [DELTA]-marked changes in this contract. For each delta change that has an issue, produce a finding with specific replacement language anchored to exact paragraph markers. Focus only on [DELTA] changes and their interaction effects."
+    : "Analyze this contract thoroughly from start to finish. For each clause that has an issue, produce a finding with specific replacement language anchored to exact paragraph markers. Skip clauses that are acceptable — output only findings.";
+
   const user = `<contract>
 ${markdown}
 </contract>
@@ -354,8 +421,8 @@ Counterparty: ${counterpartyName}${definedTermLine}
 ${contractTypeHint}
 Document statistics: ${metadata.wordCount} words, ${metadata.clauseCount} clauses, ${metadata.redlineCount} tracked changes, ${metadata.commentCount} comments
 </context>
-
-Analyze this contract thoroughly from start to finish. For each clause that has an issue, produce a finding with specific replacement language anchored to exact paragraph markers. Skip clauses that are acceptable — output only findings.`;
+${deltaBlock}
+${instruction}`;
 
   return { system: SYSTEM_PROMPT, user };
 }

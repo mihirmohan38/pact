@@ -96,6 +96,21 @@ interface AnchorState {
   textOffset: number;
 }
 
+/**
+ * Filter parameters for delta review extraction.
+ * When provided to the extractor, only content matching these filters
+ * is included in the extraction — enabling scoped AI analysis of
+ * specific party's changes since a baseline date.
+ */
+export interface DeltaFilter {
+  /** Scope findings to one party's changes */
+  partyFilter?: "counterparty" | "internal";
+  /** Only analyze changes after this date */
+  baselineDate?: Date;
+  /** Maps party display names to their role — used for party scoping */
+  partyMap?: Record<string, "internal" | "counterparty">;
+}
+
 export interface ExtractionResult {
   /** The full structured Markdown sent to Claude */
   markdown: string;
@@ -784,4 +799,180 @@ export function extractForAi(
     },
     anchorMap: anchorState.anchorMap,
   };
+}
+
+// ─── Delta Context Annotation ───────────────────────────────────────────────
+
+/**
+ * Input row shape for delta filtering — minimal fields needed to determine
+ * whether a redline matches the delta filter. Kept separate from RedlineRow
+ * to avoid coupling the delta logic to the full DB row shape.
+ */
+export interface DeltaRedlineInput {
+  id: string;
+  authorDisplayName: string | null;
+  createdAt: Date | null;
+  /** markId is the UUID from the Tiptap mark — used to find the redline in markdown */
+  markId?: string;
+}
+
+export interface DeltaCommentInput {
+  id: string;
+  authorDisplayName: string | null;
+  createdAt: Date | null;
+}
+
+/**
+ * Annotate extracted markdown with [DELTA] wrappers around changes that match
+ * the delta filter, and prepend a summary context block.
+ *
+ * This is a post-processing step run AFTER extractForAi(). The markdown already
+ * contains `[INSERTED id="..." ...]...[/INSERTED]` and `[DELETED id="..." ...]...[/DELETED]`
+ * tags. We:
+ *   1. Determine which redlines/comments match the delta filter
+ *   2. Wrap matching `[INSERTED ...]...[/INSERTED]` and `[DELETED ...]...[/DELETED]` blocks
+ *      with `[DELTA]...[/DELTA]` tags so Claude knows which changes to focus on
+ *   3. Wrap matching `[COMMENT ...]...[/COMMENT]` blocks with `[DELTA]...[/DELTA]`
+ *   4. Prepend a `[DELTA CONTEXT]...[/DELTA CONTEXT]` summary block
+ *
+ * A change matches the filter when ALL active conditions are true:
+ *   - partyFilter set → author's party (from partyMap) matches partyFilter
+ *   - baselineDate set → change.createdAt >= baselineDate (null createdAt → include)
+ *   - Both set → both conditions must be true
+ *
+ * @param markdown - The full structured markdown from extractForAi()
+ * @param redlines - Redline rows with id, author, and createdAt for filtering
+ * @param comments - Comment rows with id, author, and createdAt for filtering
+ * @param filter - Delta filter criteria (partyFilter, baselineDate, partyMap)
+ * @returns Annotated markdown with [DELTA] wrappers and context block
+ */
+export function annotateDeltaContext(
+  markdown: string,
+  redlines: DeltaRedlineInput[],
+  comments: DeltaCommentInput[],
+  filter: DeltaFilter,
+): string {
+  const { partyFilter, baselineDate, partyMap } = filter;
+
+  // ── Determine which changes match the filter ─────────────────────────────
+
+  function matchesFilter(
+    authorDisplayName: string | null,
+    createdAt: Date | null,
+  ): boolean {
+    // Party filter: resolve author → party via partyMap
+    if (partyFilter && partyMap) {
+      if (!authorDisplayName) return false;
+      const authorParty = partyMap[authorDisplayName];
+      if (authorParty !== partyFilter) return false;
+    }
+
+    // Time filter: include if createdAt >= baselineDate (null createdAt → include)
+    if (baselineDate) {
+      if (createdAt !== null && createdAt < baselineDate) return false;
+    }
+
+    return true;
+  }
+
+  // Build sets of matching IDs for fast lookup during regex replacement.
+  // For redlines, we use markId (the ID in the markdown tags).
+  const matchingRedlineMarkIds = new Set<string>();
+  const matchingRedlineAuthors = new Set<string>();
+  for (const r of redlines) {
+    if (matchesFilter(r.authorDisplayName, r.createdAt)) {
+      const markId = r.markId ?? r.id;
+      matchingRedlineMarkIds.add(markId);
+      if (r.authorDisplayName) matchingRedlineAuthors.add(r.authorDisplayName);
+    }
+  }
+
+  const matchingCommentAuthors = new Set<string>();
+  let matchingCommentCount = 0;
+  for (const c of comments) {
+    if (matchesFilter(c.authorDisplayName, c.createdAt)) {
+      matchingCommentCount++;
+      if (c.authorDisplayName) matchingCommentAuthors.add(c.authorDisplayName);
+    }
+  }
+
+  // ── Wrap matching redlines with [DELTA] tags ─────────────────────────────
+
+  // Match [INSERTED id="<markId>" ...] or [DELETED id="<markId>" ...] blocks.
+  // The id attribute is always the first thing after the tag name.
+  let annotated = markdown.replace(
+    /\[(INSERTED|DELETED) id="([^"]+)"([^\]]*)\]([\s\S]*?)\[\/\1\]/g,
+    (fullMatch, tag, markId, rest, content) => {
+      if (matchingRedlineMarkIds.has(markId)) {
+        return `[DELTA][${tag} id="${markId}"${rest}]${content}[/${tag}][/DELTA]`;
+      }
+      return fullMatch;
+    },
+  );
+
+  // ── Wrap matching comments with [DELTA] tags ─────────────────────────────
+  // Comments use author name for matching since comment IDs aren't in the
+  // markdown extraction (comments are identified by their anchor mark, not
+  // their DB id).
+
+  if (matchingCommentCount > 0) {
+    // Build set of matching comment author names for regex matching.
+    // Match [COMMENT by AuthorName ...] blocks — wrap if author matches.
+    const matchingCommentAuthorNames = new Set<string>();
+    for (const c of comments) {
+      if (matchesFilter(c.authorDisplayName, c.createdAt) && c.authorDisplayName) {
+        matchingCommentAuthorNames.add(c.authorDisplayName);
+      }
+    }
+
+    annotated = annotated.replace(
+      /\[COMMENT by ([^\(]+)\(([^\)]+)\)[^\]]*\][\s\S]*?\[\/COMMENT\]/g,
+      (fullMatch, authorRaw) => {
+        const author = authorRaw.trim();
+        if (matchingCommentAuthorNames.has(author)) {
+          return `[DELTA]${fullMatch}[/DELTA]`;
+        }
+        return fullMatch;
+      },
+    );
+  }
+
+  // ── Build context summary block ──────────────────────────────────────────
+
+  const contextLines: string[] = [];
+  contextLines.push("[DELTA CONTEXT]");
+
+  // Build filter description
+  const filterParts: string[] = [];
+  if (partyFilter) {
+    filterParts.push(`${partyFilter} changes`);
+  }
+  if (baselineDate) {
+    filterParts.push(`since ${baselineDate.toISOString().split("T")[0]}`);
+  }
+  if (filterParts.length > 0) {
+    contextLines.push(`Filter: ${filterParts.join(" ")}`);
+  }
+
+  // Matching change counts
+  contextLines.push(
+    `Matching changes: ${matchingRedlineMarkIds.size} redline${matchingRedlineMarkIds.size !== 1 ? "s" : ""}, ` +
+    `${matchingCommentCount} comment${matchingCommentCount !== 1 ? "s" : ""}`,
+  );
+
+  // List matching authors by party
+  if (partyFilter) {
+    const allAuthors = new Set(
+      Array.from(matchingRedlineAuthors).concat(Array.from(matchingCommentAuthors)),
+    );
+    if (allAuthors.size > 0) {
+      const partyLabel = partyFilter === "counterparty" ? "Counterparty" : "Internal";
+      contextLines.push(`${partyLabel} authors: ${Array.from(allAuthors).join(", ")}`);
+    }
+  }
+
+  contextLines.push("[/DELTA CONTEXT]");
+  contextLines.push("");
+
+  return contextLines.join("\n") + annotated;
 }

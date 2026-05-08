@@ -32,6 +32,7 @@ function makeFinding(anchorId: string, category: "risk" | "one_sided" | "vague" 
     suggestedLanguage: "Suggested text",
     currentLanguage: "Current text",
     insertAfter: null,
+    linkedMarkId: null,
   } as ReviewFinding;
 }
 

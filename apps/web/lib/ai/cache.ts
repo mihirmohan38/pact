@@ -8,9 +8,9 @@
 //     statuses change. No explicit invalidation needed.
 //   - Old rows remain (useful for analytics) but are never served once
 //     the document changes. Cleanup is a future concern.
-//   - Upsert uses ON CONFLICT DO NOTHING to handle the rare concurrent
-//     analysis race condition: if two users trigger analysis simultaneously,
-//     one write wins and the other is a no-op.
+//   - Full reviews: check-then-insert to avoid duplicates for the same
+//     cache key. Small race window is harmless (UI picks latest row).
+//   - Delta reviews: always insert (each has unique baseline/filters).
 //
 // Staleness fallback:
 //   When exact docVersion match fails, getCachedAnalyses falls back to the
@@ -161,9 +161,14 @@ function rowToCachedAnalysis(
 /**
  * Cache a single feature result.
  *
- * Uses ON CONFLICT DO NOTHING to handle the race condition where two
- * concurrent requests both compute the same result. The first write wins;
- * the second is silently dropped (the data is identical anyway).
+ * Behaviour depends on analysisType (defaults to 'full'):
+ *   - 'full': Check-then-insert. If a row already exists for the same
+ *     (contractId, docVersion, feature, party, analysisType='full'), skip
+ *     the insert to avoid duplicates. Two concurrent full reviews for the
+ *     same docVersion may both insert (race window is small and harmless —
+ *     the UI always picks the latest row).
+ *   - 'delta': Always insert. Each delta review has a unique baseline/filter
+ *     combination, so duplicates are not a concern.
  */
 export async function cacheAnalysis(
   contractId: string,
@@ -178,8 +183,34 @@ export async function cacheAnalysis(
     durationMs: number;
     triggeredBy: string;
     textHash: string;
+    analysisType?: "full" | "delta";
   }
 ): Promise<void> {
+  const analysisType = featureResult.analysisType ?? "full";
+
+  // For full reviews, skip if a row already exists for this exact cache key.
+  // This replaces the old ON CONFLICT DO NOTHING that relied on a unique
+  // constraint which no longer exists.
+  if (analysisType === "full") {
+    const existing = await db
+      .select({ id: contractAiAnalyses.id })
+      .from(contractAiAnalyses)
+      .where(
+        and(
+          eq(contractAiAnalyses.contractId, contractId),
+          eq(contractAiAnalyses.docVersion, docVersion),
+          eq(contractAiAnalyses.feature, featureResult.feature),
+          eq(contractAiAnalyses.party, party),
+          eq(contractAiAnalyses.analysisType, "full"),
+        )
+      )
+      .limit(1);
+
+    if (existing.length > 0) {
+      return; // Already cached — skip duplicate insert.
+    }
+  }
+
   await db
     .insert(contractAiAnalyses)
     .values({
@@ -194,8 +225,8 @@ export async function cacheAnalysis(
       durationMs: featureResult.durationMs,
       triggeredBy: featureResult.triggeredBy,
       textHash: featureResult.textHash,
-    })
-    .onConflictDoNothing();
+      analysisType,
+    });
 }
 
 // ─── Finding Actions ────────────────────────────────────────────────────────────

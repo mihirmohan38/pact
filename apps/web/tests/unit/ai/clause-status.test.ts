@@ -26,6 +26,7 @@ function makeFinding(overrides: Partial<ReviewFinding> & { anchorId: string }): 
     currentLanguage: "current text",
     suggestedLanguage: "suggested text",
     insertAfter: null,
+    linkedMarkId: null,
     ...overrides,
   };
 }

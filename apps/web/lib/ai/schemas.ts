@@ -29,6 +29,33 @@ const clauseRefSchema = z.object({
   startText: z.string(),
 });
 
+// ─── Delta Review ───────────────────────────────────────────────────────────────
+
+/**
+ * Change summary — stored on delta analysis rows.
+ * Captures the scope of changes between the baseline and current version
+ * so the UI can display "X redlines added, Y comments, Z words changed".
+ */
+export const changeSummarySchema = z.object({
+  redlinesAdded: z.number().int().nonnegative(),
+  commentsAdded: z.number().int().nonnegative(),
+  wordsChanged: z.number().int().nonnegative(),
+});
+
+export type ChangeSummary = z.infer<typeof changeSummarySchema>;
+
+/**
+ * Party map — stored on contracts table.
+ * Maps party display names (e.g. "Acme Corp") to their role in the contract.
+ * Used by delta review to scope findings to a specific party's changes.
+ */
+export const partyMapSchema = z.record(
+  z.string(),
+  z.enum(["internal", "counterparty"]),
+);
+
+export type PartyMap = z.infer<typeof partyMapSchema>;
+
 // ─── F1: Redline Triage ─────────────────────────────────────────────────────────
 
 const triageItemSchema = z.object({
@@ -259,6 +286,12 @@ const reviewFindingBase = {
   customerData: z.boolean(),
   /** Teams needing specialist review */
   escalateTo: escalateToSchema,
+  /**
+   * UUID of the redline or comment mark this finding references.
+   * Post-processed after Claude returns — Claude doesn't know mark UUIDs.
+   * Null for findings that don't map to a specific mark (e.g. missing clauses).
+   */
+  linkedMarkId: z.string().nullable().default(null),
 };
 
 /**
@@ -380,6 +413,9 @@ export function migrateReviewResult(raw: unknown): unknown {
       if (!("escalateTo" in findingRest)) {
         findingRest.escalateTo = [];
       }
+      if (!("linkedMarkId" in findingRest)) {
+        findingRest.linkedMarkId = null;
+      }
 
       return findingRest;
     });
@@ -496,6 +532,9 @@ export function transformReviewResult(
       currentLanguage: f.category === "missing" ? null : f.currentLanguage,
       suggestedLanguage: f.category === "delete" ? null : f.suggestedLanguage,
       insertAfter: f.category === "missing" ? f.insertAfter : null,
+      // Post-processed field — Claude doesn't produce this; defaults to null.
+      // Populated later by delta review linking logic.
+      linkedMarkId: null,
     })),
   };
 }
