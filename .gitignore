@@ -23,6 +23,9 @@ coverage
 playwright-report
 test-results
 
+# TypeScript build artifacts
+*.tsbuildinfo
+
 # OS
 .DS_Store
 .idea

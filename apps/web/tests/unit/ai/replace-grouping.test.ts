@@ -34,6 +34,7 @@ function makeRedline(overrides: Partial<Redline> = {}): Redline {
     authorDisplayName: "Alice",
     party: "internal",
     status: "pending",
+    source: "manual",
     originalText: null,
     proposedText: "New clause text here",
     resolvedBy: null,
