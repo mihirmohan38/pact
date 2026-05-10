@@ -98,6 +98,9 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Same as the e2e job: pgvector image needs the extension enabled
+      # before any migration that uses vector() can apply.
+      - run: psql "$DATABASE_URL" -c "CREATE EXTENSION IF NOT EXISTS vector"
       - run: pnpm turbo test:integration
 
   # ── Job 5: E2E Tests (merge to master only, ~10-15min) ─────────────────────
@@ -132,6 +135,10 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The pgvector image ships the extension binaries but doesn't auto-enable
+      # it. Migration 0000 references vector(1536), so the first apply fails
+      # without this. Equivalent to the one-time setup done on prod Supabase.
+      - run: psql "$DATABASE_URL" -c "CREATE EXTENSION IF NOT EXISTS vector"
       # Apply migrations against the ephemeral pact DB so the app server has
       # a real schema to query. Drizzle reads DATABASE_URL when
       # DATABASE_DIRECT_URL is unset (drizzle.config.ts), so no extra env.
