@@ -132,6 +132,10 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Apply migrations against the ephemeral pact DB so the app server has
+      # a real schema to query. Drizzle reads DATABASE_URL when
+      # DATABASE_DIRECT_URL is unset (drizzle.config.ts), so no extra env.
+      - run: pnpm db:migrate
       - run: pnpm --filter @pact/web exec playwright install chromium --with-deps
       - run: pnpm turbo build
       - run: pnpm turbo test:e2e
