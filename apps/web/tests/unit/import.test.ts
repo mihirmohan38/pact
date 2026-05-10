@@ -19,7 +19,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { DocxImporter } from "../../lib/docx-importer";
 
@@ -1440,10 +1440,20 @@ describe("DocxImporter — table paragraph index alignment", () => {
 });
 
 // ─── Wise fixture path (page breaks, tabs, default spacing) ───────────────────
+//
+// The Wise contract is copyrighted, so we don't check it into the repo. These
+// three tests are author-run, not CI-run: they execute when the fixture exists
+// on the local machine and skip otherwise. CI never had this file, so leaving
+// them unconditional broke the unit-tests job → migrate-prod got skipped.
+//
+// Override path with WISE_FIXTURE_PATH env var if your copy lives elsewhere.
 
 const WISE_FIXTURE_PATH = resolve(
-  "/Users/mihir/Downloads/Wise - Cash Funds Services Agreement - DRAFT.docx"
+  process.env.WISE_FIXTURE_PATH ??
+    `${process.env.HOME ?? ""}/Downloads/Wise - Cash Funds Services Agreement - DRAFT.docx`
 );
+const WISE_FIXTURE_PRESENT = existsSync(WISE_FIXTURE_PATH);
+const itWise = WISE_FIXTURE_PRESENT ? it : it.skip;
 
 // ─── Tests: page break detection (FIX 1) ─────────────────────────────────────
 
@@ -1512,7 +1522,7 @@ describe("DocxImporter — page break detection", () => {
     expect(blocks[2]!.attrs?.pageBreak).toBe("before");
   });
 
-  it("detects page breaks in the Wise fixture", async () => {
+  itWise("detects page breaks in the Wise fixture", async () => {
     const buffer = readFileSync(WISE_FIXTURE_PATH);
     const result = await importer.import(buffer);
     const blocks = findAllBlocks(result.content as TiptapNode);
@@ -1609,7 +1619,7 @@ describe("DocxImporter — tab character handling", () => {
     expect(paraContent[0]!.type).toBe("tab");
   });
 
-  it("Wise fixture contains tab nodes", async () => {
+  itWise("Wise fixture contains tab nodes", async () => {
     const buffer = readFileSync(WISE_FIXTURE_PATH);
     const result = await importer.import(buffer);
     const tabNodes = findNodes(result.content as TiptapNode, "tab");
@@ -1697,7 +1707,7 @@ describe("DocxImporter — default paragraph spacing from docDefaults", () => {
     expect(blocks[0]!.attrs?.spacingAfter).toBeUndefined();
   });
 
-  it("Wise fixture paragraphs have spacing attrs from doc defaults", async () => {
+  itWise("Wise fixture paragraphs have spacing attrs from doc defaults", async () => {
     const buffer = readFileSync(WISE_FIXTURE_PATH);
     const result = await importer.import(buffer);
     const blocks = findAllBlocks(result.content as TiptapNode);
