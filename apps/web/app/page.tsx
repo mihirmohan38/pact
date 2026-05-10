@@ -1,23 +1,19 @@
 /**
  * Landing page — root route, publicly accessible.
  *
- * Always visible regardless of auth state. Authenticated users can browse
- * the landing page; clicking "Sign in" will redirect to the dashboard.
- *
- * Copy strategy: Lead with emotional pain (dread), show social proof,
- * diagnose the problem (the cycle), demonstrate the solution (3 pillars),
- * make personas feel seen, handle objections (FAQ), convert (CTA).
+ * Targeted at BD/commercial leads and founders who deal with contracts but
+ * aren't lawyers. Hook: ease of contract review. Moat (deeper in the page):
+ * institutional negotiation memory.
  *
  * Section flow:
- *   LandingNav    — sticky nav with sign-in + CTA
- *   HeroSection   — pain-first hero with demo + aurora gradient
- *   LogoBand      — social proof marquee + quote
- *   PainSection   — "The Old Way / The Pact Way" contrast
- *   NarrativeSections — 3 pillars (Import+AI, Collaborate, Memory)
- *   PersonaSections   — compact persona strip with glow cards
- *   FAQSection    — 7 questions (accordion)
- *   CTASection    — green full-bleed CTA
- *   LandingFooter — three-column footer
+ *   LandingNav         — sticky nav, primary CTA scrolls to founding-users
+ *   HeroSection        — H1 + body + animated demo (right column)
+ *   FounderStrip       — credibility under the fold (Mihir + 40+ deals)
+ *   ThreeBeatSection   — TODAY / THIS WEEK / OVER TIME teaser cards
+ *   FeatureDeepDives   — three alternating rows expanding each beat
+ *   FoundingUsersCTA   — full-bleed green conversion (50 spots, year free)
+ *   FAQSection         — 5 BD-audience questions
+ *   LandingFooter      — three-column footer
  *
  * Personality layer:
  *   - Paper grain SVG texture overlay (6% opacity, full viewport)
@@ -27,15 +23,15 @@
 
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import { track } from "@/lib/analytics";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { HeroSection } from "@/components/landing/HeroSection";
-import { LogoBand } from "@/components/landing/LogoBand";
-import { PainSection } from "@/components/landing/PainSection";
-import { NarrativeSections } from "@/components/landing/NarrativeSections";
-import { PersonaSections } from "@/components/landing/PersonaSections";
+import { FounderStrip } from "@/components/landing/FounderStrip";
+import { ThreeBeatSection } from "@/components/landing/ThreeBeatSection";
+import { FeatureDeepDives } from "@/components/landing/FeatureDeepDives";
+import { FoundingUsersCTA } from "@/components/landing/FoundingUsersCTA";
 import { FAQSection } from "@/components/landing/FAQSection";
-import { CTASection } from "@/components/landing/CTASection";
 import { LandingFooter } from "@/components/landing/LandingFooter";
 import { AuroraBackground } from "@/components/landing/AuroraBackground";
 
@@ -43,6 +39,10 @@ import { AuroraBackground } from "@/components/landing/AuroraBackground";
 const PAPER_GRAIN_SVG = `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/></filter><rect width='300' height='300' filter='url(%23n)' opacity='0.06'/></svg>")`;
 
 export default function HomePage() {
+  useEffect(() => {
+    track("landing.viewed");
+  }, []);
+
   /** Ink drop — forest green circle expands + fades on click */
   const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     // Skip clicks on interactive elements
@@ -99,12 +99,11 @@ export default function HomePage() {
       <LandingNav />
       <main>
         <HeroSection />
-        <LogoBand />
-        <PainSection />
-        <NarrativeSections />
-        <PersonaSections />
+        <FounderStrip />
+        <ThreeBeatSection />
+        <FeatureDeepDives />
+        <FoundingUsersCTA />
         <FAQSection />
-        <CTASection />
       </main>
       <LandingFooter />
     </div>

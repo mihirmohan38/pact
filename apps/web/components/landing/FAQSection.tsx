@@ -26,24 +26,16 @@ import { ScrollReveal } from "@/components/landing/ScrollReveal";
 
 const FAQS = [
   {
-    q: "What is Pact?",
-    a: "Pact is where your team negotiates contracts. Drop in a .docx, get AI clause-by-clause review, collaborate with internal comments your counterparty never sees, share a link for redlines, and build a negotiation memory that makes every future deal faster.",
+    q: "I\u2019m not a lawyer. Can I still use Pact?",
+    a: "Pact is built for exactly this. Commercial teams, partnerships leads, founders \u2014 anyone who deals with contracts but doesn\u2019t speak legalese. Pact explains every clause in plain English, flags the risks that matter to your business, and tells you what\u2019s normal vs. what\u2019s unusual. You still make the decisions; Pact gives you the confidence to make them.",
   },
   {
     q: "I already use ChatGPT to review contracts. How is this different?",
-    a: "ChatGPT gives you a disconnected list of red flags you have to mentally map back to a 40-page contract. Pact\u2019s findings are anchored to the exact clause \u2014 you see the risk right where the text is. It explains each clause in plain English, suggests specific replacement language, and lets you apply changes as tracked redlines in one click. Plus it remembers how your team handled similar clauses across all your past contracts.",
+    a: "ChatGPT gives you a disconnected list of red flags you have to mentally map back to a 40-page contract. Pact\u2019s findings are anchored to the exact clause \u2014 you see the risk right where the text is. It explains each clause in plain English, suggests specific replacement language, and lets you apply changes as tracked redlines in one click. It also compares versions and tells you what quietly changed since the last draft.",
   },
   {
     q: "Can my counterparty ever see my internal comments?",
     a: "No. This is enforced at the server, not a UI toggle. When a counterparty accesses a shared contract, the server strips all internal-scoped content before the response is sent. The data is physically absent from the payload \u2014 not hidden in the UI, absent from the API response entirely.",
-  },
-  {
-    q: "I\u2019m not a lawyer. Can I still use Pact?",
-    a: "Pact is built for exactly this. Commercial teams, partnerships leads, founders \u2014 anyone who deals with contracts but doesn\u2019t speak legalese. The AI explains every clause in plain English, flags the risks that matter to your business, and tells you what\u2019s normal vs. what\u2019s unusual. You still make the decisions; Pact gives you the confidence to make them.",
-  },
-  {
-    q: "We only have 1\u20132 people on our legal team. Is this overkill?",
-    a: "It\u2019s the opposite \u2014 Pact is specifically designed for teams of 1\u20135. When you don\u2019t have a 30-person legal department, every hour counts. The AI does a first-pass review before you open the contract. Internal stakeholders get notified on the specific clauses they need to review. Your playbook builds itself instead of living in someone\u2019s head.",
   },
   {
     q: "What about security and data privacy?",
@@ -51,7 +43,7 @@ const FAQS = [
   },
   {
     q: "What does it cost?",
-    a: "Pact is free while we\u2019re building in public. We\u2019re working closely with early teams to get the product right before introducing pricing. If you\u2019re using it now, you\u2019re shaping what it becomes.",
+    a: "Pact is free while we\u2019re building in public. We\u2019re working closely with early teams to get the product right before introducing pricing. The first 20 founding users get a free year in exchange for 20 minutes of feedback on a real contract.",
   },
 ];
 

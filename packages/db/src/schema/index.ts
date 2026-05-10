@@ -19,3 +19,4 @@ export * from "./contract-ai-analyses"; // AI analysis cache (per-feature, per-p
 export * from "./ai-jobs";              // Background AI job tracking (batch API)
 export * from "./audit";
 export * from "./waitlist";
+export * from "./founding-users"; // Landing-page early-access cohort (free year for feedback)

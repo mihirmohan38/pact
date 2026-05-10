@@ -17,10 +17,10 @@
 
 "use client";
 
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { HeroDemo } from "@/components/landing/HeroDemo";
 import { TextReveal } from "@/components/landing/TextReveal";
+import { track } from "@/lib/analytics";
 import { useRef, useState, useEffect } from "react";
 
 export function HeroSection() {
@@ -79,7 +79,7 @@ export function HeroSection() {
             {/* H1 — word-by-word reveal with blur dissolve */}
             <div className="mb-6">
               <TextReveal
-                text="Stop dreading"
+                text="Review any contract"
                 as="h1"
                 className="font-serif font-bold leading-[1.05] tracking-[-0.03em]"
                 style={{
@@ -89,7 +89,7 @@ export function HeroSection() {
                 staggerDelay={80}
               />
               <TextReveal
-                text="contract review"
+                text="in 90 seconds."
                 as="h1"
                 className="font-serif font-bold leading-[1.05] tracking-[-0.03em] text-primary"
                 style={{
@@ -111,9 +111,9 @@ export function HeroSection() {
                 transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
               }}
             >
-              Drop your contract. In 90 seconds, every clause is reviewed,
-              every risk is flagged, and your team knows exactly what to do.
-              No legalese decoder ring required.
+              Pact reads the contract, flags the 20% that matters, and lets
+              you suggest redlines inline. No copy-pasting clauses into
+              ChatGPT. No losing the thread.
             </p>
 
             {/* CTAs — slide in with spring */}
@@ -134,8 +134,11 @@ export function HeroSection() {
                   boxShadow: "0 4px 14px rgba(27,67,50,0.12)",
                 }}
               >
-                <Link href="/login">
-                  Review your first contract
+                <a
+                  href="#founding-users"
+                  onClick={() => track("landing.hero_cta_clicked")}
+                >
+                  Try it on a real contract
                   <svg
                     width="16"
                     height="16"
@@ -152,32 +155,13 @@ export function HeroSection() {
                       strokeLinejoin="round"
                     />
                   </svg>
-                </Link>
+                </a>
               </Button>
-
-              <a
-                href="#how-it-works"
-                className="group inline-flex items-center gap-1.5 font-sans text-sm transition-colors duration-150 ease-out hover:text-foreground"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                See how it works
-                <svg
-                  width="14"
-                  height="14"
-                  viewBox="0 0 14 14"
-                  fill="none"
-                  className="transition-transform duration-300 ease-out group-hover:translate-y-0.5"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M3 5.5l4 4 4-4"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </a>
+              {/*
+                Secondary "See how it works" CTA intentionally hidden — the
+                rewrite spec says don't ship a non-functional CTA, and the
+                video asset doesn't exist yet. Re-enable once the demo lands.
+              */}
             </div>
 
             {/* Trust line */}

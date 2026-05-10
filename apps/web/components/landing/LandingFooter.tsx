@@ -22,9 +22,9 @@ const NAV_SECTIONS = [
   {
     title: "Product",
     links: [
-      { label: "How it works", href: "#how-it-works" },
-      { label: "For Legal", href: "#for-legal" },
-      { label: "For Teams", href: "#for-teams" },
+      { label: "What you get", href: "#what-you-get" },
+      { label: "For BD teams", href: "#beat-today" },
+      { label: "Founding users", href: "#founding-users" },
     ],
   },
   {

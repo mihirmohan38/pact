@@ -8,8 +8,8 @@
  *   1. EMPTY      — Empty drop zone: "Drop contract here"
  *   2. DROP       — File icon drops in from above, "Importing..."
  *   3. PARSED     — Document + AI sidebar appear together
- *   4. AML_FLAG   — AI highlights § 2, flags FinCrime review, suggests Gemma
- *   5. ACCEPT_TAG — Cursor accepts → Gemma auto-looped in confirmation
+ *   4. FLAG       — AI highlights § 2 (auto-renewal), flags renewal-window risk, suggests Maya
+ *   5. ACCEPT_TAG — Cursor accepts → Maya auto-looped in confirmation
  *   6. SCROLL     — Document scrolls to § 4 Indemnification
  *   7. INDEM_FLAG — AI: "This indemnity is weighted against you"
  *   8. SUGGEST    — AI suggests replacement language
@@ -20,6 +20,10 @@
  *
  * All transitions use CSS transitions (opacity/transform). The JS timer
  * only advances the stage index — no JS-driven animation frames.
+ *
+ * Note: stage names ("aml-flag", "accept-tag") were kept as-is to avoid
+ * touching every show()/slideIn() reference. Visible copy and personas
+ * are pure BD content.
  */
 
 import { useEffect, useState, useCallback } from "react";
@@ -28,8 +32,8 @@ const STAGES = [
   "empty",       // empty drop zone visible
   "drop",        // file drops in with animation
   "parsed",      // document appears — AI sidebar appears simultaneously
-  "aml-flag",    // AI flags § 2 AML clause, highlights it, suggests Gemma
-  "accept-tag",  // Gemma auto-looped in
+  "aml-flag",    // AI flags § 2 renewal window, highlights it, suggests Maya
+  "accept-tag",  // Maya auto-looped in
   "scroll",      // document scrolls to § 4
   "indem-flag",  // AI: indemnity weighted against you
   "suggest",     // AI suggests replacement
@@ -111,7 +115,7 @@ export function HeroDemo() {
         <span className="size-2.5 rounded-full bg-[#28c840]" />
         <div className="ml-3 flex h-5 flex-1 max-w-xs items-center justify-center rounded border border-border/60 bg-white px-3">
           <span className="font-sans text-[10px] text-muted-foreground">
-            app.pact.legal / contracts / msa-acme-payments
+            app.pact.legal / contracts / msa-northwind
           </span>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
@@ -122,26 +126,31 @@ export function HeroDemo() {
         </div>
       </div>
 
-      {/* ── Toolbar ─────────────────────────────────────────────────────── */}
-      <div className={`flex h-8 items-center gap-0.5 border-b border-border bg-[oklch(0.98_0_0)] px-2 ${fadeIn("parsed")}`}>
-        {["B", "I", "U"].map((f) => (
-          <span key={f} className="flex h-6 w-6 items-center justify-center rounded font-sans text-[11px] font-semibold text-muted-foreground">
-            {f}
+      {/* ── Toolbar — clean icon row, no pseudo-text labels ─────────────── */}
+      <div className={`flex h-8 items-center gap-1 border-b border-border bg-[oklch(0.98_0_0)] px-2 ${fadeIn("parsed")}`}>
+        {/* Bold / Italic / Underline — small svg-ish glyph blocks (no text labels) */}
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground"
+            aria-hidden="true"
+          >
+            <span className="block h-2.5 w-2.5 rounded-sm bg-current opacity-30" />
           </span>
         ))}
         <div className="mx-2 h-4 w-px bg-border" />
-        <span className="flex h-6 w-8 items-center justify-center rounded font-sans text-[11px] text-muted-foreground">H2</span>
+        {/* Heading toggle — generic stripe */}
+        <span className="flex h-6 w-8 items-center justify-center rounded" aria-hidden="true">
+          <span className="block h-0.5 w-4 rounded-sm bg-muted-foreground/40" />
+        </span>
         <div className="ml-auto flex items-center gap-2">
-          <span className={`rounded-md bg-[var(--toolbar-btn-active)] px-2.5 py-1 font-sans text-[10px] font-medium text-primary ${fadeIn("parsed")}`}>
-            AI Active
-          </span>
-          {/* Share / ping button */}
+          {/* Share / ping button — only visible signal in the toolbar */}
           <span className={`flex h-5 items-center rounded-sm border px-2 font-sans text-[10px] font-medium transition-all duration-500 ${
             show("ping")
               ? "border-primary bg-primary text-white scale-105"
               : "border-border bg-white text-primary"
           }`}>
-            {show("ping") ? "Sent!" : "Share"}
+            {show("ping") ? "Sent" : "Share"}
           </span>
         </div>
       </div>
@@ -171,7 +180,7 @@ export function HeroDemo() {
                     <span className="font-sans text-[8px] font-bold text-blue-600">.docx</span>
                   </div>
                   <p className="font-sans text-[11px] font-medium text-foreground">
-                    MSA_ACME_Payments_v3.docx
+                    MSA_Northwind_v3.docx
                   </p>
                 </div>
                 {/* Upload icon — visible before drop */}
@@ -204,37 +213,39 @@ export function HeroDemo() {
             {/* Doc header */}
             <div className={`mb-4 border-b border-border pb-3 ${fadeIn("parsed")}`}>
               <p className="mb-0.5 font-sans text-[9px] uppercase tracking-widest text-muted-foreground">
-                Payment Processing Agreement · ACME Payments ↔ Pact Inc
+                Master Services Agreement · Northwind ↔ Pact Inc
               </p>
               <p className="font-sans text-[10px] text-foreground/30">
                 Last edited by Sarah K. · just now
               </p>
             </div>
 
-            {/* § 2 — AML / Regulatory Compliance — highlights when AI flags it */}
+            {/* § 2 — Term & Auto-Renewal — highlights when AI flags it */}
             <div className={`mb-4 rounded-sm py-2 pl-3 pr-2 transition-all duration-500 ${fadeIn("parsed")} ${
               show("aml-flag") && !show("scroll")
                 ? "border-l-2 border-amber-400 bg-amber-50/60"
                 : ""
             }`}>
               <p className="mb-1.5 font-serif text-[11px] font-semibold text-foreground">
-                § 2. Regulatory Compliance
+                § 2. Term and Auto-Renewal
               </p>
               <p className="font-serif text-[10.5px] leading-[1.65] text-muted-foreground">
-                Processor shall maintain all licenses, registrations, and approvals
-                required under applicable anti-money laundering (AML) and counter-terrorism
-                financing (CTF) regulations in each jurisdiction of operation.
+                This Agreement shall continue for an initial term of two (2) years,
+                renewing automatically for successive one-year periods unless either
+                Party provides written notice of non-renewal at least ninety (90) days
+                prior to the expiration of the then-current term.
               </p>
             </div>
 
-            {/* § 3 — Payment Terms */}
+            {/* § 3 — Fees */}
             <div className={`mb-4 ${fadeIn("parsed")}`}>
               <p className="mb-1.5 font-serif text-[11px] font-semibold text-foreground">
-                § 3. Payment Terms
+                § 3. Fees and Payment
               </p>
               <p className="font-serif text-[10.5px] leading-[1.65] text-muted-foreground">
-                Client shall remit all settlement fees within thirty (30) business
-                days of the monthly reconciliation date.
+                Customer shall pay all undisputed invoices within thirty (30) days
+                of receipt. Late payments accrue interest at one-and-a-half percent
+                (1.5%) per month.
               </p>
             </div>
 
@@ -297,18 +308,18 @@ export function HeroDemo() {
         {/* ── AI Sidebar ────────────────────────────────────────────────── */}
         <div className={`hidden w-[215px] shrink-0 border-l border-border bg-[oklch(0.97_0.004_85)] px-3.5 py-4 md:block ${fadeIn("parsed")}`}>
 
-          {/* Stage: AML flag — needs FinCrime review */}
+          {/* Stage: Auto-renewal flag — needs Legal review */}
           <div className={`mb-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 ${slideIn("aml-flag")}`}>
             <div className="mb-1.5 flex items-center gap-1.5">
               <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 font-sans text-[7px] font-bold text-white">
                 !
               </span>
               <span className="font-sans text-[9px] font-semibold text-amber-800">
-                FinCrime review needed
+                Renewal window flagged
               </span>
             </div>
             <p className="mb-2 font-sans text-[9px] leading-[1.45] text-muted-foreground">
-              § 2 contains AML/CTF obligations. Requires sign-off from Financial Crime team.
+              § 2 auto-renews with a 90-day notice. Most BD deals use 30 or 60 — worth a Legal review.
             </p>
 
             {/* Accept button — gets "clicked" */}
@@ -322,23 +333,23 @@ export function HeroDemo() {
                   <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
                     <path d="M2 5L4.5 7.5L8 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                   </svg>
-                  Gemma looped in
+                  Maya looped in
                 </>
               ) : (
-                "Loop in Gemma Osei"
+                "Loop in Maya Patel"
               )}
             </button>
           </div>
 
-          {/* Gemma confirmation card */}
+          {/* Maya confirmation card */}
           <div className={`mb-3 rounded-lg border border-border bg-white p-2.5 shadow-sm ${slideIn("accept-tag")}`}>
             <div className="flex items-center gap-2">
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-500 font-sans text-[8px] font-bold text-white">
-                G
+                M
               </span>
               <div>
-                <p className="font-sans text-[9px] font-medium text-foreground">Gemma Osei</p>
-                <p className="font-sans text-[8px] text-muted-foreground">FinCrime · Notified just now</p>
+                <p className="font-sans text-[9px] font-medium text-foreground">Maya Patel</p>
+                <p className="font-sans text-[8px] text-muted-foreground">Legal · Notified just now</p>
               </div>
             </div>
           </div>
@@ -396,10 +407,10 @@ export function HeroDemo() {
               </svg>
               <div>
                 <p className="font-sans text-[9px] font-semibold text-foreground">
-                  Sent to ACME Payments
+                  Sent to Northwind
                 </p>
                 <p className="font-sans text-[8px] text-muted-foreground">
-                  j.park@acme-payments.com · Redline access
+                  j.park@northwind.com · Redline access
                 </p>
               </div>
             </div>

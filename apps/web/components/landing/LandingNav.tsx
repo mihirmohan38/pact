@@ -20,9 +20,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 
 const NAV_LINKS = [
-  { label: "How it works", href: "#how-it-works" },
-  { label: "For Legal", href: "#for-legal" },
-  { label: "For Teams", href: "#for-teams" },
+  { label: "How it works", href: "#what-you-get" },
+  { label: "For BD teams", href: "#beat-today" },
   { label: "FAQ", href: "#faq" },
 ];
 
@@ -102,7 +101,7 @@ export function LandingNav() {
             className="bg-primary font-sans text-sm font-medium text-primary-foreground transition-all duration-150 ease-out hover:bg-primary/90 active:scale-[0.98]"
             style={{ animation: "cta-attention 2s ease-out 2s 1 both" }}
           >
-            <Link href="/login">Review your first contract</Link>
+            <a href="#founding-users">Claim a founding spot</a>
           </Button>
         </div>
 

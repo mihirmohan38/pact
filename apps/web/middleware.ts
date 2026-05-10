@@ -19,6 +19,7 @@ const PUBLIC_PREFIXES = [
   "/signup",
   "/api/auth",          // better-auth's own handlers (sign-in, sign-out, OAuth callbacks)
   "/api/waitlist",      // waitlist email capture — no auth needed
+  "/api/founding-users",// landing CTA: founding-user signup + spots count
   "/api/share",         // magic link resolution — token is the credential
   "/share",             // external share links — counterparties don't have accounts
   "/monitoring-tunnel", // Sentry tunnel endpoint (must be reachable without auth)

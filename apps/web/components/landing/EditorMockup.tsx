@@ -22,7 +22,7 @@ export function EditorMockup() {
         <span className="size-2.5 rounded-full bg-[#28c840]" />
         <div className="ml-3 flex h-5 flex-1 max-w-xs items-center justify-center rounded bg-white border border-border/60 px-3">
           <span className="font-sans text-[10px] text-muted-foreground">
-            app.pact.legal / contracts / msa-acme-v3
+            app.pact.legal / contracts / msa-northwind-v3
           </span>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
@@ -31,17 +31,29 @@ export function EditorMockup() {
         </div>
       </div>
 
-      {/* ── Editor toolbar ── */}
-      <div className="flex h-8 items-center gap-0.5 border-b border-border bg-[oklch(0.98_0_0)] px-2">
-        {["B", "I", "U"].map((f) => (
-          <button key={f} className="flex h-6 w-6 items-center justify-center rounded font-sans text-[11px] font-semibold text-muted-foreground hover:bg-border">
-            {f}
-          </button>
+      {/* ── Editor toolbar — clean glyph row, no pseudo-text labels ── */}
+      <div className="flex h-8 items-center gap-1 border-b border-border bg-[oklch(0.98_0_0)] px-2">
+        {/* Format glyphs (B / I / U) — abstract dots, no garbled letters */}
+        {[0, 1, 2].map((i) => (
+          <span
+            key={i}
+            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground"
+            aria-hidden="true"
+          >
+            <span className="block h-2.5 w-2.5 rounded-sm bg-current opacity-30" />
+          </span>
         ))}
         <div className="mx-2 h-4 w-px bg-border" />
-        {/* Alignment icons — text representations */}
-        <button className="flex h-6 w-8 items-center justify-center rounded font-sans text-[11px] text-muted-foreground hover:bg-border">≡</button>
-        <button className="flex h-6 w-8 items-center justify-center rounded font-sans text-[11px] text-muted-foreground hover:bg-border">≔</button>
+        {/* Alignment glyphs — short stripes */}
+        {[0, 1].map((i) => (
+          <span
+            key={i}
+            className="flex h-6 w-8 items-center justify-center rounded"
+            aria-hidden="true"
+          >
+            <span className="block h-0.5 w-4 rounded-sm bg-muted-foreground/40" />
+          </span>
+        ))}
         <div className="mx-2 h-4 w-px bg-border" />
         <button className="ml-auto flex h-5 items-center rounded-sm border border-border bg-white px-2 font-sans text-[10px] font-medium text-primary">
           Export
@@ -57,7 +69,7 @@ export function EditorMockup() {
           {/* Doc header */}
           <div className="mb-5 border-b border-border pb-4">
             <p className="mb-0.5 font-sans text-[9px] uppercase tracking-widest text-muted-foreground">
-              Master Services Agreement · ACME Corp ↔ Pact Inc
+              Master Services Agreement · Northwind ↔ Pact Inc
             </p>
             <p className="font-sans text-[10px] text-foreground/30">
               Last edited by Sarah K. · 2 hrs ago
@@ -150,7 +162,7 @@ export function EditorMockup() {
               <span className="font-sans text-[9px] font-semibold text-blue-700">Internal only</span>
             </div>
             <p className="font-sans text-[9px] leading-[1.45] text-muted-foreground">
-              &ldquo;Compliance said hard no on mutual form — use our standard.&rdquo;
+              &ldquo;Legal said hard no on mutual form — use our standard.&rdquo;
             </p>
             <p className="mt-1.5 font-sans text-[9px] text-muted-foreground">
               Sarah K. · Legal
